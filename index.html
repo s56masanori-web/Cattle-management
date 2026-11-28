@@ -1026,6 +1026,7 @@ html.feat-barnlist .view-seg button{padding:5px 8px;}
     <div class="empty-text" id="today-empty-text">今日の処置はありません<br><span style="color:var(--accent)">お疲れ様です！</span></div>
   </div>
   <!-- 要注意の牛（休薬中・廃用肥育の出荷予定・長期空胎・データ点検）：タスクの一番下・普段は閉じる -->
+  <div id="today-ofet" style="margin-top:14px;"></div>
   <div id="today-heat" style="margin-top:14px;"></div>
   <div id="today-watch" style="margin-top:14px;"></div>
   <button class="btn btn-ics" onclick="exportTodayICS()">📤 今日の予定をiPhoneカレンダーへ</button>
@@ -4286,6 +4287,15 @@ function syncPregStages() {
           if (diffDays(td, d) > 14) continue;         // 2週間以上前に過ぎた予定は出さない
           want = { st, d, ins: pos.insemDate, id: `prc_${c.id}_${pos.insemDate}_${st}`, isEt: isEtP, n: S.indexOf(st) + 1 };
           break;
+        }
+        // ★ 2026/11/29（千佳さん）：30日の妊鑑をやらずに45日で初めて見て陽性だったときは、60日にもう一度見る
+        //   （30日をやって陽性→45日で陽性なら、そこで終わり。保留のときは上の「？保留」のほうで次を出す）
+        const last = S[S.length - 1];
+        if (!want && S.length > 1 && S[0] < 40 && !S.includes(60) && g >= last - 2 && g < 58) {   // 30日も見る決まりの農場（小原農場）だけ
+          const prior = (c.events || []).some(e => /^preg_(positive|negative)$/.test(e.type) && e.insemDate === pos.insemDate && e.date < addDays(pos.date, -5))
+            || tasks.some(t => t.cowId === c.id && t.done && t.insemDate === pos.insemDate && t.pregResultDate && t.pregResultDate < addDays(pos.date, -5));
+          const d = addDays(base, 60);
+          if (!prior && diffDays(td, d) <= 14) want = { st: 60, d, ins: pos.insemDate, id: `prc_${c.id}_${pos.insemDate}_60`, isEt: isEtP, n: 0 };
         }
       }
     }
@@ -13001,7 +13011,7 @@ function runFnStoryImport() {
 function _etShareText(farm) {
   const list = (transferBook || []).filter(t => (t.farmName || '') === farm && t.transferDate).map(t => ({
     d: t.transferDate, nid: String(t.recipientNationalId || ''), name: t.recipientName || '', no: t.embryoNo || '', type: t.embryoType || '',
-    donor: t.donor || '', sire: t.sire || '', stage: t.stage || '', rank: t.rank || '', preg: t.pregResult || '', pdate: t.pregDate || '', vet: t.vet || '' }));
+    donor: t.donor || '', sire: t.sire || '', stage: t.stage || '', rank: t.rank || '', preg: t.pregResult || '', pdate: t.pregDate || '', p2: t.preg2Result || '', p2date: t.preg2Date || '', vet: t.vet || '' }));
   return JSON.stringify({ kind: 'et-share', farm, from: (window.FARM && FARM.name) || '', date: today(), list });
 }
 // ===== ★ 2026/11/23：農家さんのツールと自動でつなぐ =====
@@ -13197,7 +13207,8 @@ function importEtShare(text, opt) {
     const calvedAfter = ev.some(e => e.type === 'calving' && e.date > x.d);
     if (!later && !calvedAfter) {
       cow.etDate = x.d;
-      if (res === 'preg_positive') { cow.status = 'pregnant'; cow.dueDate = addDays(x.d, 278); }
+      const lostAfter = ev.some(e => (e.type === 'abortion' || e.type === 'miscarriage') && e.date > x.d);   // 陽性のあと流れた（早期胚死滅など）
+      if (res === 'preg_positive' && !lostAfter) { cow.status = 'pregnant'; cow.dueDate = addDays(x.d, 278); }
       else if (res === 'preg_negative') { cow.status = 'open'; }
       else if (cow.status === 'open' || cow.status === 'fresh') { cow.status = 'open'; }
       // ★ 2026/11/29：獣医さんから届いた移植にも妊鑑の予定を立てる（今までは立たず、前の授精の古い予定が残っていた）
@@ -13207,6 +13218,19 @@ function importEtShare(text, opt) {
       const seen = ev.some(e => /^preg_/.test(e.type) && (e.insemDate === x.d || (!e.insemDate && e.date > x.d))) || tasks.some(t => t.cowId === cow.id && t.done && /妊娠鑑定/.test(String(t.action || '')) && t.insemDate === x.d);   // 農家さんがもう妊鑑を入れた
       if (!res && !seen && !tasks.some(t => t.cowId === cow.id && !t.done && /妊娠鑑定/.test(String(t.action || '')) && t.insemDate === x.d))
         tasks.push({ id: 'etv_' + cow.id + '_' + x.d, cowId: cow.id, day: 38, action: '妊娠鑑定', detail: `ET後38日 (ET日:${fmtDate(x.d)})・獣医さんの移植記録から`, color: '#f59e0b', date: addDays(x.d, 38), priority: 'high', done: false, insemDate: x.d });
+    }
+    // ★ 2026/11/29：2回目の妊鑑で－ → 早期胚死滅（受胎率では受胎のまま。成績の流産には数えない）。空胎にもどして予定を消す
+    if (x.preg === '+' && x.p2 === '-') {
+      const dd = x.p2date || addDays(x.d, 53);
+      if (!ev.some(e => (e.type === 'abortion' || e.type === 'miscarriage') && e.date >= x.d && Math.abs(diffDays(e.date, dd)) <= 14)) {
+        ev.push({ type: 'abortion', date: dd, memo: '早期胚死滅（獣医さんの2回目の妊鑑で－）', cause: '早期胚死滅', insemDate: x.d });
+        if (typeof miscarriageRecords !== 'undefined' && !miscarriageRecords.some(r => r.cowId === cow.id && Math.abs(diffDays(r.date, dd)) <= 14))
+          miscarriageRecords.push({ id: Math.random().toString(36).slice(2), cowId: cow.id, date: dd, cause: '早期胚死滅', memo: '獣医さんの2回目の妊鑑で－', recordedAt: today() });
+        if (!later && !calvedAfter) {
+          cow.status = 'open'; cow.dueDate = null;
+          tasks = tasks.filter(t => !(t.cowId === cow.id && !t.done && /妊娠鑑定|産室移動|再発情/.test(String(t.action || ''))));
+        }
+      }
     }
     ev.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
     try { if (typeof reconcileCow === 'function') reconcileCow(cow); } catch (e) {}
@@ -15168,7 +15192,69 @@ function nextHeatPrediction(c, fromStr) {
   return null;
 }
 // 今日の画面：今日の前後1日に発情が来そうな牛
+// ===== ★ 2026/11/29：ほかの農家（長島牧場など）で移植した牛の予定を、今日のタスクの下に別枠で出す =====
+//   外部授精簿の記録から作る（タスクには入れない）。再発の確認＝移植後14日（発情から21日）
+//   妊鑑＝移植後38日（妊娠45日）、1回目が＋なら2回目＝移植後53日（妊娠60日）。2回目で－は早期胚死滅
+//   今日から7日先まで。過ぎたものは結果を入れるまで30日出す。同じ日に同じ牛へ何個か入れた記録は1頭にまとめる
+function _ofEtItems() {
+  const td = today(), hi = addDays(td, 7), out = [];
+  const own = (window.FARM && FARM.name) || '';
+  const groups = {};
+  (typeof transferBook !== 'undefined' ? transferBook : []).forEach(t => {
+    if (!t.transferDate || !t.farmName || t.farmName === own) return;
+    if (diffDays(td, t.transferDate) > 90) return;
+    const k = [t.farmName, t.transferDate, t.recipientNationalId || tbEarTag(t) || t.recipientName || t.id].join('|');
+    (groups[k] = groups[k] || []).push(t);
+  });
+  Object.entries(groups).forEach(([k, L]) => {
+    const t = L[0], pr = (L.find(x => x.pregResult) || {}).pregResult || '', p2 = (L.find(x => x.preg2Result) || {}).preg2Result || '';
+    const reh = L.some(x => x.reHeat);
+    const add = (kind, d, label) => { if (d <= hi && diffDays(td, d) <= 30) out.push({ k: encodeURIComponent(k), kind, d, label, t, farm: t.farmName, ids: L.map(x => x.id) }); };
+    if (!pr && !reh) { const d = addDays(t.transferDate, 14); if (diffDays(td, d) <= 3) add('heat', d, '再発の確認'); }
+    if (!pr) add('p1', addDays(t.transferDate, 38), '妊鑑（1回目）');
+    else if (pr === '+' && !p2) add('p2', addDays(t.transferDate, 53), '妊鑑（2回目）');
+  });
+  return out.sort((a, b) => a.d.localeCompare(b.d));
+}
+function renderTodayOfEt() {
+  const E = ['today-ofet', 'nui-ofet'].map(id => document.getElementById(id)).filter(Boolean); if (!E.length) return;
+  const L = _ofEtItems(); if (!L.length) { E.forEach(el => el.innerHTML = ''); return; }
+  const esc = _stEsc, td = today(), el = document.createElement('div');
+  const farms = [...new Set(L.map(x => x.farm))];
+  el.innerHTML = farms.map(fm => { const F = L.filter(x => x.farm === fm); const n = new Set(F.map(x => x.k)).size;
+    return `<div class="tw-box" style="margin-bottom:12px;">
+    <div class="tw-head"><span>🏠 ${esc(fm)}で移植した牛　${n}頭</span><span style="font-size:10px;color:var(--muted);">自分の牛とは別</span></div>
+    ${F.map(x => { const left = diffDays(x.d, td), t = x.t;
+      const when = left > 0 ? `あと${left}日` : left === 0 ? '今日' : `${-left}日過ぎ`;
+      const who = [tbEarTag(t), t.recipientName].filter(Boolean).join(' ') || '（受卵牛の名前なし）';
+      const btn = (lab, v) => `<button class="btn btn-secondary" style="margin:0;font-size:12px;padding:5px 10px;" onclick="_ofEtSet('${x.k}','${x.kind}','${v}')">${lab}</button>`;
+      const bt = x.kind === 'heat' ? btn('来た', 'came') + btn('来ない', 'none') : btn('＋', '+') + btn('－', '-');
+      const sub = x.kind === 'heat' ? `移植 ${fmtDateShort(t.transferDate)}・移植後14日（発情から21日）` : x.kind === 'p1' ? `移植 ${fmtDateShort(t.transferDate)}・移植後38日（妊娠45日）` : `移植 ${fmtDateShort(t.transferDate)}・1回目＋・移植後53日（妊娠60日）`;
+      return `<div style="display:flex;gap:8px;align-items:center;padding:8px 2px;border-top:1px solid var(--border);">
+        <span style="font-size:12px;min-width:40px;color:${left < 0 ? 'var(--warn)' : 'var(--muted)'};">${fmtDateShort(x.d)}</span>
+        <div style="flex:1;min-width:0;"><div style="font-size:13.5px;font-weight:700;">${esc(who)}　${x.label}</div><div style="font-size:11px;color:var(--muted);">${sub}・${when}</div></div>
+        <div style="display:flex;gap:4px;">${bt}</div></div>`; }).join('')}
+    <div style="font-size:10.5px;color:var(--muted);padding:6px 2px 0;">押すと外部授精簿に入り、${esc(fm)}のツールにも届きます（2回目の－は早期胚死滅）</div>
+  </div>`; }).join('');
+  E.forEach(e => e.innerHTML = el.innerHTML);
+}
+async function _ofEtSet(k, kind, v) {
+  const it = _ofEtItems().find(x => x.k === k && x.kind === kind); if (!it) return;
+  const rows = transferBook.filter(t => it.ids.includes(t.id)), td = today();
+  const who = [tbEarTag(it.t), it.t.recipientName].filter(Boolean).join(' ');
+  const msg = kind === 'heat' ? (v === 'came' ? `${who}：発情が来た → 不受胎（－）にしますか？` : '') : kind === 'p1' ? `${who}：妊鑑1回目を「${v === '+' ? '＋ 受胎' : '－ 不受胎'}」にしますか？` : `${who}：妊鑑2回目を「${v === '+' ? '＋ 受胎のまま' : '－ 早期胚死滅'}」にしますか？`;
+  if (msg && !(await appConfirm(msg))) return;
+  try { armUndo('移植した牛の結果を入れました'); } catch (e) {}
+  rows.forEach(t => {
+    if (kind === 'heat') { t.reHeat = v === 'came' ? td : 'none'; if (v === 'came') { t.pregResult = '-'; t.pregDate = td; } }
+    else if (kind === 'p1') { t.pregResult = v; t.pregDate = td; }
+    else { t.preg2Result = v; t.preg2Date = td; }
+    t._mt = Date.now();
+  });
+  save(); try { renderTodayOfEt(); } catch (e) {} try { renderTransferBook(); } catch (e) {}
+}
 function renderTodayHeat() {
+  try { renderTodayOfEt(); } catch (e) { console.error('todayOfEt', e); }
   const el = document.getElementById('today-heat'); if (!el) return;
   const esc = _stEsc, t = today(), lo = addDays(t, -1), hi = addDays(t, 1);
   const L = cows.map(c => {
@@ -25168,22 +25254,24 @@ function renderTransferBook(){
         const typeBadge = t.embryoType==='凍結'?'❄️凍結':t.embryoType==='新鮮'?'🌱新鮮':t.embryoType==='培養'?'🧫培養':'';
         const pregBadge = t.pregResult==='+'?'<span style="font-size:10px;background:var(--accent);color:#000;padding:1px 7px;border-radius:4px;font-weight:700;">妊娠＋</span>'
           : t.pregResult==='-'?'<span style="font-size:10px;background:var(--danger);color:#fff;padding:1px 7px;border-radius:4px;font-weight:700;">不受胎−</span>':'';
+        const preg2Badge = t.pregResult==='+' && t.preg2Result==='-' ? '<span style="font-size:10px;border:1px solid var(--warn);color:var(--warn);padding:0 6px;border-radius:4px;font-weight:700;">2回目− 早期胚死滅</span>' : t.pregResult==='+' && t.preg2Result==='+' ? '<span style="font-size:10px;border:1px solid var(--accent);color:var(--accent);padding:0 6px;border-radius:4px;font-weight:700;">2回目＋</span>' : '';
         return `<div onclick="editTransferBook('${t.id}')" style="background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:6px;cursor:pointer;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <span style="font-size:13px;font-weight:700;color:var(--text);">${t.transferDate?fmtDate(t.transferDate):'<span style="color:var(--danger);">移植日未入力</span>'}</span>
-            <div style="display:flex;gap:6px;align-items:center;">${t.damaMoto?'<span style="font-size:10px;border:1px solid var(--warn);color:var(--warn);padding:0 6px;border-radius:4px;font-weight:700;">ダメもと</span>':''}${pregBadge}<span style="font-size:11px;color:var(--muted);">${t.farmName||''}</span></div>
+            <div style="display:flex;gap:6px;align-items:center;">${t.damaMoto?'<span style="font-size:10px;border:1px solid var(--warn);color:var(--warn);padding:0 6px;border-radius:4px;font-weight:700;">ダメもと</span>':''}${pregBadge}${preg2Badge}<span style="font-size:11px;color:var(--muted);">${t.farmName||''}</span></div>
           </div>
           <div style="font-size:12px;color:var(--text);margin-top:4px;">受け牛: ${tbEarTag(t)?'<span style="font-size:11px;background:var(--bg3);border:1px solid var(--border);padding:0 6px;border-radius:4px;margin-right:4px;">耳標 '+_stEsc(tbEarTag(t))+'</span>':''}<b>${t.recipientName||'（手入力）'}</b>${t.recipientNationalId?' <span style="font-family:monospace;color:var(--muted);font-size:11px;">'+t.recipientNationalId+'</span>':''}</div>
           <div style="font-size:12px;color:var(--info);margin-top:2px;">${t.donor||''}${t.sire?' × '+t.sire:''}${t.embryoNo?' <span style="font-family:monospace;color:var(--muted);">／ '+t.embryoNo+'</span>':''} ${typeBadge}</div>
           ${(() => {
             // 妊鑑の起算はアプリ共通の定義に合わせる（AI=授精後45日／ET=移植後38日）
             if (!t.transferDate) return '';
-            if (t.pregResult === '+' || t.pregResult === '-') return '';   // 結果が出ていれば予定は出さない
+            if (t.pregResult === '-' || t.preg2Result) return '';   // 結果が出ていれば予定は出さない
             const isEtRec = !!(t.embryoNo || t.donor);   // 胚番号やドナーがあればET
             const first = isEtRec ? 38 : 45;             // 1回目の妊鑑
             const second = first + 15;                   // 2回目（1回目の約2週間後）
             const d1 = addDays(t.transferDate, first), d2 = addDays(t.transferDate, second);
             const l1 = diffDays(d1, today()), l2 = diffDays(d2, today());
+            if (t.pregResult === '+') return `<div style="margin-top:5px;">🔬 ${(() => { const col = l2 < 0 ? 'var(--warn)' : 'var(--info)'; return `<span style="font-size:10px;color:${col};border:1px solid ${col};border-radius:4px;padding:1px 6px;">妊鑑2回目 ${fmtDateShort(d2)}${l2 > 0 ? `（あと${l2}日）` : l2 === 0 ? '（今日）' : '（過ぎています・結果を入れてください）'}</span>`; })()}</div>`;
             const chip = (label, d, left, baseCol) => {
               const done = left < 0;
               const soon = left >= 0 && left <= 3;
@@ -25230,6 +25318,7 @@ function editTransferBook(id){
   document.getElementById('tb-e-date').value=t.transferDate||'';
   document.getElementById('tb-e-preg').value=t.pregResult||'';
   document.getElementById('tb-e-pregdate').value=t.pregDate||'';
+  document.getElementById('tb-e-preg2').value=t.preg2Result||'';
   document.getElementById('tb-e-damamoto').checked=!!t.damaMoto;
   document.getElementById('tb-e-farm').value=t.farmName||'';
   document.getElementById('tb-e-recip').value=t.recipientName||'';
@@ -25259,6 +25348,9 @@ function saveTransferBookEdit(){
   t.transferDate=document.getElementById('tb-e-date').value;
   t.pregResult=document.getElementById('tb-e-preg').value;
   t.pregDate=document.getElementById('tb-e-pregdate').value;
+  { const p2=document.getElementById('tb-e-preg2').value; if (p2 !== (t.preg2Result||'')) { t.preg2Result=p2; t.preg2Date=p2 ? today() : ''; } }
+  if (t.pregResult && !t.pregDate) t.pregDate = today();
+  t._mt = Date.now();
   t.damaMoto=document.getElementById('tb-e-damamoto').checked;
   t.farmName=document.getElementById('tb-e-farm').value.trim();
   t.recipientName=document.getElementById('tb-e-recip').value.trim();
@@ -35899,6 +35991,9 @@ try {
       <select id="tb-e-preg" style="font-size:13px;width:100%;"><option value="">未実施</option><option value="+">＋（受胎）</option><option value="-">−（不受胎）</option></select>
     </div>
     <input type="hidden" id="tb-e-pregdate">
+    <div class="form-group" style="margin-bottom:8px;"><label style="font-size:11px;">2回目の妊鑑（1回目が＋のとき・移植後53日）</label>
+      <select id="tb-e-preg2" style="font-size:13px;width:100%;"><option value="">未実施</option><option value="+">＋（受胎のまま）</option><option value="-">−（早期胚死滅）</option></select>
+    </div>
     <label style="display:flex;align-items:center;gap:8px;font-size:12px;margin:0 0 10px;padding:8px 10px;background:var(--bg3);border:1px solid var(--border);border-radius:8px;cursor:pointer;">
       <input type="checkbox" id="tb-e-damamoto" style="width:auto;margin:0;">
       <span><b>ダメもと移植</b><span style="color:var(--muted);font-size:10.5px;">（請求書：受胎しなければ卵代・技術料なし）</span></span>
@@ -37054,7 +37149,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026112902';
+const APP_BUILD = '2026112904';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -38114,6 +38209,8 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
         ${isToday ? '' : '<div style="text-align:center;margin-top:10px;"><button class="nui-chip" onclick="jumpToToday()">今日に戻る</button></div>'}
         ${G.map(([title, col, L, sd]) => `<div class="nui-tg" style="color:${col};">${title}</div><div class="nui-tl">${L.map(t => taskRow(t, sd)).join('')}</div>`).join('') || '<div style="text-align:center;color:#94a3b8;padding:40px 0;">✅ この日の予定はありません</div>'}
       </div>`;
+    // ★ 2026/11/29：ほかの農家で移植した牛の予定（自分のタスクの下に別枠）
+    if (isToday) { const pad = box.lastElementChild; if (pad) { const d = document.createElement('div'); d.id = 'nui-ofet'; d.style.marginTop = '14px'; pad.appendChild(d); try { renderTodayOfEt(); } catch (e) { console.error('ofet', e); } } }
   }
   const _rt = window.renderToday;
   if (typeof _rt === 'function') window.renderToday = function () { const r = _rt.apply(this, arguments); try { renderTasks(); } catch (e) { console.error('nuiTasks', e); } try { if (curPage() === 'home') renderHome(); } catch (e) {} return r; };
