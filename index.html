@@ -3153,6 +3153,14 @@ document.addEventListener('focusout', ev => { const el = ev.target; if (!el || !
 document.addEventListener('input', ev => { const el = ev.target; if (!el || !el.matches || !el.matches('#ofpick-cow-natid,#ff-nid,#tb-e-recipid,[data-nid]')) return;
   const d = String(el.value || '').replace(/\D/g, ''); el.style.borderColor = d.length === 10 && !nidValid(d) ? '#f87171' : ''; el.title = d.length === 10 && !nidValid(d) ? `最後の1けたが合いません（決まりだと ${nidCheckDigit(d.slice(0, 9))}）` : ''; });
 // 子牛の番号：今までに入れた番号の続き（同じ上5けたで、いちばん大きい通し番号の次で、まだ使っていない番号）
+function _nidIsPrefix(v) { v = String(v || '').replace(/\D/g, ''); if (v.length !== 5) return false; try { if ((_store.getItem('lastCalfNatIdPrefix') || '') === v) return true; } catch (e) {} return [...(calves || []), ...(cows || [])].some(c => { const d = String(c.nationalId || '').replace(/\D/g, ''); return d.length === 10 && d.slice(0, 5) === v; }); }
+// ★ 2026/11/29：個体識別番号に「上5桁だけ」（自動で入る上番のまま保存されたもの）が入っている子牛は、番号なしに戻す
+//   その5けたは番号の頭だけで、ほかに何の情報もない。一覧で全部同じ番号に見えて、編集すると「1725-7」とずれて出ていた
+function fixPrefixOnlyNatIds() {
+  let n = 0;
+  (calves || []).forEach(c => { const d = String(c.nationalId || '').replace(/\D/g, ''); if (d.length === 5 && _nidIsPrefix(d)) { c.nationalId = ''; n++; } });
+  if (n) { console.log('上5桁だけの個体識別番号を消しました', n); save(); }
+}
 function _nidKnownPrefixes() {
   const m = {}; [...(calves || []), ...(cows || [])].forEach(c => { const d = String(c.nationalId || '').replace(/\D/g, ''); if (nidValid(d)) m[d.slice(0, 5)] = (m[d.slice(0, 5)] || 0) + 1; });
   return Object.keys(m).sort((a, b) => m[b] - m[a]);
@@ -3222,10 +3230,25 @@ function _nidNextBtn() {
   const box = document.getElementById('calf-national-id-nidnext'); const a = document.getElementById('calf-national-id-a'); if (!a) return;
   let el = box; if (!el) { el = document.createElement('div'); el.id = 'calf-national-id-nidnext'; el.style.cssText = 'margin-top:3px;text-align:right;'; (a.closest('.lf-natid') || a.parentElement).after(el); }
   const cur = getNatId('calf-national-id');
-  // ★ 上5けたは耳標の箱が変わると変わるので、いちばん新しく生まれた子牛（決まりに合う番号）の上5けたの続きを出す
-  const lastOk = (calves || []).filter(c => nidValid(c.nationalId)).sort((x, y) => String(y.dob || '').localeCompare(String(x.dob || '')))[0];
-  const nx = nidNextSuggest(lastOk ? String(lastOk.nationalId).replace(/\D/g, '').slice(0, 5) : a.value);
-  el.innerHTML = nx && cur.length < 10 ? `<button type="button" onclick="setNatId('calf-national-id','${nx}');_nidSplitCheck('calf-national-id');this.parentElement.innerHTML=''" style="font-size:11.5px;border:1px dashed #4ade80;color:#4ade80;background:none;border-radius:8px;padding:3px 9px;cursor:pointer;font-family:inherit;">▶ 前に入れた番号の続き ${nidFmt(nx)} を入れる</button>` : '';
+  // ★ 2026/11/29：生まれた順で番号を出す（前は、どの子牛を開いても「いちばん新しい番号の次」が出て、全部同じ番号になっていた）
+  //   この子牛より前に生まれて番号が入っている子牛のうち一番近い子の続き。あいだに番号がまだの子牛がいれば、その分あける
+  const selfId = (document.getElementById('calf-edit-id') || {}).value || '';
+  const dob = (document.getElementById('calf-dob') || {}).value || today();
+  const D = c => String(c.nationalId || '').replace(/\D/g, '');
+  const typed = String(a.value || '').replace(/\D/g, '');
+  const valid = (calves || []).filter(c => c.id !== selfId && nidValid(c.nationalId) && (typed.length !== 5 || D(c).startsWith(typed)));
+  const byNew = (x, y) => String(y.dob || '').localeCompare(String(x.dob || '')) || D(y).localeCompare(D(x));
+  const base = valid.filter(c => (c.dob || '') <= dob).sort(byNew)[0];
+  let nx = '', gap = 0;
+  if (base) {
+    const all = [...(calves || []), ...(cows || []), ...(typeof retiredCows !== 'undefined' ? retiredCows : [])].map(D).filter(x => x.length === 10);
+    const used = new Set(all.map(x => x.slice(0, 9)));
+    gap = (calves || []).filter(c => c.id !== selfId && !nidValid(c.nationalId) && (c.dob || '') > (base.dob || '') && (c.dob || '') < dob).length;
+    let n = +D(base).slice(0, 9) + 1;
+    for (let k = 0; ; k++) { while (used.has(String(n).padStart(9, '0'))) n++; if (k >= gap) break; n++; }
+    const s9 = String(n).padStart(9, '0'); nx = s9 + nidCheckDigit(s9);
+  }
+  el.innerHTML = nx && cur.length < 10 ? `<button type="button" onclick="setNatId('calf-national-id','${nx}');_nidSplitCheck('calf-national-id');this.parentElement.innerHTML=''" style="font-size:11.5px;border:1px dashed #4ade80;color:#4ade80;background:none;border-radius:8px;padding:3px 9px;cursor:pointer;font-family:inherit;text-align:right;">▶ 前に生まれた ${_stEsc(base.earTagId || '')}（${_stEsc(fmtDateShort(base.dob))}）の続き ${nidFmt(nx)} を入れる${gap ? `<br><span style="font-size:10.5px;">あいだの番号がまだの子牛 ${gap}頭分あけています・耳標で確かめてください</span>` : ''}</button>` : '';
 }
 function natidAutoTab(el, nextId, maxLen) {
   // 数字以外を除去
@@ -3262,6 +3285,11 @@ function setNatId(prefix, val) {
     if (ea) ea.value = v.slice(0, 5);
     if (eb) eb.value = v.slice(5, 9);
     if (ec) ec.value = v.slice(9, 10);
+  } else if (v.length === 5 && _nidIsPrefix(v)) {
+    // ★ 2026/11/29：上5桁だけ（上番を自動で入れたまま保存されたもの）。上番の欄に入れる（前は「1725-7」と中・下の欄に入っていた）
+    if (ea) ea.value = v;
+    if (eb) eb.value = '';
+    if (ec) ec.value = '';
   } else if (v.length === 5) {
     // 中4桁＋下1桁だけ保存されている（上番未入力）
     if (ea) ea.value = '';
@@ -3653,6 +3681,7 @@ function loadData() {
   calvingRecords  = JSON.parse(_store.getItem('calvingRecords') || '[]');
   calves          = JSON.parse(_store.getItem('calves') || '[]');
   try { resetCalfSnap(); } catch (e) {}   // 読み直した子牛も「今変更した」扱いにしない
+  setTimeout(() => { try { fixPrefixOnlyNatIds(); } catch (e) {} }, 0);   // ★ 2026/11/29：古い版の端末から上5桁だけの番号が来ても消す
   etRecords       = JSON.parse(_store.getItem('etRecords') || '[]');
   semenInventory  = JSON.parse(_store.getItem('semenInventory') || '[]');
   embryoInventory = JSON.parse(_store.getItem('embryoInventory') || '[]');
@@ -4763,6 +4792,7 @@ function initApp() {
   try { if (typeof fillPromotedCowDam === 'function' && fillPromotedCowDam()) save(); } catch (e) { console.error('fillPromotedCowDam', e); }
   try { reconcileCows(null); } catch (e) { console.error('reconcile', e); }
   try { initCalfCertIssuedOnce(); } catch (e) {}
+  try { fixPrefixOnlyNatIds(); } catch (e) {}
   try { if (repairMissingPregTasks()) save(); } catch (e) { console.error('repairPreg', e); }
   try { cows.forEach(normalizePregEvents); if (syncPregStages()) save(); } catch (e) { console.error('pregStages', e); }
   // 開いたときにも、同期で重なった授精簿の行をまとめ、行の番号を付ける（記録を保存しなくても直るように）
@@ -30497,7 +30527,7 @@ async function saveCalf() {
     birthWeightKg: (() => { const w = parseFloat(document.getElementById('calf-birth-weight')?.value); return w > 0 ? w : null; })(),
     // 「26-c」のように年プレフィックスだけで番号が未入力のまま保存されるのを防ぐ
     earTagId: /^\d{2}-c$/.test(document.getElementById('calf-id').value.trim()) ? '' : document.getElementById('calf-id').value.trim(),
-    nationalId: getNatId('calf-national-id'),
+    nationalId: (() => { const v = getNatId('calf-national-id'), b = (document.getElementById('calf-national-id-b')?.value || '') + (document.getElementById('calf-national-id-c')?.value || ''); return b.replace(/\D/g, '') ? v : ''; })(),   // ★ 上5桁だけなら入れない（自動で入る上番だけが番号として残っていた）
     memo: document.getElementById('calf-memo').value.trim(),
     insemType: document.getElementById('calf-insem-type').value,
     insemDate: document.getElementById('calf-insem-date').value || null,
@@ -37149,7 +37179,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026112904';
+const APP_BUILD = '2026112905';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
