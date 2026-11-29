@@ -1770,7 +1770,7 @@ html.feat-barnlist .view-seg button{padding:5px 8px;}
   <div id="semen-tab-embryo" style="display:none;">
     <div class="section-header">
       <div class="section-title" style="font-size:14px;">🧬 受精卵（胚）在庫</div>
-      <button class="btn btn-primary" style="font-size:12px;padding:6px 12px;" onclick="openAddEmbryo()">＋ 登録</button>
+      <div style="display:flex;gap:6px;"><button id="btn-shippast2" class="btn btn-secondary" style="font-size:12px;padding:6px 10px;display:none;" onclick="openShipPast()">📦 譲渡した胚を送る</button><button class="btn btn-primary" style="font-size:12px;padding:6px 12px;" onclick="openAddEmbryo()">＋ 登録</button></div>
     </div>
     <input type="text" id="embryo-search" placeholder="🔍 種雄牛名・ドナー牛・品種で検索..." style="margin-bottom:8px;" oninput="renderEmbryo()">
     <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap;">
@@ -1795,6 +1795,7 @@ html.feat-barnlist .view-seg button{padding:5px 8px;}
     <div style="display:flex;gap:8px;margin-bottom:14px;align-items:center;">
       <select id="report-year" onchange="renderReport()" style="font-size:13px;padding:7px 10px;flex:1;"></select>
       <button class="btn btn-secondary" style="font-size:12px;" onclick="renderReport()">🔄 更新</button>
+      <button id="btn-shippast" class="btn btn-secondary" style="font-size:12px;display:none;" onclick="openShipPast()">📦 譲渡した胚を農家さんに送る</button>
       <button id="btn-f28" class="btn btn-secondary" style="font-size:12px;" onclick="window._f28.y=(document.getElementById('report-year')||{}).value||window._f28.y;openForm28()">📋 様式第28号</button>
     </div>
     <details id="emb-rules-note" style="display:none;background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12.5px;line-height:1.75;">
@@ -28986,6 +28987,8 @@ async function _ccView(id) {
   try { printIsolated('cc-print-box', '証明書の控え', m.kind === 'egg' ? { size: 'A4 portrait', margin: '0', pageWidth: '210mm' } : { size: 'A4 landscape', margin: '0' }); } finally { window._ccNoSave = false; }
 }
 setTimeout(() => { try { _ccFlush(); } catch (e) {} }, 15000);
+function _shipPastBtns() { try { const on = _isVetFarm() && (otherFarms || []).some(f => f.name); ['btn-shippast', 'btn-shippast2'].forEach(id => { const b = document.getElementById(id); if (b) b.style.display = on ? '' : 'none'; }); } catch (e) {} }
+setTimeout(_shipPastBtns, 1500);
 // ★ 2026/11/29：受精卵の譲渡・譲受の記録のしかたは、あか牛部会の仲間のツールだけに出す（設定の feat.akaBukai、今は小原農場・長島牧場）
 setTimeout(() => { try { const n = document.getElementById('emb-rules-note'); const id = (window.FARM_CFG || {}).farmId || ''; if (n && ((window.FARM_FEAT && FARM_FEAT.akaBukai) || id === 'obara' || id === 'nagashima')) n.style.display = ''; } catch (e) {} }, 0);
 setTimeout(() => { try { const b = document.getElementById('btn-f28'); if (b && !(window.FARM && (FARM.aiStationName || FARM.license || FARM.aiStationNo))) b.remove(); } catch (e) {} }, 0);
@@ -31093,6 +31096,7 @@ function renderEmbryo() {
   const alertEl = document.getElementById('embryo-low-alert');
   if (alertEl) alertEl.style.display = 'none';
 
+  try { _shipPastBtns(); } catch (e) {}
   { const c0 = document.getElementById('embryo-list-container'); if (c0 && !document.getElementById('emb-ship-in')) { const d = document.createElement('div'); d.id = 'emb-ship-in'; c0.before(d); } try { renderEmbShipIn(); } catch (e) {} }
   const container = document.getElementById('embryo-list-container');
   const empty = document.getElementById('embryo-empty');
@@ -32034,6 +32038,7 @@ function _rptNoView() {
   return box + out + (hits.length > 20 ? `<div style="font-size:12px;color:var(--muted);margin-top:8px;">ほか ${hits.length - 20}件（もう少しくわしく入れてください）</div>` : '') + '</div>';
 }
 function renderReport() {
+  try { _shipPastBtns(); } catch (e) {}
   const container = document.getElementById('report-container');
   const yearSel = document.getElementById('report-year');
 
@@ -37353,7 +37358,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026112909';
+const APP_BUILD = '2026112910';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
