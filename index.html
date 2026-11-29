@@ -81,6 +81,7 @@
     if (s.sanshitsu !== undefined) c.sanshitsuTask = !!s.sanshitsu;
     if (has('sanshitsuDays') && +s.sanshitsuDays > 0) c.sanshitsuDays = +s.sanshitsuDays;
     if (has('vwp') && +s.vwp > 0) c.vwp = +s.vwp;
+    if (+s.hfK > 0 || +s.hfA > 0 || +s.hfF > 0) c.heiferAge = Object.assign({}, c.heiferAge || {}, +s.hfK > 0 ? { 黒毛: +s.hfK } : {}, +s.hfA > 0 ? { 褐毛: +s.hfA } : {}, +s.hfF > 0 ? { F1: +s.hfF } : {});
     if (s.autoNeg !== undefined) c.autoNegReinsem = !!s.autoNeg;
     if (s.colorSafe !== undefined) c.colorSafe = !!s.colorSafe;
     if (s.homeOpen !== undefined) c.homeOpen = !!s.homeOpen;
@@ -7867,7 +7868,10 @@ function cowDisplayStatus(cow) {
   const lastCalv = ev.find(e => e.type === 'calving');
   const donorNow = (lastProg && DONOR_PROG_TYPES.includes(lastProg.type) && (!lastCalv || lastProg.date > lastCalv.date))
     || (lastIsDonorAI && (!lastCalv || lastAiEt.date > lastCalv.date));
-  const isPregWaiting = (cow.status === 'open' || cow.status === 'program') && lastAiEt && (!hasPregRes || newAiAfterNeg) && (!isDonorCow || !lastIsDonorAI);
+  // ★ 2026/11/29：採卵後にPGを打たなかった（採卵記録の「PG：打たない」）ドナーは、その授精で妊娠を見るので「妊鑑待ち」
+  const noPgAI = !!lastAiEt && (typeof collectionRecordsNew !== 'undefined' ? collectionRecordsNew : []).some(r => r && r.donorId === cow.id && r.pg === false &&
+    (r.aiDate === lastAiEt.date || (Array.isArray(r.aiDates) && r.aiDates.includes(lastAiEt.date)) || (r.date >= lastAiEt.date && diffDays(r.date, lastAiEt.date) <= 10)));
+  const isPregWaiting = (cow.status === 'open' || cow.status === 'program') && lastAiEt && (!hasPregRes || newAiAfterNeg) && (!isDonorCow || !lastIsDonorAI || noPgAI);
   if (isPregWaiting) return { key: 'wait', label: '妊鑑待ち' };
   if (donorNow) return { key: 'donor', label: '採卵ドナー' };
   if (cow.status === 'program') return { key: 'program', label: 'プログラム中' };
@@ -30061,6 +30065,16 @@ function calfDeathRec(calf) {
   return (typeof fattenDeaths !== 'undefined' ? fattenDeaths : []).find(d => d.calfId === calf.id || (d.tag && ids.includes(String(d.tag)))) || null;
 }
 function _calfSubTodo(c) { return !!c && c.status !== 'dead' && (c.dob || '') >= '2026-10-01' && !c.certSubmitted; }
+// ★ 2026/11/29：未経産の初回授精の月齢（初期設定で品種ごと。決めていなければ 黒毛14・褐毛14・F1 13か月）
+function _heiferAge(breed) { const H = (window.FARM_CFG || {}).heiferAge || {}, b = _annBreed(breed); const d = { 黒毛: 14, 褐毛: 14, F1: 13 }; return +H[b] > 0 ? +H[b] : (d[b] || 14); }
+function _heiferTag(c, nIns) {
+  const dob = c.dob || ((typeof getMasterCow === 'function' ? getMasterCow(c.id) : null) || {}).dob || '';
+  if (nIns) return '未経産・授精' + nIns + '回';
+  if (!dob) return '未経産';
+  const m = _heiferAge(c.breed), from = (() => { const d = new Date(dob + 'T00:00:00'); d.setMonth(d.getMonth() + m); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })();
+  const left = diffDays(from, today());
+  return left > 0 ? `未経産・${fmtDateShort(from)}から授精可（${m}か月・あと${left}日）` : `未経産・授精できます（${m}か月〜）`;
+}
 function _homeOpenOn() { const C = window.FARM_CFG || {}; return C.homeOpen !== undefined ? !!C.homeOpen : C.farmId === 'nagashima'; }   // ★ 長島牧場は最初から出す
 function _certSubOnG() { return !!((window.FARM_FEAT && FARM_FEAT.certSubmit) || (window.FARM_CFG && FARM_CFG.farmId === 'nagashima')); }
 function showCalfStory(calfId) {
@@ -37501,7 +37515,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026112920';
+const APP_BUILD = '2026112921';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -38492,7 +38506,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       if (st.key === 'pregnant') G.preg.push(c); else if (st.key === 'wait') G.wait.push(c);
       else { const ev = c.events || []; const cd = ev.filter(e => e.type === 'calving').map(e => e.date).sort().pop() || '';
         const nIns = ev.filter(e => ['ai_done', 'et_done', 'estrus_ai'].includes(e.type) && !e.donorAI && (!cd || e.date > cd)).length;
-        const tag = st.key === 'donor' ? '採卵ドナー' : st.key === 'program' ? 'プログラム中' : st.abort ? '流産のあと' : st.key === 'fresh' || (cd && diffDays(T, cd) < (+((window.FARM_CFG || {}).vwp) || 45)) ? '産後' : nIns ? '授精' + nIns + '回' : cd ? '発情待ち' : '未経産';
+        const tag = st.key === 'donor' ? '採卵ドナー' : st.key === 'program' ? 'プログラム中' : st.abort ? '流産のあと' : st.key === 'fresh' || (cd && diffDays(T, cd) < (+((window.FARM_CFG || {}).vwp) || 45)) ? '産後' : nIns ? '授精' + nIns + '回' : cd ? '発情待ち' : _heiferTag(c, nIns);
         G.open.push({ c, cd, days: cd ? diffDays(T, cd) : null, tag }); } });
     G.open.sort((a, b) => (b.days == null ? -1 : b.days) - (a.days == null ? -1 : a.days));
     const total = G.open.length + G.wait.length + G.preg.length; if (!total) return '';
@@ -41040,7 +41054,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       shipA1: ((c.shipTarget || { 褐毛: [23, 25] })['褐毛'] || [])[0] || '', shipA2: ((c.shipTarget || { 褐毛: [23, 25] })['褐毛'] || [])[1] || '',
       shipF1: ((c.shipTarget || {})['F1'] || [])[0] || '', shipF2: ((c.shipTarget || {})['F1'] || [])[1] || '',
       startTab: c.startTab || (document.documentElement.classList.contains('nui') ? 'home' : 'tasks'),
-      donor: !hide.includes('collection'), sanshitsu: c.sanshitsuTask !== false, sanshitsuDays: c.sanshitsuDays || 10, vwp: c.vwp || 45,
+      donor: !hide.includes('collection'), sanshitsu: c.sanshitsuTask !== false, sanshitsuDays: c.sanshitsuDays || 10, vwp: c.vwp || 45, hfK: (c.heiferAge || {})['黒毛'] || 14, hfA: (c.heiferAge || {})['褐毛'] || 14, hfF: (c.heiferAge || {})['F1'] || 13,
       autoNeg: c.autoNegReinsem !== false, calfEse: c.calfEse !== false, calfCastr: !!ft.calfFlags, calfNose: c.calfNose !== false,
       aiLicense: !!sg.length || c.role === 'vet', aiStation: !!(f.aiStationName || f.aiStationNo), aiStationName: f.aiStationName || '', aiStationNo: f.aiStationNo || '', etLicense: ft.etCert !== false,
       licNo: String(sg[0] || '').replace(/^.*免許番号[\s　]*/, ''), certAddr: String(sg[1] || '').replace(/^住[\s　]*所[\s　]*/, '') || (f.addressCounty || f.address || ''),
@@ -41081,6 +41095,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     if (P === 2) return `${q('採卵（ドナー）もやりますか？')}${seg('donor', 'やる', 'やらない')}${hint('「やらない」なら採卵記録・ドナーの予定を出しません')}
       ${q('産室を使いますか？')}${seg('sanshitsu', '使う', '使わない')}${W.sanshitsu ? num('sanshitsuDays', '分娩予定の', '日前に移す') : ''}
       ${q('分娩後、授精を始めるのは？')}${num('vwp', '分娩後', '日から')}${hint('この日に「初回AI/ET 開始可能日」のタスクが出ます')}
+      ${q('未経産の牛に初めて授精するのは？')}${num('hfK', '黒毛　', 'か月齢から')}${num('hfA', '褐毛　', 'か月齢から')}${num('hfF', 'F1　', 'か月齢から')}${hint('ホームの「繁殖の状態」で、未経産の牛に「○月○日から授精可」と出します')}
       ${q('もう一度授精したら、前の授精を自動で「不受胎」にしますか？')}${seg('autoNeg', 'する', 'しない')}
       ${q('子牛が生まれたらやること')}<div class="fsw-row">${chk('calfEse', 'イーエスイー')}${chk('calfCastr', '去勢・除角')}${chk('calfNose', '鼻紋')}</div>`;
     if (P === 3) return `${q('家畜人工授精師の免許を持っていますか？（自分で授精する）')}${seg('aiLicense', '持っている', '持っていない')}
