@@ -1099,6 +1099,7 @@ html.feat-barnlist .view-seg button{padding:5px 8px;}
     <button id="calf-filter-kept" onclick="setCalfFilter('kept')" style="background:var(--bg3);color:var(--muted);border:1px solid var(--border);font-size:12px;font-weight:700;padding:6px 14px;border-radius:20px;cursor:pointer;">🌟 保留（繁殖候補）</button>
     <button id="calf-filter-moved" onclick="setCalfFilter('moved')" style="background:var(--bg3);color:var(--muted);border:1px solid var(--border);font-size:12px;font-weight:700;padding:6px 14px;border-radius:20px;cursor:pointer;">離乳済</button>
     <button id="calf-filter-certTodo" onclick="setCalfFilter('certTodo')" style="background:var(--bg3);color:var(--muted);border:1px solid var(--border);font-size:12px;font-weight:700;padding:6px 14px;border-radius:20px;cursor:pointer;">📄 証明書まだ</button>
+    <button onclick="if(typeof nuiBirths==='function')nuiBirths()" style="background:var(--bg3);color:var(--accent);border:1px solid var(--accent);font-size:12px;font-weight:700;padding:6px 14px;border-radius:20px;cursor:pointer;">👶 年度別に見る</button>
     <button id="calf-filter-subTodo" onclick="setCalfFilter('subTodo')" style="display:none;background:var(--bg3);color:var(--muted);border:1px solid var(--border);font-size:12px;font-weight:700;padding:6px 14px;border-radius:20px;cursor:pointer;">🏛 未提出</button>
     <button id="calf-btn-markcert" onclick="markCalfCertIssued()" style="background:#1a0a2a;border:1px dashed var(--purple);color:var(--purple);font-size:12px;font-weight:700;padding:6px 14px;border-radius:20px;cursor:pointer;">✅ チェックした子牛を証明書発行済みに</button>
     <button id="calf-btn-certpanel" onclick="nuiCert()" style="display:none;background:#1a0a2a;border:1px solid var(--purple);color:var(--purple);font-size:12px;font-weight:700;padding:6px 14px;border-radius:20px;cursor:pointer;">📄 証明書（発行・提出）</button>
@@ -1809,6 +1810,11 @@ html.feat-barnlist .view-seg button{padding:5px 8px;}
         <div style="font-weight:700;margin-top:8px;">③ 凍結胚を、農協などを通して相手のタンクに入れた</div>
         <div>→ 渡した側：<b>農協に渡した日</b>に譲渡。このツールでは、譲渡を記録するときに「農協経由」にチェックを入れると、相手の農家さんにも知らせが届く（前に譲渡した胚も「📦 前に譲渡した胚を農家さんに送る」から送れる）。</div>
         <div>→ 受け取った側：<b>届いた日</b>に譲受。移植したら利用。様式28号と譲渡等記録簿に入れる。このツールでは、受精卵在庫と今日の画面に出る「📦 届く予定の受精卵」で「届いた」を押せば入る。</div>
+        <div style="font-weight:700;margin-top:8px;">④ 農家さんの牛から採卵して、獣医師のタンクで預かった</div>
+        <div>→ 採卵・処理をした獣医師の授精所：採卵の記録（家畜人工授精簿）から<b>生産</b>。預かっているあいだは獣医師の在庫。</div>
+        <div>→ その胚を持ち主の牛に移植した：獣医師から見て「ほかの人が飼っている牛」なので<b>譲渡</b>（利用ではない）。移植証明書を渡す。</div>
+        <div>→ 持ち主の農家さん：自分のタンクに入れていなければ記録はいらない。あとで自分のタンクに引き取ったら、その日が譲受。</div>
+        <div style="color:var(--muted);">・農水省のQ&A（Q3-1）：「他人の飼養する雌牛に対して家畜人工授精等した…家畜受精卵の本数は『利用数量』ではなく『譲渡数量』に記載（算入）」。生産数量は採卵の家畜人工授精簿（様式第13号その5・その6）から数える。</div>
         <div style="font-weight:700;margin-top:8px;">気をつけること</div>
         <div>・和牛の受精卵は、家畜人工授精所以外で保存してはいけない（タンクに預かるのは授精所を開いている人だけ）。</div>
         <div style="color:var(--muted);">・②の「牛の持ち主の側は記録いらない」は、精液の扱いと様式28号が授精所の在庫の報告であることからの判断。新鮮胚については資料にはっきり書かれていないので、振興局に確かめたら書き直す。</div>
@@ -3438,7 +3444,12 @@ function jumpToDamRanking(cowId, cowName){
       let hit=cards.find(c=>c.dataset.tag===cowId)
             || cards.find(c=>(c.dataset.dam||'')===q);
       if(!hit){
-        alert('この牛の産子成績はまだ肥育成績に無いようです（産子が出荷されていない可能性）');
+        // ★ 2026/11/29：出荷したけど枝肉成績がまだの子がいれば、そう言って入れられるようにする
+        const T = (typeof window.nuiFatTodoOf === 'function') ? window.nuiFatTodoOf(cowId, q) : [];
+        if (T.length) {
+          const o = T[0];
+          (async () => { if (await appConfirm(`${q || 'この牛'}の子は、出荷したけどまだ枝肉成績が入っていません（${T.map(x => (x.tag || '耳標なし') + ' ' + fmtDate(x.d) + '出荷').join('、')}）。\n格付明細が届いていれば、今入れますか？`)) { try { nuiFatForm(o.kind, o.id); } catch (e) {} } })();
+        } else appAlert(`${q || 'この牛'}の子の枝肉成績は、まだ肥育成績にありません（子がまだ出荷されていないか、成績が入っていません）`);
         return;
       }
       hit.scrollIntoView({behavior:'smooth', block:'center'});
@@ -37368,7 +37379,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026112912';
+const APP_BUILD = '2026112914';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -38036,6 +38047,7 @@ html.nui body.nui-scr-open{overflow:hidden;}
 #page-home .nui-col{display:flex;flex-direction:column;gap:12px;}
 .nui-today{display:block;background:#0d2a1a;border:1.5px solid #22c55e;border-radius:12px;padding:14px;cursor:pointer;}
 .nui-q3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
+.nui-q3.sc5{gap:6px;}.nui-q3.sc5 .nui-tile{padding-left:2px;padding-right:2px;}.nui-q3.sc5 .nui-tile .l{font-size:11px;letter-spacing:-.02em;}
 .nui-tile{border-radius:12px;padding:12px 4px;text-align:center;cursor:pointer;border:1px solid;position:relative;}
 .nui-tile .i{font-size:24px;}
 .nui-tile .l{font-size:13px;font-weight:700;}
@@ -38342,29 +38354,32 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
   }
   window.nuiRenderHome = renderHome;
 
-  // ---------- ホームのよく使うボタン（自分で4つまで選べる。この端末に覚える） ----------
+  // ---------- ホームのよく使うボタン（自分で5つまで選べる。この端末に覚える） ----------
   const SC = {
     ai: ['💉', '種付け・移植', 'nui-g', "nuiRec(null,'ai')"], preg: ['🔍', '妊鑑', 'nui-b', 'nuiPreg()'], calv: ['🍼', '分娩', 'nui-p', "nuiRec(null,'calv')"],
     med: ['💊', '治療', 'nui-b', "nuiRec(null,'med')"], estrus: ['🔥', '発情', 'nui-o', "nuiRec(null,'estrus')"],
     cal: ['🗓', 'カレンダー', 'nui-y', "switchTab('calendar')"], due: ['🤰', 'お産予定', 'nui-p', "switchTab('preg')"], ib: ['📋', '授精簿', 'nui-y', "switchTab('insembook')"],
     ship: ['🚚', '出荷した牛', 'nui-y', 'nuiShipList()'], fat: ['🥩', '肥育成績', 'nui-o', "switchTab('fattening')"], stats: ['📊', '牧場の成績', 'nui-o', "_annTab='sum';switchTab('annual')"],
-    semen: ['🥚', '種・胚在庫', 'nui-o', "switchTab('semen')"]
+    semen: ['🥚', '種・胚在庫', 'nui-o', "switchTab('semen')"], births: ['👶', '生まれた牛', 'nui-p', 'nuiBirths()']
   };
-  const SC_DEF = ['ai', 'preg', 'calv', 'cal'];
-  function scLoad() { try { const v = JSON.parse(localStorage.getItem('nuiShortcuts') || 'null'); if (Array.isArray(v) && v.length) return v.filter(k => SC[k]).slice(0, 4); } catch (e) {} return SC_DEF.slice(); }
+  // ★ 2026/11/29：よく使うボタンを5つまでに。「生まれた牛（年度別）」を最初から入れる（前に選んだ人にも1回だけ足す）
+  const SC_MAX = 5, SC_DEF = ['ai', 'preg', 'calv', 'cal', 'births'];
+  function scLoad() { try { let v = JSON.parse(localStorage.getItem('nuiShortcuts') || 'null'); if (Array.isArray(v) && v.length) { v = v.filter(k => SC[k]);
+        if (!localStorage.getItem('_scBirthsAdded')) { localStorage.setItem('_scBirthsAdded', '1'); if (!v.includes('births') && v.length < SC_MAX) { v.push('births'); try { _store.setItem('nuiShortcuts', JSON.stringify(v)); } catch (e) {} } }
+        return v.slice(0, SC_MAX); } } catch (e) {} return SC_DEF.slice(); }
   function shortcutsHTML() {
     const L = scLoad();
-    return `<div class="nui-q3" style="grid-template-columns:repeat(${L.length},minmax(0,1fr));">${L.map(k => { const [i, l, c, js] = SC[k]; return `<div class="nui-tile nui-n" onclick="${js}"><div class="i">${i}</div><div class="l">${l}</div></div>`; }).join('')}</div>
+    return `<div class="nui-q3${L.length >= 5 ? ' sc5' : ''}" style="grid-template-columns:repeat(${L.length},minmax(0,1fr));">${L.map(k => { const [i, l, c, js] = SC[k]; return `<div class="nui-tile nui-n" onclick="${js}"><div class="i">${i}</div><div class="l">${l}</div></div>`; }).join('')}</div>
       <div style="text-align:right;margin-top:-4px;"><button class="nui-chip" style="font-size:11px;padding:3px 10px;" onclick="nuiScEdit()">✏ ボタンを選ぶ</button></div>`;
   }
   let SCE = null;
   window.nuiScEdit = function () { SCE = scLoad(); vScEdit(); };
-  window.nuiScTog = function (k) { const i = SCE.indexOf(k); if (i >= 0) SCE.splice(i, 1); else if (SCE.length < 4) SCE.push(k); else { appAlert('4つまで選べます。先にどれかを外してください'); return; } vScEdit(); };
+  window.nuiScTog = function (k) { const i = SCE.indexOf(k); if (i >= 0) SCE.splice(i, 1); else if (SCE.length < SC_MAX) SCE.push(k); else { appAlert('5つまで選べます。先にどれかを外してください'); return; } vScEdit(); };
   window.nuiScSave = function () { if (!SCE.length) { appAlert('1つ以上選んでください'); return; } try { _store.setItem('nuiShortcuts', JSON.stringify(SCE)); } catch (e) {} try { window.save(); } catch (e) {} scrClose(); renderHome(); };   // ★ 2026/11/22：ほかの端末にも同じボタンが出るよう同期する
   function vScEdit() {
     scrShow(`${backBtn('nuiClose()', '閉じる')}<span style="font-size:17px;font-weight:900;">✏ ホームのボタン</span>`,
       `<div style="padding:12px 14px 30px;">
-        <div style="font-size:13px;color:#94a3b8;margin-bottom:10px;">押した順に、ホームの左から並びます（4つまで）。この端末に覚えます。</div>
+        <div style="font-size:13px;color:#94a3b8;margin-bottom:10px;">押した順に、ホームの左から並びます（5つまで）。この端末に覚えます。</div>
         <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">${Object.keys(SC).map(k => { const [i, l, c] = SC[k], n = SCE.indexOf(k); return `<div class="nui-tile nui-n" onclick="nuiScTog('${k}')" style="position:relative;${n >= 0 ? 'outline:3px solid #22c55e;' : 'opacity:.75;'}"><div class="i">${i}</div><div class="l">${l}</div>${n >= 0 ? `<span style="position:absolute;top:4px;right:6px;background:#22c55e;color:#000;font-size:12px;font-weight:900;border-radius:999px;width:20px;height:20px;display:flex;align-items:center;justify-content:center;">${n + 1}</span>` : ''}</div>`; }).join('')}</div>
         <div style="text-align:center;margin-top:14px;"><button class="nui-chip" onclick="SCE_reset()">はじめの並びに戻す</button></div>
       </div>`,
@@ -38800,10 +38815,88 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     appAlert(`🚚 ${n}頭を ${fmtDate(d)} の出荷として記録しました\n\n格付明細が届いたら「その他 → 🚚 出荷した牛」から枝肉成績を入れられます。`);
   };
 
+  // ---------- 👶 生まれた牛（年度別）★ 2026/11/29 ----------
+  //   年度は1月〜12月（R8＝2026年）。出荷・死亡した子も残す。タップでその子のストーリー
+  let BY = null;
+  window.nuiBirths = function () { if (!BY) BY = { y: +today().slice(0, 4), sx: 'all', br: 'all' }; vBirths(); };
+  window.nuiBY = function (k, v) { BY[k] = v; vBirths(); };
+  function bStat(c) {
+    if (c.status === 'dead') return '死亡';
+    if (c.shipDate || (c.moves || []).some(m => m.to === '出荷')) return '出荷';
+    const loc = (typeof calfLocation === 'function' ? calfLocation(c) : '') || '';
+    const cand = c.status === 'kept' || c.isBreedingCandidate ? '繁殖候補' : '';
+    return [cand, loc].filter(Boolean).join('・');
+  }
+  function birthsOf(y) { return (calves || []).filter(c => c.dob && +String(c.dob).slice(0, 4) === y).sort((a, b) => String(b.dob).localeCompare(String(a.dob)) || String(b.earTagId || '').localeCompare(String(a.earTagId || ''))); }
+  function vBirths() {
+    const yrs = [...new Set([+today().slice(0, 4), ...(calves || []).map(c => +String(c.dob || '').slice(0, 4)).filter(Boolean)])].sort((a, b) => b - a);
+    const all = birthsOf(BY.y);
+    const sexOf = c => c.sex === '雌' || c.sex === 'female' ? '雌' : c.sex === '雄' || c.sex === 'male' ? (c.castrated ? '去勢' : '雄') : '';
+    const brOf = c => { const b = _annCalfBreed(c); return b === '不明' ? '' : b; };
+    const L = all.filter(c => (BY.sx === 'all' || (BY.sx === 'f' ? sexOf(c) === '雌' : /雄|去勢/.test(sexOf(c)))) && (BY.br === 'all' || brOf(c) === BY.br));
+    const cnt = f => all.filter(f).length;
+    const nM = cnt(c => /雄|去勢/.test(sexOf(c))), nF = cnt(c => sexOf(c) === '雌'), nD = cnt(c => c.status === 'dead');
+    const brs = ['黒毛', '褐毛', 'F1'].map(b => [b, cnt(c => brOf(c) === b)]).filter(x => x[1]);
+    const et = c => c.insemType === 'et' || !!c.embryoNo || !!c.donor;
+    const nET = cnt(et), nAI = all.length - nET;
+    const pill = (on, l, js) => `<button class="nui-chip${on ? ' on' : ''}" onclick="${js}">${l}</button>`;
+    const row = c => { const sire = c.sire || '', dam = damNameOf(c.damId, c) || c.damId || '';
+      const nid = String(c.nationalId || '').replace(/\D/g, ''), sz = /^[1-5]$/.test(String(c.weight || c.size || '')) ? (c.weight || c.size) : '';
+      return `<div class="nui-a" onclick="showCalfStory('${jsq(c.id)}')" style="display:flex;gap:10px;align-items:flex-start;padding:10px 2px;border-bottom:1px solid rgba(255,255,255,.06);">
+        <span style="font-size:12px;color:#94a3b8;min-width:40px;padding-top:2px;">${esc(fmtDateShort(c.dob))}</span>
+        <div style="flex:1;min-width:0;"><span class="nui-mono" style="font-weight:700;font-size:15px;">${esc(c.earTagId || '耳標なし')}</span>${nid.length === 10 ? ` <span class="nui-nid">${esc(nid.slice(5, 9) + '-' + nid.slice(9))}</span>` : ''}　<span style="font-size:13px;">${esc([sexOf(c), brOf(c)].filter(Boolean).join('・'))}</span>${sz ? ` <span style="font-size:11px;color:#94a3b8;">体格${esc(sz)}</span>` : ''}
+          <div style="font-size:12px;color:#94a3b8;">${esc([sire && dam ? sire + '×' + dam : sire || (dam ? '母 ' + dam : ''), et(c) ? 'ET' : 'AI', bStat(c)].filter(Boolean).join('　'))}</div></div></div>`; };
+    scrShow(`${backBtn('nuiClose()', '閉じる')}<span style="font-size:17px;font-weight:900;">👶 生まれた牛</span>`,
+      `<div style="padding:12px 14px 30px;" id="births-print">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">${yrs.map(y => pill(BY.y === y, 'R' + (y - 2018) + '（' + y + '年）', `nuiBY('y',${y})`)).join('')}</div>
+        <div class="nui-card" style="padding:12px 14px;margin-bottom:10px;">
+          <div style="font-size:12px;color:#94a3b8;">R${BY.y - 2018}年度（${BY.y}年1〜12月）に生まれた牛</div>
+          <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-top:2px;"><span class="nui-mono" style="font-size:28px;font-weight:900;">${all.length}<span style="font-size:14px;"> 頭</span></span>
+            <span style="font-size:13px;color:#cbd5e1;">雄・去勢 ${nM}　雌 ${nF}${nD ? '　死亡 ' + nD : ''}</span></div>
+          <div style="font-size:12px;color:#94a3b8;margin-top:2px;">${brs.map(x => x[0] + ' ' + x[1]).join('・')}${brs.length ? '　｜　' : ''}AI ${nAI}・ET ${nET}</div></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">${pill(BY.sx === 'all', '全部', "nuiBY('sx','all')")}${pill(BY.sx === 'f', '雌だけ', "nuiBY('sx','f')")}${pill(BY.sx === 'm', '雄だけ', "nuiBY('sx','m')")}<span style="width:8px;"></span>${pill(BY.br === 'all', '全品種', "nuiBY('br','all')")}${brs.map(x => pill(BY.br === x[0], x[0], `nuiBY('br','${x[0]}')`)).join('')}</div>
+        <div class="nui-card" style="padding:0 12px;">${L.map(row).join('') || '<div style="text-align:center;color:#94a3b8;padding:24px 0;">この年度に生まれた牛はいません</div>'}</div>
+        <div style="display:flex;gap:8px;margin-top:12px;"><button class="nui-chip" style="flex:1;" onclick="nuiBirthsPrint()">🖨 印刷</button><button class="nui-chip" style="flex:1;" onclick="nuiBirthsCsv()">📊 Excelに出す</button></div>
+        <div style="font-size:11px;color:#64748b;margin-top:8px;">牛をタップするとその子のストーリーが開きます。出荷・死亡した子も残ります。</div>
+      </div>`);
+    BY._L = L;
+  }
+  window.nuiBirthsPrint = function () {
+    const L = BY._L || [], esc2 = esc;
+    const html = `<h2 style="margin:0 0 8px;">R${BY.y - 2018}年度（${BY.y}年）に生まれた牛　${L.length}頭</h2><table style="width:100%;border-collapse:collapse;font-size:11px;" border="1" cellpadding="3"><tr><th>生年月日</th><th>耳標</th><th>個体識別番号</th><th>性別</th><th>品種</th><th>体格</th><th>父</th><th>母</th><th>AI/ET</th><th>今</th></tr>${L.map(c => `<tr><td>${esc2(fmtDate(c.dob))}</td><td>${esc2(c.earTagId || '')}</td><td>${esc2(nidFmt ? nidFmt(c.nationalId || '') : c.nationalId || '')}</td><td>${esc2(c.sex === '雌' ? '雌' : c.castrated ? '去勢' : '雄')}</td><td>${esc2(_annCalfBreed(c) === '不明' ? '' : _annCalfBreed(c))}</td><td>${esc2(c.weight || c.size || '')}</td><td>${esc2(c.sire || '')}</td><td>${esc2(damNameOf(c.damId, c) || c.damId || '')}</td><td>${c.insemType === 'et' || c.embryoNo || c.donor ? 'ET' : 'AI'}</td><td>${esc2(bStat(c))}</td></tr>`).join('')}</table>`;
+    let box = document.getElementById('births-print-box'); if (!box) { box = document.createElement('div'); box.id = 'births-print-box'; box.style.display = 'none'; document.body.appendChild(box); }
+    box.innerHTML = html; printIsolated('births-print-box', `R${BY.y - 2018}年度 生まれた牛`);
+  };
+  window.nuiBirthsCsv = function () {
+    const L = BY._L || [], q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const rows = [['生年月日', '耳標', '個体識別番号', '性別', '品種', '体格', '父', '母', 'AI/ET', '受精卵番号', '今'], ...L.map(c => [c.dob, c.earTagId || '', c.nationalId || '', c.sex === '雌' ? '雌' : c.castrated ? '去勢' : '雄', _annCalfBreed(c) === '不明' ? '' : _annCalfBreed(c), c.weight || c.size || '', c.sire || '', damNameOf(c.damId, c) || c.damId || '', c.insemType === 'et' || c.embryoNo || c.donor ? 'ET' : 'AI', c.embryoNo || '', bStat(c)])];
+    const blob = new Blob(['\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `生まれた牛_R${BY.y - 2018}.csv`; document.body.appendChild(a); a.click(); a.remove();
+  };
+  // ---------- 🥩 枝肉成績を見る（入れた項目を全部見返す）★ 2026/11/29 ----------
+  window.nuiFatView = function (recId) {
+    const r = (fatteningRecords || []).find(x => x.id === recId); if (!r) return;
+    const yen = v => v == null || v === '' ? '' : Number(v).toLocaleString();
+    const F = [['と畜日', r.slaughterDate], ['月齢', r.age != null && r.age !== '' ? r.age + 'か月' : ''], ['性別', r.sex], ['品種', r.breed], ['父', r.sire], ['母', r.dam], ['母の父', r.grandsire],
+      ['格付', r.meatGrade], ['歩留等級', r.yieldGrade], ['歩留基準値', r.yieldRate], ['枝肉重量', r.weight ? r.weight + 'kg' : ''], ['生体重', r.liveWeight ? r.liveWeight + 'kg' : ''], ['BMS', r.bms],
+      ['ロース芯', r.loin ? r.loin + 'cm²' : ''], ['バラの厚さ', r.baraThick ? r.baraThick + 'cm' : ''], ['皮下脂肪', r.fatThick ? r.fatThick + 'cm' : ''],
+      ['単価', r.unitPrice ? yen(r.unitPrice) + '円/kg' : ''], ['金額', r.amount ? yen(r.amount) + '円' : ''], ['内臓の廃棄', r.offalChecked ? ((r.offal || []).join('・') || 'なし') + (r.liverReason ? '（肝臓：' + r.liverReason + '）' : '') : ''], ['枝肉番号', r.carcassNo], ['個体識別番号', r.nationalId]].filter(x => x[1] != null && x[1] !== '');
+    const calf = (calves || []).find(c => String(c.nationalId || '').replace(/\D/g, '') === String(r.nationalId || '').replace(/\D/g, ''));
+    scrShow(`${backBtn(SL ? 'vShipListBack()' : 'nuiClose()', '戻る')}<span style="font-size:17px;font-weight:900;">🥩 枝肉成績</span>`,
+      `<div style="padding:12px 14px 30px;"><div class="nui-card" style="padding:12px 14px;margin-bottom:10px;"><span class="nui-mono" style="font-size:16px;font-weight:700;">${esc(calf ? calf.earTagId || '' : r.tag || '')}</span> <span style="color:#4ade80;font-weight:700;">${esc(calf ? calf.name || '' : '')}</span><div style="font-size:13px;margin-top:4px;">${esc(recLine(r))}</div></div>
+        <div class="nui-card" style="padding:4px 14px;">${F.map(x => `<div style="display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:14px;"><span style="color:#94a3b8;">${esc(x[0])}</span><b style="text-align:right;">${esc(x[1])}</b></div>`).join('')}</div>
+        ${r.manual || calf ? `<button class="nui-chip" style="width:100%;margin-top:12px;height:42px;" onclick="${calf ? `nuiFatForm('calf','${jsq(calf.id)}')` : ''}">✏ 直す</button>` : ''}
+        <div style="font-size:11px;color:#64748b;margin-top:8px;">${r.manual ? '手で入れた成績です' : 'CSVから入った成績です'}</div></div>`);
+  };
+  window.vShipListBack = function () { vShipList();
+  };
   // ---------- 🚚 出荷した牛（出荷の一覧だけ。枝肉成績は「肥育成績」にまとめる） ----------
   //   出荷した牛＝アプリで出荷を記録した牛 ＋ 肥育成績（CSV・手入力）にある自分の牧場の牛（と畜日を出荷日とみなす）。個体識別番号で重ねない
   //   枝肉成績の入力は「肥育成績」の上の「成績がまだの牛」から
   let SL = null;
+  // ★ 2026/11/29：出荷した牛の一覧に、枝肉成績（等級・枝肉重量・単価・金額）を出す（前は「入力済」とだけ出ていた）
+  const recLine = r => { const yen = v => v == null || v === '' ? '' : Number(v).toLocaleString(); const man = v => v ? (Math.round(Number(v) / 1000) / 10).toLocaleString() + '万円' : '';
+    return [r.meatGrade || '', r.weight ? r.weight + 'kg' : '', r.bms ? 'BMS' + r.bms : '', r.unitPrice ? yen(r.unitPrice) + '円/kg' : '', man(r.amount)].filter(Boolean).join('・') || '成績の数字なし'; };
   const nidOf = o => String(o.nationalId || (typeof getMasterCow === 'function' && o.id ? (getMasterCow(o.id) || {}).nationalId : '') || '').replace(/\D/g, '');
   const nid5 = n => n && n.length >= 5 ? n.slice(-5, -1) + '-' + n.slice(-1) : '';
   const fatRecOf = n => n ? (typeof fatteningRecords !== 'undefined' ? fatteningRecords : []).find(r => String(r.nationalId || '').replace(/\D/g, '') === n) : null;
@@ -38835,7 +38928,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       const isRet = retN.has(n) || /経産/.test(r.sex || '');
       const rc = isRet && (typeof retiredCows !== 'undefined' ? retiredCows : []).find(c => nidOf(c) === n);
       const sx = String(r.sex || '');
-      (isRet ? A.ret : A.fat).push({ kind: 'csv', dam: r.dam || '', id: r.id, d, tag: calf ? calf.earTagId || '' : rc ? rc.id : '', nid: n, name: calf ? calf.name || '' : rc ? rc.name || '' : '',
+      (isRet ? A.ret : A.fat).push({ kind: 'csv', rec: r, dam: r.dam || '', id: r.id, d, tag: calf ? calf.earTagId || '' : rc ? rc.id : '', nid: n, name: calf ? calf.name || '' : rc ? rc.name || '' : '',
         sex: isRet ? '経産' : /去勢|雄|おす/.test(sx) ? '去勢' : /未経|めす|雌/.test(sx) ? '♀' : sx, age: r.age != null ? String(r.age) : '', memo: r.dam ? '母 ' + r.dam : '', calfId: calf ? calf.id : '', cowId: rc ? rc.id : '' });
     });
     const by = (a, b) => b.d.localeCompare(a.d) || String(a.tag).localeCompare(String(b.tag));
@@ -39214,6 +39307,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
         <div class="${op ? 'nui-a' : ''}" style="flex:1;min-width:0;" ${op ? `onclick="nuiClose();${op}"` : ''}>
           <span class="nui-mono" style="font-weight:700;font-size:15px;">${esc(o.tag || (o.nid ? '' : '耳標なし'))}</span>${o.nid ? ` <span class="nui-nid">${esc(nid5(o.nid))}</span>` : ''} <span style="color:#4ade80;font-weight:700;">${esc(o.name)}</span>
           <div style="font-size:12px;color:#94a3b8;">${[o.sex, o.age ? o.age + 'か月' : '', o.days != null ? '廃用から' + o.days + '日' : '', o.memo].filter(Boolean).map(esc).join('・')}</div>
+          ${o.rec ? `<button class="nui-chip" onclick="event.stopPropagation();nuiFatView('${jsq(o.rec.id)}')" style="margin-top:6px;font-size:12.5px;color:#e2e8f0;text-align:left;white-space:normal;">🥩 ${esc(recLine(o.rec))}　<span style="color:#4ade80;">くわしく ›</span></button>` : ''}
           ${o.kind === 'csv' ? '' : o.kind === 'ret'
             ? `<button class="nui-chip" style="margin-top:6px;font-size:12px;color:${o.src.salePrice ? '#4ade80' : '#fbbf24'};border-color:${o.src.salePrice ? '#166534' : '#b45309'};" onclick="event.stopPropagation();openRetiredPrice('${jsq(o.id)}')">${o.src.salePrice ? '✓ ' + esc(retiredPriceText(o.src)) + '（直す）' : '💴 売値を入れる'}</button>`
             : o.rec
@@ -39262,7 +39356,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     if (!box) { box = document.createElement('div'); box.id = 'fat-todo'; pg.insertBefore(box, pg.firstChild); }
     const T = fatTodo();
     if (!T.length) { box.innerHTML = ''; return; }
-    let open = true; try { open = localStorage.getItem('_fatTodoOpen') !== '0'; } catch (e) {}
+    let open = false; try { open = localStorage.getItem('_fatTodoOpen') === '1'; } catch (e) {}   // ★ ふだんは閉じておく
     const groups = []; T.forEach(o => { const g = groups[groups.length - 1]; if (g && g.d === o.d) g.L.push(o); else groups.push({ d: o.d, L: [o] }); });
     box.innerHTML = `<details ${open ? 'open' : ''} ontoggle="try{localStorage.setItem('_fatTodoOpen',this.open?'1':'0')}catch(e){}" style="background:#1a0f00;border:1.5px solid #b45309;border-radius:12px;padding:10px 14px;margin-bottom:14px;">
       <summary style="cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px;">
@@ -39309,7 +39403,9 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       <div style="font-size:10px;color:var(--muted);margin-top:6px;">「出荷した牛」で枝肉成績を入れるときに「内臓の廃棄」を入れた牛だけで数えています（CSVの分は入っていません）。</div>
     </details>`;
   }
-  if (typeof _rfat === 'function') window.renderFattening = function () { const r = _rfat.apply(this, arguments); try { renderOffal(); } catch (e) { console.error('offal', e); } return r; };
+  // ★ 2026/11/29：出荷して枝肉成績がまだの牛も、肥育成績の上に出す（前は出荷した牛の画面にしか出ず、肥育成績に入っていないように見えた）
+  if (typeof _rfat === 'function') window.renderFattening = function () { const r = _rfat.apply(this, arguments); try { renderOffal(); } catch (e) { console.error('offal', e); } try { renderFatTodo(); } catch (e) { console.error('fatTodo', e); } return r; };
+  window.nuiFatTodoOf = function (damId, damNm) { try { return fatTodo().filter(o => o.src && ((damId && o.src.damId === damId) || (damNm && damNameOf(o.src.damId, o.src) === damNm))); } catch (e) { return []; } };
   // 枝肉成績を手で入れる（CSVで取り込んだものと同じ形で fatteningRecords に入れる）
   // 明細から入れる項目（肥育成績のCSVと同じ項目・同じ並び）。金額・脂肪交雑・月齢・出荷日齢・種雄牛・性は自動
   const FF = [['weight', '枝重', 'num', 'kg'], ['bms', 'BMS', 'int', 'No.'], ['yieldRate', '歩留率', 'num', '%'], ['loin', 'ロース芯', 'num', 'cm²'], ['baraThick', 'ばら厚', 'num', 'cm'], ['fatThick', '脂肪厚', 'num', 'cm'], ['unitPrice', '単価', 'int', '円/kg'], ['carcassNo', '枝肉番号', 'text', ''], ['liveWeight', '生体重', 'num', 'kg']];
