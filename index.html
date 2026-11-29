@@ -1797,6 +1797,22 @@ html.feat-barnlist .view-seg button{padding:5px 8px;}
       <button class="btn btn-secondary" style="font-size:12px;" onclick="renderReport()">🔄 更新</button>
       <button id="btn-f28" class="btn btn-secondary" style="font-size:12px;" onclick="window._f28.y=(document.getElementById('report-year')||{}).value||window._f28.y;openForm28()">📋 様式第28号</button>
     </div>
+    <details id="emb-rules-note" style="display:none;background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12.5px;line-height:1.75;">
+      <summary style="cursor:pointer;font-weight:700;font-size:13px;">📘 受精卵の譲渡・譲受の記録のしかた（あか牛部会）</summary>
+      <div style="margin-top:8px;">
+        <div style="font-weight:700;margin-top:6px;">① 自分の受精卵を、自分の牛に移植した</div>
+        <div>→ <b>利用</b>。様式28号の「利用数量」に入れる。譲渡等記録簿はいらない。</div>
+        <div style="font-weight:700;margin-top:8px;">② 自分の受精卵を、ほかの農家の牛にその場で移植した（新鮮胚・凍結胚どちらも）</div>
+        <div>→ 移植した側：<b>譲渡</b>（その農家の牛に入った時点で持ち主が変わる）。移植証明書を渡して、写しを5年残す。</div>
+        <div>→ 牛の持ち主の側：自分の授精所（タンク）に一度も入っていないので、<b>譲受の記録はいらない</b>。もらった移植証明書を残しておく。</div>
+        <div style="font-weight:700;margin-top:8px;">③ 凍結胚を、農協などを通して相手のタンクに入れた</div>
+        <div>→ 渡した側：<b>農協に渡した日</b>に譲渡。</div>
+        <div>→ 受け取った側：<b>届いた日</b>に譲受。移植したら利用。様式28号と譲渡等記録簿に入れる。このツールでは、受精卵在庫と今日の画面に出る「📦 届く予定の受精卵」で「届いた」を押せば入る。</div>
+        <div style="font-weight:700;margin-top:8px;">気をつけること</div>
+        <div>・和牛の受精卵は、家畜人工授精所以外で保存してはいけない（タンクに預かるのは授精所を開いている人だけ）。</div>
+        <div style="color:var(--muted);">・②の「牛の持ち主の側は記録いらない」は、精液の扱いと様式28号が授精所の在庫の報告であることからの判断。新鮮胚については資料にはっきり書かれていないので、振興局に確かめたら書き直す。</div>
+      </div>
+    </details>
     <div id="report-container"></div>
   </div>
 </div>
@@ -13045,7 +13061,8 @@ function _etShareText(farm) {
   const list = (transferBook || []).filter(t => (t.farmName || '') === farm && t.transferDate).map(t => ({
     d: t.transferDate, nid: String(t.recipientNationalId || ''), name: t.recipientName || '', no: t.embryoNo || '', type: t.embryoType || '',
     donor: t.donor || '', sire: t.sire || '', stage: t.stage || '', rank: t.rank || '', preg: t.pregResult || '', pdate: t.pregDate || '', p2: t.preg2Result || '', p2date: t.preg2Date || '', vet: t.vet || '' }));
-  return JSON.stringify({ kind: 'et-share', farm, from: (window.FARM && FARM.name) || '', date: today(), list });
+  const ship = ((otherFarms || []).find(f => f.name === farm) || {}).shipments || [];   // ★ 農協などを通して届ける受精卵の知らせ
+  return JSON.stringify({ kind: 'et-share', farm, from: (window.FARM && FARM.name) || '', date: today(), list, ship });
 }
 // ===== ★ 2026/11/23：農家さんのツールと自動でつなぐ =====
 //   ・それぞれのツールが、自分のクラウドの share/<合いことば>/ に「相手に渡す分だけ」を置く（相手は読むだけ）
@@ -13089,6 +13106,17 @@ async function _shareTick() {
     try {
       const d = await _shareGet(farmTargets._vetShareUrl);
       S.inAt = Date.now(); S.inErr = '';
+      if (d && d.kind === 'et-share' && Array.isArray(d.ship)) {
+        const ss = _syncHashLite(JSON.stringify(d.ship));
+        if (farmTargets._shipSig !== ss) {
+          const got = farmTargets._shipGot || {};
+          const before = new Set(((farmTargets._shipIn || {}).list || []).map(x => x.id));
+          farmTargets._shipIn = { from: d.from || '', list: d.ship }; farmTargets._shipSig = ss; save();
+          const nw = d.ship.filter(x => !got[x.id] && !before.has(x.id));
+          if (nw.length) _shareToast(`📦 ${d.from || '獣医さん'}から受精卵 ${nw.reduce((a, x) => a + (x.list || []).length, 0)}本を${nw[0].via || '農協'}に渡したと知らせが来ました。届いたら「届いた」を押してください`);
+          try { renderEmbShipIn(); } catch (e) {}
+        }
+      }
       if (d && d.kind === 'et-share' && Array.isArray(d.list)) {
         const sig = _syncHashLite(JSON.stringify(d.list));
         if (farmTargets._vetShareSig !== sig) {
@@ -13100,6 +13128,41 @@ async function _shareTick() {
       } else if (d == null) S.inErr = 'まだ獣医さんのツールから記録が置かれていません';
     } catch (e) { S.inErr = e.message || String(e); }
   }
+}
+// ===== ★ 2026/11/29：届く予定の受精卵（獣医さんが農協などに渡したもの）。届いた日に押すと、受精卵の在庫に「譲受」で入る =====
+function _shipPending() { const S = farmTargets._shipIn || {}, got = farmTargets._shipGot || {}; return (S.list || []).filter(x => !got[x.id] && (x.list || []).length); }
+function renderEmbShipIn() {
+  const E = ['emb-ship-in', 'nui-shipin'].map(id => document.getElementById(id)).filter(Boolean); if (!E.length) return;
+  const P = _shipPending(), from = (farmTargets._shipIn || {}).from || '獣医さん', esc = _stEsc;
+  const html = P.map(x => `<div class="tw-box" style="margin-bottom:12px;">
+    <div class="tw-head"><span>📦 届く予定の受精卵　${x.list.length}本</span></div>
+    <div style="font-size:11.5px;color:var(--muted);margin-bottom:6px;">${esc(from)}から${x.via ? '・' + esc(x.via) + '経由' : ''}（${fmtDateShort(x.date)}に渡したもの）</div>
+    ${x.list.map(e => `<div style="font-size:12.5px;padding:3px 0;border-top:1px solid var(--border);">${esc(e.cane || e.lot || '')}　<span style="font-family:'JetBrains Mono',monospace;">${esc(e.no)}</span>　${esc(e.dam || '')}×${esc(e.sire || '')}　${esc([e.stage, e.rank].filter(Boolean).join('/'))}</div>`).join('')}
+    <div style="font-size:10.5px;color:var(--muted);margin:4px 0 8px;">胚番号・ドナー・種・ランクは入力ずみです</div>
+    <div style="display:flex;gap:8px;align-items:center;"><label style="font-size:12px;color:var(--muted);">届いた日</label><input type="date" id="shipd-${x.id}" value="${today()}" style="flex:1;font-size:14px;"></div>
+    <button class="btn btn-primary" style="width:100%;margin-top:8px;" onclick="_shipGot('${x.id}')">届いた（${x.list.length}本を譲受に入れる）</button>
+  </div>`).join('');
+  E.forEach(el => el.innerHTML = html);
+}
+async function _shipGot(id) {
+  const x = _shipPending().find(v => v.id === id); if (!x) return;
+  const d = (document.getElementById('shipd-' + id) || {}).value || today(), from = (farmTargets._shipIn || {}).from || '獣医さん';
+  if (!(await appConfirm(`${fmtDate(d)}に受精卵${x.list.length}本が届いた（譲受）として受精卵の在庫に入れますか？`))) return;
+  armUndo('届いた受精卵を入れました');
+  const groups = {};
+  x.list.forEach(e => { const k = e.lot || String(e.cane || '').split('-')[0] || e.no; (groups[k] = groups[k] || []).push(e); });
+  Object.entries(groups).forEach(([lot, L]) => {
+    const e0 = L[0];
+    let inv = embryoInventory.find(v => v.lot === lot && v.type !== 'fresh');
+    if (!inv) { inv = { id: Math.random().toString(36).slice(2, 13), lot, type: 'frozen', breed: _annBreed(e0.breed) !== '不明' ? _annBreed(e0.breed) : (e0.breed || ''), dam: e0.dam || '', sire: e0.sire || '', stage: e0.stage || '', collectionDate: e0.cdate || '', stock: 0, alertThreshold: 0, noAlert: true, history: [], embryoDetails: [] }; embryoInventory.push(inv); }
+    inv.embryoDetails = inv.embryoDetails || []; inv.history = inv.history || [];
+    L.forEach(e => { if (!inv.embryoDetails.some(z => z.no === e.no)) inv.embryoDetails.push({ cane: e.cane || '', no: e.no, rank: e.rank || '', stage: e.stage || '', collectedDate: e.cdate || '', frozen: e.kind !== '新鮮', fresh: e.kind === '新鮮', comment: '' }); });
+    inv.history.push({ date: d, type: 'restock', count: L.length, memo: `譲受 ${from}${x.via ? '（' + x.via + '経由）' : ''} 胚番号:${L.map(e => e.no).join('・')}` });
+    inv.stock = (inv.stock || 0) + L.length;
+  });
+  farmTargets._shipGot = Object.assign({}, farmTargets._shipGot || {}, { [id]: d });
+  save(); try { renderEmbShipIn(); } catch (e) {} try { renderEmbryo(); } catch (e) {} try { renderAll(); } catch (e) {}
+  appAlert(`受精卵${x.list.length}本を在庫に入れました（${fmtDate(d)} 譲受）`);
 }
 function _shareToast(msg) {
   const w = document.createElement('div');
@@ -21006,6 +21069,7 @@ function openDeliveryCart() {
     document.getElementById('delivery-date').value = today.toISOString().slice(0,10);
     document.getElementById('delivery-no').value = '';
     document.getElementById('delivery-memo').value = '';
+    { const vf = document.getElementById('delivery-via-farm'); if (vf) vf.innerHTML = '<option value="">なし（宛名の人に直接渡す）</option>' + (otherFarms || []).filter(f => f.name).map(f => `<option value="${_esc(f.name)}">${_esc(f.name)}${f.shareKey ? '' : '（つないでいないので知らせは届きません）'}</option>`).join(''); }
     renderDeliveryCartList();
     document.getElementById('delivery-print-area').innerHTML = '';
     openModal('modal-delivery-slip');
@@ -21163,7 +21227,20 @@ function _doDelivPrint() {
         var dateStr = document.getElementById('delivery-date')?.value || new Date().toISOString().slice(0,10);
         var tIdx = document.getElementById('delivery-target-select')?.value;
         var targetName = (tIdx!=='' && _deliveryTargets[tIdx]) ? _deliveryTargets[tIdx].name : '';
-        var memoBase = targetName ? ('譲渡先:' + targetName) : '譲渡';
+        var viaFarm = (document.getElementById('delivery-via-farm') || {}).value || '';
+        var memoBase = targetName ? ('譲渡先:' + targetName + (viaFarm && viaFarm !== targetName ? '（→' + viaFarm + '）' : '')) : (viaFarm ? '譲渡先:' + viaFarm : '譲渡');
+        // ★ 2026/11/29：農協などを通して農家に届けるときは、胚の情報を先にその農家さんのツールへ送る（届いた日に押すだけで譲受に入る）
+        if (viaFarm) {
+          var fF = (otherFarms || []).find(function(f){ return f.name === viaFarm; });
+          if (fF) {
+            fF.shipments = (fF.shipments || []).filter(function(x){ return x.date >= addDays(today(), -365); });
+            fF.shipments.push({ id: 'sh' + Date.now().toString(36), date: dateStr, via: targetName && targetName !== viaFarm ? targetName : '', list: _deliveryCart.filter(function(d){ return d.no && !_embryoNoUse(d.no) && embryoInventory.some(function(v){ return (v.embryoDetails || []).some(function(ed){ return ed.no === d.no; }); }); }).map(function(d){   // 在庫にない胚・移植や廃棄ずみの胚は送らない（小原さん側の譲渡にも入らないので、本数をそろえる）
+              var r = (collectionRecordsNew || []).find(function(x){ return x.id === d.colRecId; });
+              var inv = embryoInventory.find(function(v){ return (v.embryoDetails || []).some(function(ed){ return ed.no === d.no; }); });
+              return { no: d.no, cane: d.cane || '', stage: d.stage || '', rank: d.rank || '', cdate: d.collectedDate || (r && r.date) || '', dam: d.dam || '', sire: d.sire || '', breed: d.breed || (inv && inv.breed) || '', kind: d.kind || '', lot: (inv && inv.lot) || (r && r.lot) || String(d.cane || '').split('-')[0] };
+            }) });
+          }
+        }
         _deliveryCart.forEach(function(d){
           if (!d.no) return;
           // colRecId から該当 embryoInventory を探す
@@ -28862,6 +28939,8 @@ async function _ccView(id) {
   try { printIsolated('cc-print-box', '証明書の控え', m.kind === 'egg' ? { size: 'A4 portrait', margin: '0', pageWidth: '210mm' } : { size: 'A4 landscape', margin: '0' }); } finally { window._ccNoSave = false; }
 }
 setTimeout(() => { try { _ccFlush(); } catch (e) {} }, 15000);
+// ★ 2026/11/29：受精卵の譲渡・譲受の記録のしかたは、あか牛部会の仲間のツールだけに出す（設定の feat.akaBukai、今は小原農場・長島牧場）
+setTimeout(() => { try { const n = document.getElementById('emb-rules-note'); const id = (window.FARM_CFG || {}).farmId || ''; if (n && ((window.FARM_FEAT && FARM_FEAT.akaBukai) || id === 'obara' || id === 'nagashima')) n.style.display = ''; } catch (e) {} }, 0);
 setTimeout(() => { try { const b = document.getElementById('btn-f28'); if (b && !(window.FARM && (FARM.aiStationName || FARM.license || FARM.aiStationNo))) b.remove(); } catch (e) {} }, 0);
 
 // ===== ★ 2026/11/27：様式第28号（特定家畜人工授精用精液等の業務に関する報告書）の数字 =====
@@ -30967,6 +31046,7 @@ function renderEmbryo() {
   const alertEl = document.getElementById('embryo-low-alert');
   if (alertEl) alertEl.style.display = 'none';
 
+  { const c0 = document.getElementById('embryo-list-container'); if (c0 && !document.getElementById('emb-ship-in')) { const d = document.createElement('div'); d.id = 'emb-ship-in'; c0.before(d); } try { renderEmbShipIn(); } catch (e) {} }
   const container = document.getElementById('embryo-list-container');
   const empty = document.getElementById('embryo-empty');
   if (!embryoInventory.length) { container.innerHTML=''; empty.style.display=''; return; }
@@ -36559,6 +36639,11 @@ try {
           <input type="text" id="delivery-no" placeholder="自動採番" style="width:100%;">
         </div>
       </div>
+      <div style="margin:-2px 0 10px;">
+        <label style="font-size:11px;color:var(--muted);display:block;margin-bottom:3px;">届け先の農家（池田農協などを通して届けるとき）</label>
+        <select id="delivery-via-farm" style="width:100%;"><option value="">なし（宛名の人に直接渡す）</option></select>
+        <div style="font-size:10.5px;color:var(--muted);margin-top:3px;">選ぶと、印刷したときに胚の情報がその農家さんのツールに先に届きます。農協から届いた日に「届いた」を押すだけで譲受に入ります</div>
+      </div>
       <div style="font-size:11px;color:var(--muted);margin-bottom:6px;">🛒 納品する胚（カート）— 採卵をまたいで追加できます</div>
       <div id="delivery-embryo-list" style="border:1px solid var(--border);border-radius:8px;max-height:30vh;overflow-y:auto;margin-bottom:10px;"></div>
       <div style="margin-bottom:12px;">
@@ -37221,7 +37306,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026112906';
+const APP_BUILD = '2026112907';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -38282,7 +38367,8 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
         ${G.map(([title, col, L, sd]) => `<div class="nui-tg" style="color:${col};">${title}</div><div class="nui-tl">${L.map(t => taskRow(t, sd)).join('')}</div>`).join('') || '<div style="text-align:center;color:#94a3b8;padding:40px 0;">✅ この日の予定はありません</div>'}
       </div>`;
     // ★ 2026/11/29：ほかの農家で移植した牛の予定（自分のタスクの下に別枠）
-    if (isToday) { const pad = box.lastElementChild; if (pad) { const d = document.createElement('div'); d.id = 'nui-ofet'; d.style.marginTop = '14px'; pad.appendChild(d); try { renderTodayOfEt(); } catch (e) { console.error('ofet', e); } } }
+    if (isToday) { const pad = box.lastElementChild; if (pad) { const d = document.createElement('div'); d.id = 'nui-ofet'; d.style.marginTop = '14px'; pad.appendChild(d); try { renderTodayOfEt(); } catch (e) { console.error('ofet', e); } }
+      if (pad && !_isVetFarm()) { const d2 = document.createElement('div'); d2.id = 'nui-shipin'; d2.style.marginTop = '14px'; pad.prepend(d2); try { renderEmbShipIn(); } catch (e) {} } }
   }
   const _rt = window.renderToday;
   if (typeof _rt === 'function') window.renderToday = function () { const r = _rt.apply(this, arguments); try { renderTasks(); } catch (e) { console.error('nuiTasks', e); } try { if (curPage() === 'home') renderHome(); } catch (e) {} return r; };
