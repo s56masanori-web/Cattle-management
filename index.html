@@ -1096,8 +1096,8 @@ html.feat-barnlist .view-seg button{padding:5px 8px;}
     <input type="text" id="calf-search" placeholder="🔍 耳標・個体識別番号の下4桁で検索（例: 3228）" style="width:100%;margin-bottom:0;" oninput="renderCalves()">
   </div>
   <div id="calf-mode-seg" style="display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-bottom:10px;">
-    <button id="calf-mode-now" onclick="setCalfMode(false)" style="border:none;padding:9px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;">今いる子牛</button>
-    <button id="calf-mode-year" onclick="setCalfMode(true)" style="border:none;padding:9px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;">🐮 年度で見る</button>
+    <button id="calf-mode-now" onclick="setCalfMode(false)" style="border:none;padding:9px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;">🐮 いま飼っている子</button>
+    <button id="calf-mode-year" onclick="setCalfMode(true)" style="border:none;padding:9px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;">📅 生まれ年度ごと（全頭）</button>
   </div>
   <div id="calf-year-area" style="display:none;margin-bottom:10px;">
     <div id="calf-year-pills" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;"></div>
@@ -29417,6 +29417,7 @@ function _calfYearUI() {
   const bt = (id, act) => { const e = document.getElementById(id); if (!e) return; e.style.background = act ? 'var(--accent2)' : 'var(--bg3)'; e.style.color = act ? '#000' : 'var(--muted)'; };
   bt('calf-mode-now', !on); bt('calf-mode-year', on);
   sh('calf-year-area', on); sh('calf-filter-bar', !on); sh('calf-cand-year-row', !on);
+  ['birth-report-alert', 'calf-move-alert', 'calf-kept-summary'].forEach(id => { const e = document.getElementById(id); if (e) e.classList.toggle('cy-hide', on); });   // 生まれ年度ごとでは、らくちく出生報告・離乳の知らせは出さない
   if (!on) return;
   const yrs = [...new Set([+new Date().getFullYear(), ...(calves || []).map(c => +String(c.dob || '').slice(0, 4)).filter(Boolean)])].sort((a, b) => b - a);
   const A = _calfYearAll(), cnt = f => A.filter(f).length;
@@ -29432,6 +29433,26 @@ function _calfYearUI() {
     ['cast', '去勢まだ', cnt(c => _cyAlive(c) && c.sex === '雄' && !c.castrated)], ['horn', '除角まだ', cnt(c => _cyAlive(c) && !c.dehorned)], ['nose', '鼻紋まだ', cnt(c => _cyAlive(c) && !c.nosePrint)],
     _certSubOnG() ? ['sub', '🏛 未提出', cnt(_calfSubTodo)] : ['cert', '📄 証明書まだ', cnt(_cyCert)]];
   document.getElementById('calf-year-filters').innerHTML = F.filter(x => x[0] === 'all' || x[2] || _cym.f === x[0]).map(x => chip(_cym.f === x[0], `${x[1]} ${x[2]}`, `setCalfYF('${x[0]}')`)).join('');
+}
+function _cyRowHTML(c) {
+  const E = _stEsc, nid = String(c.nationalId || '').replace(/\D/g, ''), sz = /^[1-5]$/.test(String(c.weight || c.size || '')) ? (c.weight || c.size) : '';
+  const dam = damNameOf(c.damId, c) || c.damId || '', et = c.insemType === 'et' || !!c.embryoNo || !!c.donor, alive = _cyAlive(c);
+  const tag = (l, ok, show = true) => show ? `<span style="font-size:10.5px;padding:0 6px;border-radius:5px;border:1px ${ok ? 'solid' : 'dashed'} ${ok ? 'rgba(74,222,128,.5)' : 'var(--border)'};color:${ok ? '#4ade80' : 'var(--muted)'};">${l} ${ok ? '✓' : 'まだ'}</span>` : '';
+  const flags = alive ? [tag('除角', !!c.dehorned), tag('去勢', !!c.castrated, c.sex === '雄'), tag('鼻紋', !!c.nosePrint),
+    _certSubOnG() && (c.dob || '') >= '2026-10-01' ? (c.certSubmitted ? `<span style="font-size:10.5px;padding:0 6px;border-radius:5px;border:1px solid rgba(74,222,128,.5);color:#4ade80;">🏛 提出 ${E(fmtDateShort(c.certSubmitted))}</span>` : `<span style="font-size:10.5px;padding:0 6px;border-radius:5px;border:1px dashed rgba(251,191,36,.6);color:#fbbf24;">🏛 未提出</span>`) : ''].filter(Boolean).join('') : '';
+  const st = _cyStat(c);
+  return `<div style="border-bottom:1px solid var(--border);">
+    <div onclick="const n=this.nextElementSibling;n.style.display=n.style.display==='none'?'flex':'none'" style="display:flex;gap:10px;align-items:flex-start;padding:10px 4px;cursor:pointer;">
+      <span style="font-size:12px;color:var(--muted);min-width:40px;padding-top:2px;">${E(fmtDateShort(c.dob))}</span>
+      <div style="flex:1;min-width:0;"><span style="font-family:'JetBrains Mono',monospace;font-weight:700;font-size:15px;">${E(c.earTagId || '耳標なし')}</span>${nid.length === 10 ? ` <span class="nui-nid">${E(nid.slice(5, 9) + '-' + nid.slice(9))}</span>` : ''}　<span style="font-size:13px;">${E([_cySex(c), _cyBreed(c)].filter(Boolean).join('・'))}</span>${sz ? ` <span style="font-size:11px;color:var(--muted);">体格${E(sz)}</span>` : ''}
+        <div style="font-size:12px;color:var(--muted);">${E([c.sire && dam ? c.sire + '×' + dam : c.sire || (dam ? '母 ' + dam : ''), et ? 'ET' : 'AI'].filter(Boolean).join('　'))}${st ? `　<span style="color:${st === '死亡' ? '#f87171' : st === '出荷' ? '#93c5fd' : 'var(--muted)'};">${E(st)}</span>` : ''}</div>
+        ${flags ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">${flags}</div>` : ''}</div>
+      <span style="color:var(--muted);font-size:12px;padding-top:2px;">▾</span></div>
+    <div style="display:none;gap:8px;padding:0 4px 10px 54px;">
+      <button class="btn btn-secondary" style="margin:0;font-size:12px;padding:6px 12px;" onclick="showCalfStory('${E(c.id)}')">📖 ストーリー</button>
+      ${alive ? `<button class="btn btn-secondary" style="margin:0;font-size:12px;padding:6px 12px;" onclick="if(typeof nuiRecCalf==='function')nuiRecCalf('${E(c.id)}')">＋ 記録</button>` : ''}
+      <button class="btn btn-secondary" style="margin:0;font-size:12px;padding:6px 12px;" onclick="openEditCalf('${E(c.id)}')">✏ 直す</button></div>
+  </div>`;
 }
 function _cyRows() { return _calfYearList().sort((a, b) => String(b.dob).localeCompare(String(a.dob))); }
 function calfYearPrint() {
@@ -29538,6 +29559,8 @@ function renderCalves() {
   if (!filtered.length) { container.innerHTML=''; empty.style.display=''; return; }
   empty.style.display = 'none';
 
+  // ★ 2026/11/29：「生まれ年度ごと」は1頭1行のすっきりした並び（前の年度別出生の画面と同じ出し方）。📖 ストーリー・＋ 記録は行を押すと開く
+  if (_ym) { container.innerHTML = filtered.sort((a, b) => (b.dob || '').localeCompare(a.dob || '') || _tagCmpDesc(a, b)).map(_cyRowHTML).join(''); return; }
   container.innerHTML = filtered
     .sort((a,b) => (b.dob||'').localeCompare(a.dob||'') || _tagCmpDesc(a, b))   // ★ 同じ日に生まれた子牛は自家耳標の番号の大きい順
     .map(calf => {
@@ -37478,7 +37501,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026112919';
+const APP_BUILD = '2026112920';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -38145,6 +38168,7 @@ html.nui body.nui-scr-open{overflow:hidden;}
 #page-home{padding:12px 14px 24px;}
 #page-home .nui-col{display:flex;flex-direction:column;gap:12px;}
 .nui-today{display:block;background:#0d2a1a;border:1.5px solid #22c55e;border-radius:12px;padding:14px;cursor:pointer;}
+.cy-hide{display:none!important;}
 .nui-q3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
 .nui-q3.sc5{gap:6px;}.nui-q3.sc5 .nui-tile{padding-left:2px;padding-right:2px;}.nui-q3.sc5 .nui-tile .l{font-size:11px;letter-spacing:-.02em;}
 .nui-tile{border-radius:12px;padding:12px 4px;text-align:center;cursor:pointer;border:1px solid;position:relative;}
