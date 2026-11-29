@@ -1795,6 +1795,7 @@ html.feat-barnlist .view-seg button{padding:5px 8px;}
     <div style="display:flex;gap:8px;margin-bottom:14px;align-items:center;">
       <select id="report-year" onchange="renderReport()" style="font-size:13px;padding:7px 10px;flex:1;"></select>
       <button class="btn btn-secondary" style="font-size:12px;" onclick="renderReport()">🔄 更新</button>
+      <button id="btn-embship" class="btn btn-secondary" style="font-size:12px;display:none;" onclick="openEmbShip()">📦 農協経由で譲渡</button>
       <button id="btn-f28" class="btn btn-secondary" style="font-size:12px;" onclick="window._f28.y=(document.getElementById('report-year')||{}).value||window._f28.y;openForm28()">📋 様式第28号</button>
     </div>
     <details id="emb-rules-note" style="display:none;background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12.5px;line-height:1.75;">
@@ -1806,7 +1807,7 @@ html.feat-barnlist .view-seg button{padding:5px 8px;}
         <div>→ 移植した側：<b>譲渡</b>（その農家の牛に入った時点で持ち主が変わる）。移植証明書を渡して、写しを5年残す。</div>
         <div>→ 牛の持ち主の側：自分の授精所（タンク）に一度も入っていないので、<b>譲受の記録はいらない</b>。もらった移植証明書を残しておく。</div>
         <div style="font-weight:700;margin-top:8px;">③ 凍結胚を、農協などを通して相手のタンクに入れた</div>
-        <div>→ 渡した側：<b>農協に渡した日</b>に譲渡。</div>
+        <div>→ 渡した側：<b>農協に渡した日</b>に譲渡。このツールでは、使用レポートの「📦 農協経由で譲渡」で胚を選ぶと、譲渡に入って相手の農家さんにも知らせが届く。</div>
         <div>→ 受け取った側：<b>届いた日</b>に譲受。移植したら利用。様式28号と譲渡等記録簿に入れる。このツールでは、受精卵在庫と今日の画面に出る「📦 届く予定の受精卵」で「届いた」を押せば入る。</div>
         <div style="font-weight:700;margin-top:8px;">気をつけること</div>
         <div>・和牛の受精卵は、家畜人工授精所以外で保存してはいけない（タンクに預かるのは授精所を開いている人だけ）。</div>
@@ -13129,6 +13130,46 @@ async function _shareTick() {
     } catch (e) { S.inErr = e.message || String(e); }
   }
 }
+// ===== ★ 2026/11/29：使用レポートの「📦 農協経由で譲渡」。凍結胚を農協などに渡した日に譲渡にして、届け先の農家さんのツールへ胚の情報を先に送る =====
+function _embShipAvail() {
+  const out = [];
+  (embryoInventory || []).forEach(inv => { if (inv.type === 'fresh') return; (inv.embryoDetails || []).forEach(d => { if (d.no && !_embryoNoUse(d.no)) out.push({ inv, d }); }); });
+  return out.sort((a, b) => String(b.inv.collectionDate || '').localeCompare(String(a.inv.collectionDate || '')) || String(a.d.no).localeCompare(String(b.d.no)));
+}
+function openEmbShip() {
+  const A = _embShipAvail(), F = (otherFarms || []).filter(f => f.name), esc = _stEsc;
+  let m = document.getElementById('modal-embship');
+  if (!m) { m = document.createElement('div'); m.id = 'modal-embship'; m.className = 'modal-overlay'; document.body.appendChild(m); m.addEventListener('click', e => { if (e.target === m) closeModal('modal-embship'); }); }
+  const lots = {}; A.forEach(x => (lots[x.inv.lot || '—'] = lots[x.inv.lot || '—'] || []).push(x));
+  m.innerHTML = `<div class="modal" style="max-width:560px;"><div class="modal-header"><div class="modal-title">📦 凍結胚を譲渡（農協経由など）</div><button class="modal-close" onclick="closeModal('modal-embship')">✕</button></div>
+    <div class="form-group"><label>渡した日（この日で譲渡になります）</label><input type="date" id="es-date" value="${today()}"></div>
+    <div class="form-group"><label>あずける先</label><input type="text" id="es-via" value="池田農協"></div>
+    <div class="form-group"><label>届け先の農家</label><select id="es-farm2">${F.map(f => `<option value="${esc(f.name)}">${esc(f.name)}${f.shareKey ? '' : '（つないでいないので知らせは届きません）'}</option>`).join('')}<option value="">（農家さんには知らせない）</option></select></div>
+    <div style="font-size:12px;color:var(--muted);margin:4px 0 6px;">渡す胚にチェック（在庫にあるものだけ出ています）</div>
+    <div style="max-height:42vh;overflow-y:auto;border:1px solid var(--border);border-radius:8px;">${Object.entries(lots).map(([lot, L]) => `<div style="padding:6px 10px;background:var(--bg3);font-size:12px;font-weight:700;">${esc(lot)}　${esc(L[0].inv.dam || '')}×${esc(L[0].inv.sire || '')}　${esc(L[0].inv.breed || '')}</div>` + L.map(x => `<label style="display:flex;gap:8px;align-items:center;padding:7px 10px;border-top:1px solid var(--border);font-size:13px;"><input type="checkbox" class="es-chk" value="${esc(x.d.no)}" style="width:18px;height:18px;"><span style="font-family:'JetBrains Mono',monospace;">${esc(x.d.no)}</span><span style="color:var(--muted);font-size:11.5px;">${esc(x.d.cane || '')}　${esc([x.d.stage, x.d.rank].filter(Boolean).join('/'))}</span></label>`).join('')).join('') || '<div style="padding:12px;color:var(--muted);font-size:12px;">在庫に凍結胚がありません</div>'}</div>
+    <button class="btn btn-primary" style="width:100%;margin-top:12px;" onclick="saveEmbShip()">チェックした胚を譲渡にする</button>
+    <div style="font-size:11px;color:var(--muted);margin-top:6px;">在庫は「譲渡（あずける先→届け先）」で減り、様式28号の譲渡数量に入ります。届け先の農家さんのツールには胚の情報が先に届き、届いた日に「届いた」を押すだけで譲受に入ります</div></div>`;
+  openModal('modal-embship');
+}
+async function saveEmbShip() {
+  const nos = [...document.querySelectorAll('#modal-embship .es-chk:checked')].map(x => x.value);
+  if (!nos.length) { appAlert('渡す胚にチェックを入れてください'); return; }
+  const date = document.getElementById('es-date').value || today(), via = document.getElementById('es-via').value.trim(), farm = document.getElementById('es-farm2').value;
+  const dest = [via, farm].filter(Boolean).join('→');
+  if (!(await appConfirm(`${fmtDate(date)}に凍結胚${nos.length}本を譲渡（${dest || '譲渡先なし'}）にしますか？`))) return;
+  armUndo('凍結胚を譲渡にしました');
+  const A = _embShipAvail(), list = [];
+  nos.forEach(no => { const x = A.find(y => y.d.no === no); if (!x) return; const inv = x.inv, d = x.d;
+    inv.history = inv.history || [];
+    inv.history.push({ date, type: 'transfer', count: 1, cowId: null, memo: '胚番号:' + no + ' 譲渡先:' + (via || farm) + (via && farm ? '（→' + farm + '）' : '') });
+    inv.stock = Math.max(0, (inv.stock || 0) - 1);
+    list.push({ no, cane: d.cane || '', stage: d.stage || inv.stage || '', rank: d.rank || '', cdate: d.collectedDate || inv.collectionDate || '', dam: inv.dam || '', sire: inv.sire || '', breed: inv.breed || '', kind: '凍結', lot: inv.lot || String(d.cane || '').split('-')[0] }); });
+  const fF = farm && (otherFarms || []).find(f => f.name === farm);
+  if (fF && list.length) { fF.shipments = (fF.shipments || []).filter(x => x.date >= addDays(today(), -365)); fF.shipments.push({ id: 'sh' + Date.now().toString(36), date, via, list }); }
+  if (typeof _embResultCache !== 'undefined') _embResultCache = null;
+  save(); closeModal('modal-embship'); try { renderReport(); } catch (e) {} try { renderEmbryo(); } catch (e) {}
+  appAlert(`凍結胚${list.length}本を譲渡にしました${fF ? (fF.shareKey ? `。${farm}のツールに知らせます` : `（${farm}とはつないでいないので、知らせは届きません）`) : ''}`);
+}
 // ===== ★ 2026/11/29：届く予定の受精卵（獣医さんが農協などに渡したもの）。届いた日に押すと、受精卵の在庫に「譲受」で入る =====
 function _shipPending() { const S = farmTargets._shipIn || {}, got = farmTargets._shipGot || {}; return (S.list || []).filter(x => !got[x.id] && (x.list || []).length); }
 function renderEmbShipIn() {
@@ -21069,7 +21110,6 @@ function openDeliveryCart() {
     document.getElementById('delivery-date').value = today.toISOString().slice(0,10);
     document.getElementById('delivery-no').value = '';
     document.getElementById('delivery-memo').value = '';
-    { const vf = document.getElementById('delivery-via-farm'); if (vf) vf.innerHTML = '<option value="">なし（宛名の人に直接渡す）</option>' + (otherFarms || []).filter(f => f.name).map(f => `<option value="${_esc(f.name)}">${_esc(f.name)}${f.shareKey ? '' : '（つないでいないので知らせは届きません）'}</option>`).join(''); }
     renderDeliveryCartList();
     document.getElementById('delivery-print-area').innerHTML = '';
     openModal('modal-delivery-slip');
@@ -21227,20 +21267,7 @@ function _doDelivPrint() {
         var dateStr = document.getElementById('delivery-date')?.value || new Date().toISOString().slice(0,10);
         var tIdx = document.getElementById('delivery-target-select')?.value;
         var targetName = (tIdx!=='' && _deliveryTargets[tIdx]) ? _deliveryTargets[tIdx].name : '';
-        var viaFarm = (document.getElementById('delivery-via-farm') || {}).value || '';
-        var memoBase = targetName ? ('譲渡先:' + targetName + (viaFarm && viaFarm !== targetName ? '（→' + viaFarm + '）' : '')) : (viaFarm ? '譲渡先:' + viaFarm : '譲渡');
-        // ★ 2026/11/29：農協などを通して農家に届けるときは、胚の情報を先にその農家さんのツールへ送る（届いた日に押すだけで譲受に入る）
-        if (viaFarm) {
-          var fF = (otherFarms || []).find(function(f){ return f.name === viaFarm; });
-          if (fF) {
-            fF.shipments = (fF.shipments || []).filter(function(x){ return x.date >= addDays(today(), -365); });
-            fF.shipments.push({ id: 'sh' + Date.now().toString(36), date: dateStr, via: targetName && targetName !== viaFarm ? targetName : '', list: _deliveryCart.filter(function(d){ return d.no && !_embryoNoUse(d.no) && embryoInventory.some(function(v){ return (v.embryoDetails || []).some(function(ed){ return ed.no === d.no; }); }); }).map(function(d){   // 在庫にない胚・移植や廃棄ずみの胚は送らない（小原さん側の譲渡にも入らないので、本数をそろえる）
-              var r = (collectionRecordsNew || []).find(function(x){ return x.id === d.colRecId; });
-              var inv = embryoInventory.find(function(v){ return (v.embryoDetails || []).some(function(ed){ return ed.no === d.no; }); });
-              return { no: d.no, cane: d.cane || '', stage: d.stage || '', rank: d.rank || '', cdate: d.collectedDate || (r && r.date) || '', dam: d.dam || '', sire: d.sire || '', breed: d.breed || (inv && inv.breed) || '', kind: d.kind || '', lot: (inv && inv.lot) || (r && r.lot) || String(d.cane || '').split('-')[0] };
-            }) });
-          }
-        }
+        var memoBase = targetName ? ('譲渡先:' + targetName) : '譲渡';
         _deliveryCart.forEach(function(d){
           if (!d.no) return;
           // colRecId から該当 embryoInventory を探す
@@ -28939,6 +28966,7 @@ async function _ccView(id) {
   try { printIsolated('cc-print-box', '証明書の控え', m.kind === 'egg' ? { size: 'A4 portrait', margin: '0', pageWidth: '210mm' } : { size: 'A4 landscape', margin: '0' }); } finally { window._ccNoSave = false; }
 }
 setTimeout(() => { try { _ccFlush(); } catch (e) {} }, 15000);
+setTimeout(() => { try { const b = document.getElementById('btn-embship'); if (b && _isVetFarm()) b.style.display = ''; } catch (e) {} }, 0);
 // ★ 2026/11/29：受精卵の譲渡・譲受の記録のしかたは、あか牛部会の仲間のツールだけに出す（設定の feat.akaBukai、今は小原農場・長島牧場）
 setTimeout(() => { try { const n = document.getElementById('emb-rules-note'); const id = (window.FARM_CFG || {}).farmId || ''; if (n && ((window.FARM_FEAT && FARM_FEAT.akaBukai) || id === 'obara' || id === 'nagashima')) n.style.display = ''; } catch (e) {} }, 0);
 setTimeout(() => { try { const b = document.getElementById('btn-f28'); if (b && !(window.FARM && (FARM.aiStationName || FARM.license || FARM.aiStationNo))) b.remove(); } catch (e) {} }, 0);
@@ -36639,11 +36667,6 @@ try {
           <input type="text" id="delivery-no" placeholder="自動採番" style="width:100%;">
         </div>
       </div>
-      <div style="margin:-2px 0 10px;">
-        <label style="font-size:11px;color:var(--muted);display:block;margin-bottom:3px;">届け先の農家（池田農協などを通して届けるとき）</label>
-        <select id="delivery-via-farm" style="width:100%;"><option value="">なし（宛名の人に直接渡す）</option></select>
-        <div style="font-size:10.5px;color:var(--muted);margin-top:3px;">選ぶと、印刷したときに胚の情報がその農家さんのツールに先に届きます。農協から届いた日に「届いた」を押すだけで譲受に入ります</div>
-      </div>
       <div style="font-size:11px;color:var(--muted);margin-bottom:6px;">🛒 納品する胚（カート）— 採卵をまたいで追加できます</div>
       <div id="delivery-embryo-list" style="border:1px solid var(--border);border-radius:8px;max-height:30vh;overflow-y:auto;margin-bottom:10px;"></div>
       <div style="margin-bottom:12px;">
@@ -37306,7 +37329,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026112907';
+const APP_BUILD = '2026112908';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
