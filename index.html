@@ -3461,7 +3461,7 @@ function jumpToDamRanking(cowId, cowName, _retry){
         const T = (typeof window.nuiFatTodoOf === 'function') ? window.nuiFatTodoOf(cowId, q) : [];
         const R = (fatteningRecords || []).filter(r => q && String(r.dam || '').trim() === q).sort((a, b) => String(b.slaughterDate || '').localeCompare(String(a.slaughterDate || '')));
         if (R.length && typeof window.nuiFatView === 'function') {   // 成績はあるのに表に出ないとき（頭数が足りない並べ方など）：その成績を直接見せる
-          window.nuiFatView(R[0].id); return;
+          window.nuiFatView(R[0]); return;
         }
         if (T.length) {
           const o = T[0];
@@ -4849,6 +4849,7 @@ function initApp() {
   try { initCalfCertIssuedOnce(); } catch (e) {}
   try { fixPrefixOnlyNatIds(); } catch (e) {}
   try { fillBlankCalfBreeds(); } catch (e) {}
+  try { fixDupFatIds(); } catch (e) {}
   try { if (repairMissingPregTasks()) save(); } catch (e) { console.error('repairPreg', e); }
   try { cows.forEach(normalizePregEvents); if (syncPregStages()) save(); } catch (e) { console.error('pregStages', e); }
   // 開いたときにも、同期で重なった授精簿の行をまとめ、行の番号を付ける（記録を保存しなくても直るように）
@@ -28298,6 +28299,12 @@ function calfBreedGuess(dam, insemType, sire, embryoNo, donor) {
   return '';
 }
 // 品種が空の子牛は、種・受精卵から分かれば入れる（分からなければ空のまま。黒毛と決めつけない）
+// ★ 2026/11/29：肥育成績の id が重なっているものに、新しい id をつける（同じ id だと別の牛の成績が開いた）
+function fixDupFatIds() {
+  if (typeof fatteningRecords === 'undefined') return; const seen = new Set(); let n = 0;
+  fatteningRecords.forEach(r => { if (!r.id || seen.has(r.id)) { r.id = Math.random().toString(36).slice(2, 13); n++; } seen.add(r.id); });
+  if (n) { console.log('肥育成績のidを付け直しました', n); try { saveFattening(); } catch (e) {} }
+}
 function fillBlankCalfBreeds() {
   let n = 0;
   (calves || []).forEach(c => { if (c.breed) return; const g = calfBreedGuess(_annCowById(c.damId), c.insemType, c.sire, c.embryoNo, c.donor); if (g) { c.breed = g; n++; } });
@@ -37396,7 +37403,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026112916';
+const APP_BUILD = '2026112917';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -38891,8 +38898,10 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `出生一覧_R${BY.y - 2018}.csv`; document.body.appendChild(a); a.click(); a.remove();
   };
   // ---------- 🥩 枝肉成績を見る（入れた項目を全部見返す）★ 2026/11/29 ----------
-  window.nuiFatView = function (recId) {
-    const r = (fatteningRecords || []).find(x => x.id === recId); if (!r) return;
+  // ★ 2026/11/29：成績は id ではなく「その行そのもの」で開く（同じ id の成績が2つあると、別の牛の成績が開いていた）
+  const FVR = []; window._fvKey = function (rec) { let i = FVR.indexOf(rec); if (i < 0) { FVR.push(rec); i = FVR.length - 1; } return i; };
+  window.nuiFatView = function (key) {
+    const r = typeof key === 'number' ? FVR[key] : typeof key === 'object' ? key : (fatteningRecords || []).find(x => x.id === key); if (!r) return;
     const yen = v => v == null || v === '' ? '' : Number(v).toLocaleString();
     const F = [['と畜日', r.slaughterDate], ['月齢', r.age != null && r.age !== '' ? r.age + 'か月' : ''], ['性別', r.sex], ['品種', r.breed], ['父', r.sire], ['母', r.dam], ['母の父', r.grandsire],
       ['格付', r.meatGrade], ['歩留等級', r.yieldGrade], ['歩留基準値', r.yieldRate], ['枝肉重量', r.weight ? r.weight + 'kg' : ''], ['生体重', r.liveWeight ? r.liveWeight + 'kg' : ''], ['BMS', r.bms],
@@ -38902,7 +38911,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     scrShow(`${backBtn(SL ? 'vShipListBack()' : 'nuiClose()', '戻る')}<span style="font-size:17px;font-weight:900;">🥩 枝肉成績</span>`,
       `<div style="padding:12px 14px 30px;"><div class="nui-card" style="padding:12px 14px;margin-bottom:10px;"><span class="nui-mono" style="font-size:16px;font-weight:700;">${esc(calf ? calf.earTagId || '' : r.tag || '')}</span> <span style="color:#4ade80;font-weight:700;">${esc(calf ? calf.name || '' : '')}</span><div style="font-size:13px;margin-top:4px;">${esc(recLine(r))}</div></div>
         <div class="nui-card" style="padding:4px 14px;">${F.map(x => `<div style="display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:14px;"><span style="color:#94a3b8;">${esc(x[0])}</span><b style="text-align:right;">${esc(x[1])}</b></div>`).join('')}</div>
-        ${r.manual || calf ? `<button class="nui-chip" style="width:100%;margin-top:12px;height:42px;" onclick="${calf ? `nuiFatForm('calf','${jsq(calf.id)}')` : ''}">✏ 直す</button>` : ''}
+        ${calf ? `<button class="nui-chip" style="width:100%;margin-top:12px;height:42px;" onclick="nuiFatForm('calf','${jsq(calf.id)}')">✏ 直す</button>` : ''}
         <div style="font-size:11px;color:#64748b;margin-top:8px;">${r.manual ? '手で入れた成績です' : 'CSVから入った成績です'}</div></div>`);
   };
   window.vShipListBack = function () { vShipList();
@@ -39323,12 +39332,12 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     const row = o => { const op = open(o); return `<div style="display:flex;align-items:center;gap:8px;padding:10px 2px;border-bottom:1px solid rgba(255,255,255,.06);">
         <div class="${op ? 'nui-a' : ''}" style="flex:1;min-width:0;" ${op ? `onclick="nuiClose();${op}"` : ''}>
           <span class="nui-mono" style="font-weight:700;font-size:15px;">${esc(o.tag || (o.nid ? '' : '耳標なし'))}</span>${o.nid ? ` <span class="nui-nid">${esc(nid5(o.nid))}</span>` : ''} <span style="color:#4ade80;font-weight:700;">${esc(o.name)}</span>
-          <div style="font-size:12px;color:#94a3b8;">${[o.sex, o.age ? o.age + 'か月' : '', o.days != null ? '廃用から' + o.days + '日' : '', o.memo].filter(Boolean).map(esc).join('・')}</div>
-          ${o.rec ? `<button class="nui-chip" onclick="event.stopPropagation();nuiFatView('${jsq(o.rec.id)}')" style="margin-top:6px;font-size:12.5px;color:#e2e8f0;text-align:left;white-space:normal;">🥩 ${esc(recLine(o.rec))}　<span style="color:#4ade80;">くわしく ›</span></button>` : ''}
+          <div style="font-size:12px;color:#94a3b8;">${[o.sex, o.age ? o.age + 'か月' : '', o.days != null ? '廃用から' + o.days + '日' : '', o.kind === 'calf' && o.src ? ((damNameOf(o.src.damId, o.src) || o.src.damId) ? '母 ' + (damNameOf(o.src.damId, o.src) || o.src.damId) : '') : '', o.memo].filter(Boolean).map(esc).join('・')}</div>
+          ${o.rec ? `<button class="nui-chip" onclick="event.stopPropagation();nuiFatView(${_fvKey(o.rec)})" style="margin-top:6px;font-size:12.5px;color:#e2e8f0;text-align:left;white-space:normal;">🥩 ${esc(recLine(o.rec))}　<span style="color:#4ade80;">くわしく ›</span></button>` : ''}
           ${o.kind === 'csv' ? '' : o.kind === 'ret'
             ? `<button class="nui-chip" style="margin-top:6px;font-size:12px;color:${o.src.salePrice ? '#4ade80' : '#fbbf24'};border-color:${o.src.salePrice ? '#166534' : '#b45309'};" onclick="event.stopPropagation();openRetiredPrice('${jsq(o.id)}')">${o.src.salePrice ? '✓ ' + esc(retiredPriceText(o.src)) + '（直す）' : '💴 売値を入れる'}</button>`
             : o.rec
-            ? `<button class="nui-chip" style="margin-top:6px;font-size:12px;color:#4ade80;border-color:#166534;" onclick="event.stopPropagation();nuiFatForm('${o.kind}','${jsq(o.id)}')">✓ 枝肉成績 入力済（直す）</button>`
+            ? ''   // ★ 成績が入っている牛は上の「🥩 … くわしく」だけ（直すのはくわしくの画面から）。CSVの行と見た目をそろえる
             : `<button class="nui-chip" style="margin-top:6px;font-size:12px;color:#fbbf24;border-color:#b45309;" onclick="event.stopPropagation();nuiFatForm('${o.kind}','${jsq(o.id)}')">✏ 枝肉成績を入れる</button>`}
         </div>
         ${o.kind === 'csv' ? '<span style="font-size:10px;color:#64748b;flex-shrink:0;">肥育成績から</span>' : `<button class="nui-chip" style="flex-shrink:0;font-size:11px;padding:4px 8px;" onclick="nuiShipUndo('${o.kind}','${jsq(o.id)}')">↩ 戻す</button>`}</div>`; };
