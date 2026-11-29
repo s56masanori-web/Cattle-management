@@ -13188,7 +13188,7 @@ function saveShipPast() {
   const groups = {};   // 譲渡の日・相手先ごとに1回分
   pick.forEach(x => { const via = (_rptEmbMemo(x.h.memo, _rptEmbNos(x.h.memo)) || '').replace(/^譲渡先[:：]\s*/, '').replace(/（→.*?）/, '').replace(/\s*[へ\/／].*$/, '').trim(); const k = x.h.date + '|' + via; (groups[k] = groups[k] || { date: x.h.date, via, list: [] }).list.push(_shipItem(x.inv, x.no)); });
   let f = null; Object.values(groups).forEach(g => { f = _shipAdd(farm, g.date, g.via, g.list) || f; });
-  save(); closeModal('modal-shippast');
+  save(); closeModal('modal-shippast'); setTimeout(() => { try { _shareTick(); } catch (e) {} }, 500);   // すぐ相手に置く（ふだんは5分ごと）
   appAlert(`${pick.length}本を${farm}に送りました${f && !f.shareKey ? '（つないでいないので、まだ届きません）' : ''}`);
 }
 // ===== ★ 2026/11/29：届く予定の受精卵（獣医さんが農協などに渡したもの）。届いた日に押すと、受精卵の在庫に「譲受」で入る =====
@@ -31783,7 +31783,7 @@ function saveEmbryoRestock() {
         const fullMemo = [noMemo, memo + (viaFarm ? `（→${viaFarm}）` : '')].filter(Boolean).join(' ');
         target.history = target.history||[];
         target.history.push({ date, type, count: idxs.length, memo: fullMemo });
-        if (viaFarm) _shipAdd(viaFarm, date, memo, nos.map(n => _shipItem(target, n)));   // ★ 農協経由：届け先の農家さんへ胚の情報を送る
+        if (viaFarm) { _shipAdd(viaFarm, date, memo, nos.map(n => _shipItem(target, n))); setTimeout(() => { try { _shareTick(); } catch (e) {} }, 800); }   // ★ 農協経由：届け先の農家さんへ胚の情報を送る
         target.stock = Math.max(0, (target.stock||0) - idxs.length);
       });
       // invにもhistoryを記録（既に上でbyInvごとに記録済みなので重複を避ける）
@@ -37358,7 +37358,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026112910';
+const APP_BUILD = '2026112911';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
