@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
 <title>繁殖管理</title>
 <!-- Firebase SDK -->
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -65,13 +65,19 @@
     if (s.aiLicense === false && !s.aiStation) c.features.aiCert = false; else if (s.aiLicense === true || s.aiStation === true) c.features.aiCert = true;
     if (s.etLicense === false) c.features.eggCert = false;
     if (s.otherFarms !== undefined) c.features.extInsem = !!s.otherFarms;
+    // ★ 2026/11/30：6ページ目で去勢・除角を別々にチェックする形に。どちらかにチェックがあれば「去勢済・除角済」の記録を出す
+    if ('calfCastrOn' in s || 'calfDehornOn' in s) s = Object.assign({}, s, { calfCastr: !!(s.calfCastrOn || s.calfDehornOn) });
     if (s.calfCastr !== undefined) { c.features.calfFlags = !!s.calfCastr; if (s.calfCastr) c.calfTasks = Object.assign({ dehorn: 14 }, c.calfTasks || {}); }
     if (s.calfEse !== undefined) c.calfEse = !!s.calfEse;
     // ★ 子牛の予定（日齢・月齢で自動）
-    if ('caWean' in s || 'caVac' in s || 'caBop' in s || 'caMoves' in s || 'caCastr' in s || 'caDehorn' in s) {
-      c.calfAuto = { castr: +s.caCastr || 0, dehorn: +s.caDehorn || 0, wean: +s.caWean || 0, vac: (s.caVac || []).filter(v => v && v.n && +v.d > 0),
-        bop: s.caBop ? { m1: +s.caBop1 || 10, every: +s.caBopEvery || 0 } : null, moves: (s.caMoves || []).filter(m => m && m.b && +m.d > 0) };
-      if (c.features && c.features.calfFlags) c.calfTasks = Object.assign({}, c.calfTasks || {}, +s.caDehorn > 0 ? { dehorn: +s.caDehorn } : {}, +s.caCastr > 0 ? { castrate: +s.caCastr } : {});
+    if ('caEse' in s) c.calfEseDay = (s.caEse === '' || s.caEse == null) ? 0 : Math.max(0, +s.caEse || 0);   // ★ 2026/11/30：イーエスイーは生後何日（0＝お産の日）
+    if (s.semenStock !== undefined) c.semenNoStock = s.semenStock === false;   // ★ 2026/11/30：精液・受精卵の在庫を数えない（使った数だけ数える）
+    if ('caWean' in s || 'caVac' in s || 'caBop' in s || 'caMoves' in s || 'caCastr' in s || 'caDehorn' in s || 'caNose' in s) {
+      c.calfAuto = { castr: s.calfCastrOn === false ? 0 : (+s.caCastr || 0), dehorn: s.calfDehornOn === false ? 0 : (+s.caDehorn || 0), wean: s.caWeanOn === false ? 0 : (+s.caWean || 0), nose: s.calfNose === false ? 0 : (+s.caNose || 0), vac: (s.caVac || []).filter(v => v && v.n && v.d !== '' && v.d != null && +v.d >= 0),
+        bop: (s.caBop && s.fattening !== false) ? { m1: +s.caBop1 || 10, every: +s.caBopEvery || 0 } : null, moves: (s.caMoves || []).filter(m => m && m.b && +m.d > 0) };
+      if (c.features && c.features.calfFlags) c.calfTasks = ('calfCastrOn' in s || 'calfDehornOn' in s)
+        ? Object.assign({}, c.calfTasks || {}, { dehorn: s.calfDehornOn === false ? 0 : (+s.caDehorn || 0), castrate: s.calfCastrOn === false ? 0 : (+s.caCastr || 0) })   // 空欄＝タスクなし
+        : Object.assign({}, c.calfTasks || {}, +s.caDehorn > 0 ? { dehorn: +s.caDehorn } : {}, +s.caCastr > 0 ? { castrate: +s.caCastr } : {});
     }
     if (s.calfNose !== undefined) c.calfNose = !!s.calfNose;
     const h = new Set(Array.isArray(c.hide) ? c.hide : []);
@@ -87,7 +93,7 @@
     if (s.homeOpen !== undefined) c.homeOpen = !!s.homeOpen;
     if (s.homeOpenDays !== undefined && +s.homeOpenDays > 0) c.homeOpenDays = +s.homeOpenDays;
     if (has('startTab')) c.startTab = s.startTab;
-    if (has('calfBarn')) c.calfBarn = s.calfBarn;
+    if (Array.isArray(s.calfBarn)) { const v = s.calfBarn.filter(Boolean); c.calfBarn = v.length > 1 ? v : (v[0] || ''); } else if (has('calfBarn')) c.calfBarn = s.calfBarn;
     if (has('aiCertWhen')) c.aiCertWhen = s.aiCertWhen;
     if (has('aiCertFrom')) c.aiCertFrom = s.aiCertFrom;
     if (has('etCertWhen')) c.etCertWhen = s.etCertWhen;
@@ -332,7 +338,7 @@ textarea{resize:vertical;}
 /* TIMELINE / MODAL */
 .modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:200;align-items:flex-end;justify-content:center;}
 .modal-overlay.open{display:flex;}
-.modal{background:var(--bg2);border:1px solid var(--border);border-radius:16px 16px 0 0;padding:16px 10px 32px;width:100%;max-height:90vh;overflow-y:auto;animation:slideUp .25s ease;}
+.modal{background:var(--bg2);border:1px solid var(--border);border-radius:16px 16px 0 0;padding:16px 10px 32px;width:100%;max-height:90vh;max-height:90dvh;overflow-y:auto;animation:slideUp .25s ease;}
 @keyframes slideUp{from{transform:translateY(40px);opacity:0;}to{transform:translateY(0);opacity:1;}}
 .modal-title{font-size:17px;font-weight:900;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;}
 .modal-close{background:var(--bg3);border:none;color:var(--muted);width:28px;height:28px;border-radius:50%;cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center;}
@@ -454,14 +460,14 @@ body:not(.is-home) #undo-toast{bottom:calc(76px + env(safe-area-inset-bottom));}
 #cow-search-ov.open{display:flex;}
 #cow-search-ov .cs-box{background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:12px;width:100%;max-width:480px;margin-top:6vh;}
 #cs-input{flex:1;margin:0;font-size:16px;}
-#cs-results{max-height:60vh;overflow-y:auto;margin-top:8px;}
+#cs-results{max-height:60vh;max-height:60dvh;overflow-y:auto;margin-top:8px;}
 .cs-row{display:flex;gap:10px;align-items:center;padding:11px 8px;border-bottom:1px solid var(--border);cursor:pointer;font-size:14px;}
 .cs-row:hover{background:var(--bg3);}
 /* アプリ内の確認・入力・お知らせ */
 #app-dialog{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9500;align-items:center;justify-content:center;padding:20px;}
 #app-dialog.open{display:flex;}
 #app-dialog .ad-box{background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:18px 16px 14px;width:100%;max-width:380px;box-shadow:0 10px 40px rgba(0,0,0,.6);}
-#app-dialog .ad-msg{font-size:14px;line-height:1.7;color:var(--text);white-space:pre-wrap;word-break:break-word;max-height:55vh;overflow-y:auto;}
+#app-dialog .ad-msg{font-size:14px;line-height:1.7;color:var(--text);white-space:pre-wrap;word-break:break-word;max-height:55vh;max-height:55dvh;overflow-y:auto;}
 #app-dialog .ad-input{width:100%;margin:12px 0 0;font-size:15px;}
 #app-dialog .ad-btns{display:flex;gap:8px;margin-top:16px;}
 #app-dialog .ad-btns button{flex:1;font-size:15px;font-weight:700;padding:12px;border-radius:10px;cursor:pointer;border:1px solid var(--border);}
@@ -1770,6 +1776,7 @@ html.feat-barnlist .view-seg button{padding:5px 8px;}
       <button onclick="openSemenShare('in')" style="flex:1;background:var(--bg3);border:1px solid var(--border);color:var(--muted);font-size:11px;font-weight:700;padding:6px;border-radius:8px;cursor:pointer;">📥 渡された情報を取り込む</button>
     </div>
     <input type="text" id="semen-search" placeholder="🔍 種雄牛名・品種で検索..." style="margin-bottom:10px;" oninput="renderSemen()">
+    <div id="semen-tally" style="display:none;margin-bottom:14px;"></div>
     <div id="semen-low-alert" style="display:none;background:#1a0808;border:1px solid var(--danger);border-radius:10px;padding:12px 14px;margin-bottom:14px;font-size:13px;color:#fca5a5;"></div>
     <div id="semen-pending-alert" style="display:none;background:#1a1100;border:1px solid var(--warn);border-radius:10px;padding:12px 14px;margin-bottom:14px;font-size:13px;"></div>
     <div id="semen-list-container"></div>
@@ -2132,7 +2139,7 @@ html.feat-barnlist .view-seg button{padding:5px 8px;}
     <input type="hidden" id="use-record-id">
     <input type="hidden" id="use-record-kind">
     <div id="use-record-info" style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:13px;"></div>
-    <div id="use-record-history" style="max-height:60vh;overflow-y:auto;"></div>
+    <div id="use-record-history" style="max-height:60vh;max-height:60dvh;overflow-y:auto;"></div>
     <button type="button" class="btn btn-secondary" style="width:100%;margin-top:10px;font-size:12px;" onclick="closeModal('modal-use-record');openInvRestore(document.getElementById('use-record-kind').value,document.getElementById('use-record-id').value)">☁ 消してしまった記録をバックアップから戻す</button>
   </div>
 </div>
@@ -2148,7 +2155,7 @@ html.feat-barnlist .view-seg button{padding:5px 8px;}
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
       <div class="form-group">
         <label>種雄牛名</label>
-        <input type="text" id="semen-name" placeholder="例: 安福久">
+        <input type="text" id="semen-name" placeholder="例: 安福久" list="semen-preset-dl" onchange="_semPresetFill()"><datalist id="semen-preset-dl"></datalist>
       </div>
       <div class="form-group">
         <label>品種</label>
@@ -2165,7 +2172,7 @@ html.feat-barnlist .view-seg button{padding:5px 8px;}
         <input type="text" id="semen-lot" placeholder="例: HK313">
       </div>
       <div class="form-group">
-        <label>現在の在庫本数</label>
+        <label id="semen-stock-lb">現在の在庫本数</label>
         <input type="number" id="semen-stock" min="0" placeholder="例: 20">
       </div>
     </div>
@@ -3145,7 +3152,7 @@ html.feat-barnlist .view-seg button{padding:5px 8px;}
       <button id="br-tab-todo" onclick="setBirthReportView('todo')" style="flex:1;font-size:12px;font-weight:700;padding:6px;border-radius:8px;cursor:pointer;">まだ報告していない</button>
       <button id="br-tab-done" onclick="setBirthReportView('done')" style="flex:1;font-size:12px;font-weight:700;padding:6px;border-radius:8px;cursor:pointer;">報告済み（1年以内）</button>
     </div>
-    <div id="br-list" style="max-height:52vh;overflow:auto;"></div>
+    <div id="br-list" style="max-height:52vh;max-height:52dvh;overflow:auto;"></div>
     <div id="br-actions" style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
       <button class="btn btn-primary" style="flex:2;min-width:200px;" onclick="copyBirthReport()">📋 コピーしてらくちくを開く</button>
       <button class="btn btn-secondary" style="flex:1;min-width:140px;" onclick="markBirthReported()">✅ 報告済みにする</button>
@@ -3241,7 +3248,7 @@ function openIbUnsynced() {
   document.getElementById('ibun-modal')?.remove();
   const w = document.createElement('div'); w.id = 'ibun-modal';
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:12px;';
-  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:520px;max-height:92vh;overflow:auto;">
+  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:520px;max-height:92vh;max-height:92dvh;overflow:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b>📋 授精簿にあって、牛の記録にない授精</b><button class="modal-close" onclick="document.getElementById('ibun-modal').remove()">✕</button></div>
     <div style="font-size:12px;color:var(--muted);line-height:1.6;margin-bottom:8px;">授精簿に手で足した行などで、牛のストーリーや妊鑑の予定に入っていないものです（いまいる牛だけ。ドナーの授精・廃用の牛は入れません）。</div>
     ${L.length ? L.map(r => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--border);font-size:13px;">
@@ -3260,7 +3267,7 @@ function openNidCheck() {
   document.getElementById('nidchk-modal')?.remove();
   const w = document.createElement('div'); w.id = 'nidchk-modal';
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:12px;';
-  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:520px;max-height:92vh;overflow:auto;">
+  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:520px;max-height:92vh;max-height:92dvh;overflow:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b>🔢 個体識別番号の点検</b><button class="modal-close" onclick="document.getElementById('nidchk-modal').remove()">✕</button></div>
     <div style="font-size:12px;color:var(--muted);line-height:1.6;margin-bottom:8px;">10けためは、頭の9けたから決まる確認の数字です。合わない番号は、どこかが打ちまちがいです。<b>耳標を見て</b>直してください（ここでは直しません）。</div>
     ${rows.length ? rows.map(x => { const f = fix(x.d); return `<div style="padding:8px 0;border-top:1px solid var(--border);font-size:13px;">
@@ -4804,7 +4811,7 @@ const PROTOCOLS = {
   ],
   calving: s => { const V = (window.FARM_CFG && +FARM_CFG.vwp > 0) ? +FARM_CFG.vwp : 45;   // ★ 2026/11/24：授精を始める日（牧場の設定）
     return [
-    ...((window.FARM_CFG && FARM_CFG.calfEse === false) ? [] : [{day:1, action:'💉 子牛にイーエスイー投与', detail:'生まれた子牛にイーエスイー（ビタミンE・セレン）を注射', color:'#22d3ee', priority:'high'}]),
+    ...((window.FARM_CFG && FARM_CFG.calfEse === false) ? [] : [{day:(window.FARM_CFG && +FARM_CFG.calfEseDay > 0) ? +FARM_CFG.calfEseDay : 0, action:'💉 子牛にイーエスイー投与', detail:'生まれた子牛にイーエスイー（ビタミンE・セレン）を注射', color:'#22d3ee', priority:'high'}]),
     {day:14, action:'産後検診', detail:'子宮復古・悪露確認、子宮炎チェック', color:'#a78bfa', priority:'high'},
     {day:30, action:'卵巣・子宮エコー', detail:'黄体・卵胞の発育確認、子宮回復評価', color:'#60a5fa', priority:'high'},
     {day:V, action:'初回AI/ET 開始可能日', detail:`分娩後${V}日経過 ★プログラム開始を検討`, color:'#4ade80', priority:'high'},
@@ -8989,7 +8996,7 @@ function openFatDeathForm(editId) {
   const wrap = document.createElement('div');
   wrap.id = 'fd-modal';
   wrap.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:600;display:flex;align-items:center;justify-content:center;padding:16px;';
-  wrap.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:420px;max-height:90vh;overflow-y:auto;">
+  wrap.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:420px;max-height:90vh;max-height:90dvh;overflow-y:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
       <div style="font-size:15px;font-weight:900;">🐂 育成・肥育牛の死亡${r ? 'を修正' : 'を記録'}</div>
       <button class="modal-close" onclick="document.getElementById('fd-modal').remove()">✕</button>
@@ -9313,7 +9320,7 @@ function openEstrusSkip(cowId, defDate, mode) {
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:16px;';
   const opt = (k, icon, l, sub) => `<button type="button" class="es-opt ${k === first ? 'on' : ''}" data-k="${k}" onclick="_esPick('es-next',this)">
       <span style="font-size:20px;">${icon}</span><span style="text-align:left;"><b style="display:block;font-size:14px;">${l}</b><span style="font-size:11px;color:var(--muted);">${sub}</span></span></button>`;
-  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:400px;max-height:92vh;overflow:auto;">
+  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:400px;max-height:92vh;max-height:92dvh;overflow:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
       <div style="font-size:15px;font-weight:900;">🔥 発情 — ${esc(cowId)} ${esc(cowDisplayName(cowId) || '')}</div>
       <button class="modal-close" onclick="document.getElementById('es-modal').remove()">✕</button>
@@ -9566,7 +9573,7 @@ function openHoldForm(cowId, defFrom) {
   w.id = 'hold-modal';
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:16px;';
   const list = (cow.holds || []).slice().sort((a, b) => b.from.localeCompare(a.from));
-  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:400px;max-height:90vh;overflow-y:auto;">
+  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:400px;max-height:90vh;max-height:90dvh;overflow-y:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
       <div style="font-size:15px;font-weight:900;">⏸ 繁殖対象外にする</div>
       <button class="modal-close" onclick="document.getElementById('hold-modal').remove()">✕</button>
@@ -11579,7 +11586,7 @@ function openTagManager() {
   const E = _stEsc, J = x => String(x).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
   w.innerHTML = `<div class="modal" style="max-width:520px;padding:0;overflow:hidden;">
     <div class="modal-title" style="padding:14px 16px;margin:0;border-bottom:1px solid var(--border);"><span>🏷 タグの管理</span><button class="modal-close" onclick="closeTagManager()">✕</button></div>
-    <div style="max-height:70vh;overflow:auto;">${names.length ? names.map((t, i) => { const cur = tagColorOf(t);
+    <div style="max-height:70vh;max-height:70dvh;overflow:auto;">${names.length ? names.map((t, i) => { const cur = tagColorOf(t);
       return `<div style="padding:12px 14px;background:${i % 2 ? 'var(--bg3)' : 'var(--bg2)'};">
         <div><span class="nui-tagc" style="${nuiTagStyle(t)}display:inline-block;font-size:13px;font-weight:700;border:1px solid;border-radius:999px;padding:2px 10px;">${E(t)}</span><span style="font-size:12px;color:var(--muted);margin-left:6px;">${cnt[t]}頭</span>${cur ? '' : '<span style="font-size:11px;color:var(--muted);margin-left:6px;">（色は自動）</span>'}</div>
         <div style="display:flex;gap:8px;margin-top:9px;align-items:center;flex-wrap:wrap;">
@@ -12531,10 +12538,15 @@ function calfFlagChips(c, withSex) {
     (c.nosePrint ? '<span style="font-size:11px;font-weight:800;color:#c4b5fd;border:1px solid #c4b5fd;padding:0 6px;border-radius:5px;">鼻紋済</span>' : '');
 }
 // ★ 2026/11/19：離乳（＝移動済み）になる牛舎。子牛牛舎を決めている農場はそれ以外、ほかは「育成」「肥育」の名前の牛舎と出荷
+// ★ 2026/11/30：子牛がいる牛舎は複数えらべる（宮前さん：哺乳舎・分娩後牛舎・山の親牛舎・分娩室①②）
+function _calfBarns() {
+  const v = (typeof farmTargets !== 'undefined' && farmTargets && farmTargets._calfBarn) || (window.FARM_CFG && FARM_CFG.calfBarn) || '';
+  return (Array.isArray(v) ? v : [v]).map(x => String(x || '').trim()).filter(Boolean);
+}
 function weanBarn(to) {
   to = String(to || '');
-  const cb = (typeof farmTargets !== 'undefined' && farmTargets && farmTargets._calfBarn) || (window.FARM_CFG && FARM_CFG.calfBarn);
-  if (cb) return !!to && to !== cb;
+  const cbs = _calfBarns();
+  if (cbs.length) return !!to && !cbs.includes(to);
   return /育成|肥育/.test(to) || to === '出荷';
 }
 // 離乳した日（はじめて育成などの牛舎へ移した日）。わからなければ ''
@@ -12664,7 +12676,7 @@ function _beRender() {
   const E = _stEsc;
   const w = document.createElement('div'); w.id = 'be-modal';
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:12px;';
-  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:440px;max-height:92vh;overflow:auto;">
+  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:440px;max-height:92vh;max-height:92dvh;overflow:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b>⚙ 牛舎を編集</b><button class="modal-close" onclick="document.getElementById('be-modal').remove()">✕</button></div>
     <div style="font-size:11px;color:var(--muted);line-height:1.6;margin-bottom:8px;">名前を書き換えると、その牛舎にいる牛の記録も新しい名前になります。牛がいる牛舎は消せません（先に別の牛舎へ移してください）。</div>
     ${_be.list.map((b, i) => b.del ? '' : `<div style="display:flex;gap:4px;align-items:center;margin-bottom:6px;">
@@ -12693,7 +12705,7 @@ function saveBarnEditor() {
     calves.forEach(c => (c.moves || []).forEach(mv => { if (ren[mv.to]) mv.to = ren[mv.to]; }));
   }
   farmTargets._barns = names;
-  { const cb = farmTargets._calfBarn || (window.FARM_CFG && FARM_CFG.calfBarn); if (cb && ren[cb]) farmTargets._calfBarn = ren[cb]; }
+  { const cb = farmTargets._calfBarn || (window.FARM_CFG && FARM_CFG.calfBarn); if (Array.isArray(cb)) { if (cb.some(x => ren[x])) farmTargets._calfBarn = cb.map(x => ren[x] || x); } else if (cb && ren[cb]) farmTargets._calfBarn = ren[cb]; }
   farmTargets._barnHideEmpty = !!_be.hideEmpty;
   save(); try { renderAll(); } catch (e) {} renderBarnBoard();
   document.getElementById('be-modal')?.remove();
@@ -13070,7 +13082,7 @@ function openFnStoryImport(id) {
   const w = document.createElement('div'); w.id = 'fns-modal';
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:12px;';
   const opts = [...cows.map(c => `<option value="${_stEsc(c.id)}">${_stEsc(c.name || '')}</option>`), ...calves.filter(c => c.earTagId && !c.deathDate).map(c => `<option value="${_stEsc(c.earTagId)}">子牛</option>`)].join('');
-  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:520px;max-height:92vh;overflow:auto;">
+  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:520px;max-height:92vh;max-height:92dvh;overflow:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b>📋 ファームノートのストーリーを取り込む</b><button class="modal-close" onclick="document.getElementById('fns-modal').remove()">✕</button></div>
     <div style="font-size:12px;color:var(--muted);line-height:1.6;margin-bottom:10px;">ファームノートでその牛の「ストーリー」を開き、全部選んでコピー → 下に貼り付けてください。<br>1頭ずつ取り込みます。すでに入っている記録は二重に入れません。</div>
     <label style="font-size:12px;color:var(--muted);">どの牛？（耳標）</label>
@@ -13231,7 +13243,7 @@ function openShipPast() {
   m.innerHTML = `<div class="modal" style="max-width:560px;"><div class="modal-title"><span>📦 前に譲渡した胚を農家さんに送る</span><button class="modal-close" onclick="closeModal('modal-shippast')">✕</button></div>
     <div class="form-group"><label>届け先の農家</label><select id="sp-farm" onchange="document.getElementById('ert-via-farm') && (document.getElementById('ert-via-farm').value=this.value);openShipPast()">${_shipFarmOpts(farm)}</select></div>
     <div style="font-size:12px;color:var(--muted);margin-bottom:6px;">この1年に譲渡にした胚で、まだ送っていないもの。送る胚にチェック（譲渡の日・相手先はそのまま送ります）</div>
-    <div style="max-height:46vh;overflow-y:auto;border:1px solid var(--border);border-radius:8px;">${L.map((x, i) => `<label style="display:flex;gap:8px;align-items:center;padding:7px 10px;border-top:${i ? '1px solid var(--border)' : 'none'};font-size:12.5px;"><input type="checkbox" class="sp-chk" data-i="${i}" style="width:18px;height:18px;"><span style="min-width:44px;color:var(--muted);">${esc(fmtDateShort(x.h.date))}</span><span style="font-family:'JetBrains Mono',monospace;">${esc(x.no)}</span><span style="color:var(--muted);font-size:11.5px;flex:1;">${esc(x.inv.dam || '')}×${esc(x.inv.sire || '')}　${esc(_rptEmbMemo(x.h.memo, _rptEmbNos(x.h.memo)) || '')}</span></label>`).join('') || '<div style="padding:12px;color:var(--muted);font-size:12px;">送っていない譲渡の記録はありません</div>'}</div>
+    <div style="max-height:46vh;max-height:46dvh;overflow-y:auto;border:1px solid var(--border);border-radius:8px;">${L.map((x, i) => `<label style="display:flex;gap:8px;align-items:center;padding:7px 10px;border-top:${i ? '1px solid var(--border)' : 'none'};font-size:12.5px;"><input type="checkbox" class="sp-chk" data-i="${i}" style="width:18px;height:18px;"><span style="min-width:44px;color:var(--muted);">${esc(fmtDateShort(x.h.date))}</span><span style="font-family:'JetBrains Mono',monospace;">${esc(x.no)}</span><span style="color:var(--muted);font-size:11.5px;flex:1;">${esc(x.inv.dam || '')}×${esc(x.inv.sire || '')}　${esc(_rptEmbMemo(x.h.memo, _rptEmbNos(x.h.memo)) || '')}</span></label>`).join('') || '<div style="padding:12px;color:var(--muted);font-size:12px;">送っていない譲渡の記録はありません</div>'}</div>
     <button class="btn btn-primary" style="width:100%;margin-top:12px;" onclick="saveShipPast()">チェックした胚を送る</button></div>`;
   m._list = L; openModal('modal-shippast');
 }
@@ -13294,7 +13306,7 @@ function openVetLink() {
   const S = window._shareState || {}, w = document.createElement('div'); w.id = 'vetlink-modal';
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:14px;';
   const code = _shareBase(), f = t => t ? new Date(t).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
-  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:480px;max-height:90vh;overflow:auto;">
+  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:480px;max-height:90vh;max-height:90dvh;overflow:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><b>🔗 獣医さんのツールとつなぐ</b><button class="modal-close" onclick="document.getElementById('vetlink-modal').remove()">✕</button></div>
     <div style="font-size:12px;color:var(--muted);line-height:1.7;margin-bottom:10px;">つなぐと、獣医さんが移植した記録が自動で授精簿とストーリーに入ります。こちらからは牛の一覧（耳標・名前・個体識別番号・生年月日・品種）だけを渡します。</div>
     <div style="font-size:13px;font-weight:700;margin-bottom:4px;">① 獣医さんに渡すコード</div>
@@ -13323,7 +13335,7 @@ function openEtShareOut() {
   if (!farms.length) { appAlert('外部授精簿に記録がありません'); return; }
   const w = document.createElement('div'); w.id = 'etshare-modal';
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:16px;';
-  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:440px;max-height:90vh;overflow:auto;">
+  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:440px;max-height:90vh;max-height:90dvh;overflow:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b>📤 移植の記録を農家に渡す</b><button class="modal-close" onclick="document.getElementById('etshare-modal').remove()">✕</button></div>
     <div style="font-size:12px;color:var(--muted);line-height:1.6;margin-bottom:8px;">移植日・受卵牛・胚番号・新鮮/凍結・ドナー×種雄牛・妊鑑の結果を渡します。相手の繁殖管理の「⚙設定 → 🧬 獣医さんから渡された移植の記録を取り込む」に貼り付けてもらいます。</div>
     <select id="es-farm" onchange="document.getElementById('es-text').value=_etShareText(this.value);document.getElementById('es-n').textContent=JSON.parse(document.getElementById('es-text').value).list.length" style="margin-bottom:8px;">${farms.map(f => `<option value="${_stEsc(f)}">${_stEsc(f)}</option>`).join('')}</select>
@@ -13338,7 +13350,7 @@ function openEtShareIn() {
   document.getElementById('etshare-modal')?.remove();
   const w = document.createElement('div'); w.id = 'etshare-modal';
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:16px;';
-  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:440px;max-height:90vh;overflow:auto;">
+  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:440px;max-height:90vh;max-height:90dvh;overflow:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b>🧬 移植の記録を取り込む</b><button class="modal-close" onclick="document.getElementById('etshare-modal').remove()">✕</button></div>
     <div style="font-size:12px;color:var(--muted);line-height:1.6;margin-bottom:8px;">獣医さんの「📤 農家に渡す」でコピーしたものを貼り付けてください。受卵牛は個体識別番号で探して授精簿に入れます（新鮮胚・凍結胚の受胎率に使います）。同じ移植がもう入っていれば入れません。</div>
     <textarea id="es-in" placeholder="ここに貼り付け" style="width:100%;height:140px;font-size:11px;font-family:monospace;"></textarea>
@@ -13363,7 +13375,7 @@ function checkEtImport() {
   });
   const sf = _statsFrom(true);
   box.innerHTML = `<div style="font-size:11px;color:var(--muted);margin-bottom:4px;">ETを数え始める日：${sf ? fmtDate(sf) : '（設定なし）'}　授精簿の移植の行：${rows.length}行</div>
-    <div style="overflow:auto;max-height:45vh;"><table style="font-size:11px;width:100%;border-collapse:collapse;"><tr style="color:var(--muted);"><td>日</td><td>牛</td><td>胚</td><td>結果</td><td>ストーリー</td><td>受胎率</td><td>修正</td></tr>${rows.join('')}</table></div>
+    <div style="overflow:auto;max-height:45vh;max-height:45dvh;"><table style="font-size:11px;width:100%;border-collapse:collapse;"><tr style="color:var(--muted);"><td>日</td><td>牛</td><td>胚</td><td>結果</td><td>ストーリー</td><td>受胎率</td><td>修正</td></tr>${rows.join('')}</table></div>
     <div style="font-size:11px;color:var(--muted);margin-top:4px;">この画面をスクリーンショットで送ってもらえれば、原因が分かります</div>`;
 }
 function importEtShare(text, opt) {
@@ -13905,7 +13917,7 @@ async function openTbRestore() {
   document.getElementById('tbr-modal')?.remove();
   const E = _stEsc, w = document.createElement('div'); w.id = 'tbr-modal';
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:12px;';
-  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:520px;max-height:92vh;overflow:auto;">
+  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:520px;max-height:92vh;max-height:92dvh;overflow:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b>📥 消えた移植記録を戻す</b><button class="modal-close" onclick="document.getElementById('tbr-modal').remove()">✕</button></div>
     <div style="font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.6;">クラウドのバックアップにはあって、今の外部授精簿（渡した移植）に無い記録です。戻したいものにチェックしてください。今ある記録はそのままです。</div>
     ${L.map((x, i) => { const t = x.t; return `<label style="display:flex;gap:10px;align-items:flex-start;justify-content:flex-start;text-align:left;padding:8px 2px;border-top:1px solid var(--border);font-size:13px;font-weight:400;text-transform:none;letter-spacing:0;color:var(--text);cursor:pointer;">
@@ -13954,7 +13966,7 @@ async function openIbRestore() {
   _ibRestoreData = res;
   const w = document.createElement('div'); w.id = 'ibr-modal';
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:12px;';
-  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:520px;max-height:92vh;overflow:auto;">
+  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:520px;max-height:92vh;max-height:92dvh;overflow:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b>📥 消えた授精簿の行を戻す</b><button class="modal-close" onclick="document.getElementById('ibr-modal').remove()">✕</button></div>
     <div style="font-size:12px;color:var(--muted);margin-bottom:6px;">今の授精簿：${insemBookRecords.length}行。バックアップの日を選ぶと、今は無い行が出ます。</div>
     <select id="ibr-date" onchange="_ibrList()" style="margin-bottom:8px;">${res.map(r => `<option value="${r.d}" ${r === best ? 'selected' : ''}>${fmtDate(r.d)} のバックアップ（${r.n}行・今は無い行 ${r.miss.length}）</option>`).join('')}</select>
@@ -13969,7 +13981,7 @@ function _ibrList() {
   const box = document.getElementById('ibr-list'); if (!r) { box.innerHTML = ''; return; }
   if (!r.miss.length) { box.innerHTML = '<div style="font-size:13px;color:var(--accent);">✓ このバックアップにあって今は無い行はありません</div>'; return; }
   box.innerHTML = `<div style="display:flex;gap:6px;margin-bottom:6px;"><button class="st-act" onclick="document.querySelectorAll('#ibr-list .ibr').forEach(c=>c.checked=true)">すべて選ぶ</button><button class="st-act" onclick="document.querySelectorAll('#ibr-list .ibr').forEach(c=>c.checked=false)">すべて外す</button></div>
-    <div style="max-height:50vh;overflow:auto;">${r.miss.slice().sort((a, b) => String(b.d).localeCompare(String(a.d))).map(x => `<label style="display:flex;gap:8px;align-items:flex-start;justify-content:flex-start;font-size:13px;padding:8px 2px;border-bottom:1px solid var(--border);text-transform:none;letter-spacing:0;font-weight:400;color:var(--text);">
+    <div style="max-height:50vh;max-height:50dvh;overflow:auto;">${r.miss.slice().sort((a, b) => String(b.d).localeCompare(String(a.d))).map(x => `<label style="display:flex;gap:8px;align-items:flex-start;justify-content:flex-start;font-size:13px;padding:8px 2px;border-bottom:1px solid var(--border);text-transform:none;letter-spacing:0;font-weight:400;color:var(--text);">
       <input type="checkbox" class="ibr" data-i="${r.miss.indexOf(x)}" style="width:18px;height:18px;flex:none;margin:2px 0 0;"> <span style="flex:1;min-width:0;text-align:left;"><span style="font-family:'JetBrains Mono',monospace;white-space:nowrap;">${_stEsc(fmtDate(x.d))}</span> <b style="white-space:nowrap;">${_stEsc(x.t)}</b> <span style="white-space:nowrap;">${_stEsc(x.s || '')}</span><br><span style="font-size:11px;color:var(--muted);">${_stEsc([x.n && 'No.' + x.n, x.m].filter(Boolean).join(' '))}</span></span></label>`).join('')}</div>`;
 }
 // ★ 2026/11/17：精液・受精卵の在庫の記録（使用・譲渡・入荷など）を、毎日のクラウドのバックアップから戻す。
@@ -14013,10 +14025,10 @@ async function openInvRestore(kind, onlyId) {
   const TL = { use: '💉使用', transfer: '📤譲渡', restock: '🤝譲受', carryover: '📦繰越', selfcollect: '🥚自家採卵', discard: '🗑廃棄' };
   const w = document.createElement('div'); w.id = 'invr-modal';
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:12px;';
-  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:520px;max-height:92vh;overflow:auto;">
+  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:520px;max-height:92vh;max-height:92dvh;overflow:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b>☁ 消えた在庫の記録を戻す</b><button class="modal-close" onclick="document.getElementById('invr-modal').remove()">✕</button></div>
     <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">ここ8日間のバックアップにあって、今は無い記録です。戻したい記録にチェックを入れてください。在庫の本数も合わせて直ります。</div>
-    ${miss.length ? `<div style="max-height:55vh;overflow:auto;">${_invRestoreData.map((x, k) => `<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;padding:7px 0;border-top:1px solid var(--border);">
+    ${miss.length ? `<div style="max-height:55vh;max-height:55dvh;overflow:auto;">${_invRestoreData.map((x, k) => `<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;padding:7px 0;border-top:1px solid var(--border);">
       <input type="checkbox" class="invr" data-k="${k}" style="margin-top:3px;"><span><b>${_stEsc(fmtDate(x.h.date))}</b> ${_stEsc(x.name)}　${TL[x.h.type] || _stEsc(x.h.type)} ${+x.h.count || 1}本${x.h.cowId ? '　' + _stEsc(x.h.cowId) + ' ' + _stEsc(cowDisplayName(x.h.cowId) || '') : ''}${x.h.memo ? `<br><span style="font-size:11px;color:var(--muted);">${_stEsc(x.h.memo)}</span>` : ''}</span></label>`).join('')}</div>
       <button class="btn btn-primary" style="width:100%;margin-top:10px;" onclick="runInvRestore()">チェックした記録を戻す</button>`
       : '<div style="font-size:13px;color:var(--accent);">✓ バックアップにあって今は無い記録はありません</div>'}
@@ -14151,7 +14163,7 @@ async function openSyncDiag() {
   const w = document.createElement('div'); w.id = 'diag-modal';
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:12px;';
   const txt = L.join('\n');
-  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:520px;max-height:92vh;overflow:auto;">
+  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:520px;max-height:92vh;max-height:92dvh;overflow:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b>🔎 同期のようす</b><button class="modal-close" onclick="document.getElementById('diag-modal').remove()">✕</button></div>
     <pre id="diag-txt" style="white-space:pre-wrap;font-size:12px;line-height:1.7;background:var(--bg3);border-radius:8px;padding:10px;margin:0 0 10px;">${_stEsc(txt)}</pre>
     <button class="btn btn-primary" style="width:100%;" onclick="try{navigator.clipboard.writeText(document.getElementById('diag-txt').textContent);this.textContent='コピーしました';}catch(e){}">📋 コピー（チャットに貼って送ってください）</button>
@@ -14236,12 +14248,12 @@ async function openLostRecover() {
   const G = [['cowEvent', '📝 記録（授精・移植・プログラム・妊鑑など）'], ['taskGone', '📅 消えた予定'], ['calving', '🍼 お産（母牛）'], ['calf', '🍼 子牛'], ['calvRec', '📋 分娩記録'], ['cowMove', '🏠 牛舎の移動（親牛）'], ['calfMove', '🏠 牛舎の移動（子牛）'], ['tag', '🏷 タグ（親牛）'], ['calfTag', '🏷 タグ（子牛）'], ['taskDone', '✓ タスクのチェック']];
   const w = document.createElement('div'); w.id = 'lost-modal';
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:12px;';
-  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:560px;max-height:92vh;overflow:auto;">
+  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:560px;max-height:92vh;max-height:92dvh;overflow:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b>🩹 消えた記録を取り戻す（授精・予定・お産・移動・タグ・チェック）</b><button class="modal-close" onclick="document.getElementById('lost-modal').remove()">✕</button></div>
     <div style="font-size:12px;color:var(--muted);margin-bottom:10px;line-height:1.6;">ここ3日の変更履歴とクラウドのバックアップにあって、今は無いものです。わざと消したものはチェックを外してください。</div>
     ${items.length ? G.map(([k, l]) => { const L = items.map((x, i) => ({ x, i })).filter(o => o.x.kind === k); if (!L.length) return '';
       return `<div style="font-size:13px;font-weight:700;margin:12px 0 4px;">${l}（${L.length}）　<button class="st-act" onclick="document.querySelectorAll('.lost-${k}').forEach(c=>c.checked=true)">全部</button> <button class="st-act" onclick="document.querySelectorAll('.lost-${k}').forEach(c=>c.checked=false)">外す</button></div>
-        <div style="max-height:30vh;overflow:auto;">${L.map(({ x, i }) => `<label style="display:flex;gap:8px;align-items:flex-start;justify-content:flex-start;font-size:13px;padding:6px 2px;border-bottom:1px solid var(--border);text-transform:none;letter-spacing:0;font-weight:400;color:var(--text);"><input type="checkbox" class="lost-${k} lost-c" data-i="${i}" checked style="width:18px;height:18px;flex:none;margin:2px 0 0;"><span style="text-align:left;">${_stEsc(x.label)}<br><span style="font-size:11px;color:var(--muted);">${_stEsc(x.from)}</span></span></label>`).join('')}</div>`; }).join('')
+        <div style="max-height:30vh;max-height:30dvh;overflow:auto;">${L.map(({ x, i }) => `<label style="display:flex;gap:8px;align-items:flex-start;justify-content:flex-start;font-size:13px;padding:6px 2px;border-bottom:1px solid var(--border);text-transform:none;letter-spacing:0;font-weight:400;color:var(--text);"><input type="checkbox" class="lost-${k} lost-c" data-i="${i}" checked style="width:18px;height:18px;flex:none;margin:2px 0 0;"><span style="text-align:left;">${_stEsc(x.label)}<br><span style="font-size:11px;color:var(--muted);">${_stEsc(x.from)}</span></span></label>`).join('')}</div>`; }).join('')
       + `<button class="btn btn-primary" style="width:100%;margin-top:12px;" onclick="runLostRecover()">チェックしたものを戻す</button>`
       : '<div style="font-size:13px;color:var(--accent);">✓ 消えているものは見つかりませんでした</div>'}
   </div>`;
@@ -14322,10 +14334,10 @@ function openInvMissing() {
   document.getElementById('invm-modal')?.remove();
   const w = document.createElement('div'); w.id = 'invm-modal';
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:12px;';
-  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:520px;max-height:92vh;overflow:auto;">
+  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:520px;max-height:92vh;max-height:92dvh;overflow:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b>📦 在庫に入っていない授精・移植</b><button class="modal-close" onclick="document.getElementById('invm-modal').remove()">✕</button></div>
     <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">直近60日の授精簿で、在庫の使用記録が無い行です。チェックした行を在庫から1本（1個）ずつ引きます。</div>
-    ${L.length ? `<div style="max-height:55vh;overflow:auto;">${L.map(({ r }, k) => `<label style="display:flex;gap:6px;align-items:center;font-size:13px;padding:5px 0;border-top:1px solid var(--border);">
+    ${L.length ? `<div style="max-height:55vh;max-height:55dvh;overflow:auto;">${L.map(({ r }, k) => `<label style="display:flex;gap:6px;align-items:center;font-size:13px;padding:5px 0;border-top:1px solid var(--border);">
       <input type="checkbox" class="invm" data-k="${k}" checked> <span style="font-family:'JetBrains Mono',monospace;">${_stEsc(fmtDate(r.d))}</span> <b>${_stEsc(r.t)}</b> ${_stEsc(r.s)}</label>`).join('')}</div>
       <button class="btn btn-primary" style="width:100%;margin-top:10px;" onclick="runInvMissing()">チェックした行を在庫に反映</button>`
       : '<div style="font-size:13px;color:var(--accent);">✓ 在庫に入っていない行はありません</div>'}
@@ -14393,7 +14405,7 @@ function restoreTasksFromBackupFile(input) {
         <button class="st-act" onclick="document.querySelectorAll('#confirm-body .rtb').forEach(c=>c.checked=true)">すべて選ぶ</button>
         <button class="st-act" onclick="document.querySelectorAll('#confirm-body .rtb').forEach(c=>c.checked=false)">すべて外す</button>
       </div>
-      <div style="max-height:52vh;overflow-y:auto;">
+      <div style="max-height:52vh;max-height:52dvh;overflow-y:auto;">
       ${cowIds.map(cid => `
         <div style="background:var(--bg3);border-radius:8px;padding:6px 8px;margin-bottom:6px;">
           <label style="display:flex;gap:6px;align-items:center;font-size:13px;font-weight:700;text-transform:none;letter-spacing:0;color:var(--text);">
@@ -14765,7 +14777,7 @@ function openDupInsemCleanup() {
       ・ETと同じ日の「AI（精液欄に胚番号）」 ${nAi}件<br>・同じ日に重なっている中身が空のET ${nEt}件<br>
       <span style="color:var(--accent);">授精簿・妊鑑の結果・術者・胚番号は消えません</span>（AI側にだけあった術者や胚番号は残るETに移します）。<br>
       和名の精液が入ったAI・ドナーAIは対象にしていません。終わった直後なら「↩ 元に戻す」で戻せます。</div>
-    <div style="max-height:40vh;overflow:auto;background:var(--bg3);border-radius:8px;padding:6px 8px;font-size:11px;line-height:1.6;">
+    <div style="max-height:40vh;max-height:40dvh;overflow:auto;background:var(--bg3);border-radius:8px;padding:6px 8px;font-size:11px;line-height:1.6;">
       ${L.map(x => `<div style="border-bottom:1px solid rgba(255,255,255,.05);padding:2px 0;"><b>${esc(x.cowId)}</b> ${esc(cowDisplayName(x.cowId) || '')} ${fmtDate(x.date)}
         <span style="color:var(--danger);">${x.kind === 'ai' ? '消す：AI 精液:' + esc(x.sem) : '消す：中身が空のET'}</span></div>`).join('')}
     </div>`;
@@ -14921,7 +14933,7 @@ function removeContradictPregBulk() {
   document.getElementById('confirm-title').innerHTML = `🧹 食い違う妊鑑記録をまとめて消す（${items.length}頭）`;
   document.getElementById('confirm-body').innerHTML = `
     <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">授精簿の結果と食い違う妊鑑記録だけを消します。授精簿の結果・状態・分娩予定は変わりません。<br>残したい牛はチェックを外してください。<span style="color:var(--warn);">※ 先にバックアップを</span></div>
-    <div style="max-height:50vh;overflow-y:auto;">
+    <div style="max-height:50vh;max-height:50dvh;overflow-y:auto;">
     ${items.map((x, i) => `<label style="display:flex;gap:8px;align-items:flex-start;background:var(--bg3);border-radius:7px;padding:6px 8px;margin-bottom:4px;text-transform:none;letter-spacing:0;font-weight:400;color:var(--text);font-size:12px;">
       <input type="checkbox" class="crb" data-i="${i}" checked style="margin-top:2px;">
       <span><b>${_stEsc(x.payload.cowId)} ${_stEsc(cowDisplayName(x.payload.cowId) || '')}</b>　${fmtDateShort(x.payload.insDate)}の授精＝${x.payload.final}<br>
@@ -25594,7 +25606,7 @@ function _ofDoneModal(L) {
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:12px;';
   const linked = f => !!((otherFarms || []).find(x => x.name === f) || {}).shareKey;
   const farms = [...new Set(L.map(t => t.farmName))];
-  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--purple);border-radius:14px;padding:16px;width:100%;max-width:460px;max-height:90vh;overflow:auto;">
+  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--purple);border-radius:14px;padding:16px;width:100%;max-width:460px;max-height:90vh;max-height:90dvh;overflow:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b>🏠 他農家の牛への移植を記録しました</b><button class="modal-close" onclick="document.getElementById('ofdone-modal').remove()">✕</button></div>
     <div style="font-size:12px;color:var(--muted);line-height:1.6;margin-bottom:10px;">外部授精簿（渡した移植）に入れました。${farms.map(f => linked(f) ? `${f}さんのツールへは自動で届きます。` : `${f}はまだツールとつないでいないので、届けるには「📤 農家に渡す」を使ってください。`).join('')}</div>
     ${L.map(t => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--border);padding:8px 0;font-size:12px;">
@@ -28342,7 +28354,7 @@ function buildSemenOptions(cowId) {
   // フィルター後が空の場合は全件表示
   if (!filtered.length) filtered = semenInventory;
   return '<option value="">選択しない</option>' +
-    filtered.map(s=>`<option value="${s.id}">${s.name}${s.breed?' ('+s.breed+')':''} — 残${s.stock}本</option>`).join('');
+    filtered.map(s=>`<option value="${s.id}">${s.name}${s.breed?' ('+s.breed+')':''}${_semCounts(s) ? ' — 残'+s.stock+'本' : ''}</option>`).join('');
 }
 function sexLabel(sex) {
   if (sex === 'bull') return '雄';
@@ -29007,7 +29019,7 @@ window._ccF = window._ccF || { kind: 'all', y: 'all', q: '' };
 async function openCertCopies() {
   let w = document.getElementById('cc-sheet');
   if (!w) { w = document.createElement('div'); w.id = 'cc-sheet'; w.style.cssText = 'position:fixed;inset:0;z-index:9300;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;'; w.onclick = e => { if (e.target === w) w.remove(); }; document.body.appendChild(w); }
-  w.innerHTML = `<div style="background:#1a1f2e;border:1px solid #2a3050;border-radius:16px 16px 0 0;padding:14px;width:100%;max-width:820px;max-height:88vh;overflow:auto;color:#e2e8f0;"><div style="color:#94a3b8;font-size:13px;">読みこみ中…</div></div>`;
+  w.innerHTML = `<div style="background:#1a1f2e;border:1px solid #2a3050;border-radius:16px 16px 0 0;padding:14px;width:100%;max-width:820px;max-height:88vh;max-height:88dvh;overflow:auto;color:#e2e8f0;"><div style="color:#94a3b8;font-size:13px;">読みこみ中…</div></div>`;
   let L = []; try { L = await _ccLoadMeta(); } catch (e) { w.firstChild.innerHTML = '<div style="color:#fbbf24;font-size:13px;">控えを読めませんでした' + (/permission/i.test(String(e && e.message || e)) ? '（クラウドの決まりで読めない場所でした。印刷した控えはこの端末に取ってあります）' : '（電波のある所で、もう一度開いてください）') + '：' + _stEsc(e.message || e) + '</div>'; return; }
   window._ccList = L; _ccRender();
 }
@@ -29096,7 +29108,7 @@ function _f28Fields() { try { return JSON.parse(localStorage.getItem('_f28Fields
 function _f28SetField(k, v) { const f = _f28Fields(); f[k] = v; try { localStorage.setItem('_f28Fields', JSON.stringify(f)); } catch (e) {} }
 function openForm28() {
   let w = document.getElementById('f28-sheet');
-  if (!w) { w = document.createElement('div'); w.id = 'f28-sheet'; w.style.cssText = 'position:fixed;inset:0;z-index:9300;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;'; w.onclick = e => { if (e.target === w) w.remove(); }; document.body.appendChild(w); w.innerHTML = '<div style="background:#1a1f2e;border:1px solid #2a3050;border-radius:16px 16px 0 0;padding:14px;width:100%;max-width:900px;max-height:90vh;overflow:auto;color:#e2e8f0;"></div>'; }
+  if (!w) { w = document.createElement('div'); w.id = 'f28-sheet'; w.style.cssText = 'position:fixed;inset:0;z-index:9300;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;'; w.onclick = e => { if (e.target === w) w.remove(); }; document.body.appendChild(w); w.innerHTML = '<div style="background:#1a1f2e;border:1px solid #2a3050;border-radius:16px 16px 0 0;padding:14px;width:100%;max-width:900px;max-height:90vh;max-height:90dvh;overflow:auto;color:#e2e8f0;"></div>'; }
   _f28Render();
 }
 function _f28Render() {
@@ -29189,12 +29201,12 @@ function _zsCsv(text) {
 }
 // 表（行の配列）→ 牛の一覧
 function _zsParse(rows) {
-  const hi = rows.findIndex(r => r.some(c => /個体識別番号/.test(_zsN(c)))); if (hi < 0) return null;
+  const hi = rows.findIndex(r => r.some(c => /個体識別番号|耳標ID/.test(_zsN(c)))); if (hi < 0) return null;   // ★ 2026/11/29：一旗さんの表は「耳標ID10桁」
   const H = rows[hi].map(c => _zsN(c).replace(/\s/g, ''));
   const col = (...names) => { for (const n of names) { const i = H.findIndex(h => h === n); if (i >= 0) return i; } for (const n of names) { const i = H.findIndex(h => h.includes(n)); if (i >= 0) return i; } return -1; };
-  const C = { nid: col('個体識別番号_10桁', '個体識別番号'), t5: col('個体識別番号_5桁'), t4: col('個体識別番号_4桁'), reg: col('本牛登録番号', '登録番号'), dob: col('生年月日'), name: col('本牛名号', '名号'),
+  const C = { nid: col('個体識別番号_10桁', '個体識別番号', '耳標ID10桁', '耳標ID'), due: col('分娩予定日'), fai: col('初回授精月齢'), t5: col('個体識別番号_5桁'), t4: col('個体識別番号_4桁'), reg: col('本牛登録番号', '登録番号'), dob: col('生年月日'), name: col('本牛名号', '名号'),
     sex: col('性別'), breed: col('品種'), par: col('産次'), kids: col('産子数'), calv: col('最新分娩日'), dim: col('分娩後日数'), fca: col('初回分娩月齢'), ai: col('最新授精日'), code: col('授精卵略号', '精液略号'),
-    sire: col('父牛名号', '父'), ms: col('母の父の名号'), gs: col('母の母の父の名号'), dai: col('授精後日数'), aic: col('授精回数'), open: col('空胎日数'), ci: col('分娩間隔'), cia: col('分娩間隔平均'), intro: col('導入日'), dep: col('預託'), depTo: col('預託先') };
+    sire: col('父牛名号', '父牛名', '父'), ms: col('母の父の名号'), gs: col('母の母の父の名号'), dai: col('授精後日数'), aic: col('授精回数'), open: col('空胎日数'), ci: col('分娩間隔'), cia: col('分娩間隔平均'), intro: col('導入日'), dep: col('預託'), depTo: col('預託先') };
   if (C.ci >= 0 && C.ci === C.cia) C.ci = H.findIndex(h => h === '分娩間隔');
   const g = (r, k) => C[k] >= 0 ? _zsN(r[C[k]]) : '';
   const num = v => { const x = parseFloat(String(v).replace(/,/g, '')); return isNaN(x) ? null : x; };
@@ -29202,9 +29214,10 @@ function _zsParse(rows) {
   rows.slice(hi + 1).forEach(r => {
     const nid = g(r, 'nid').replace(/\D/g, ''); if (!/^\d{9,10}$/.test(nid)) return;
     const n10 = nid.padStart(10, '0');
-    L.push({ nid: n10, t5: g(r, 't5') || n10.slice(5, 10), t4: g(r, 't4') || n10.slice(5, 9), reg: g(r, 'reg'), dob: _zsDate(g(r, 'dob')), name: g(r, 'name'), sex: g(r, 'sex'), breedRaw: g(r, 'breed'),
+    const _pz = (v, n) => /^\d{1,5}$/.test(v) ? v.padStart(n, '0') : v;   // ★ 2026/11/30：Excelで数字になって前の0が消えた耳標（484→0484）
+    L.push({ nid: n10, t5: _pz(g(r, 't5'), 5) || n10.slice(5, 10), t4: _pz(g(r, 't4'), 4) || n10.slice(5, 9), reg: g(r, 'reg'), dob: _zsDate(g(r, 'dob')), name: g(r, 'name'), sex: g(r, 'sex'), breedRaw: g(r, 'breed'),
       par: num(g(r, 'par')) || 0, kids: num(g(r, 'kids')), calv: _zsDate(g(r, 'calv')), dim: num(g(r, 'dim')), fca: num(g(r, 'fca')), ai: _zsDate(g(r, 'ai')), code: g(r, 'code').toUpperCase(),
-      sire: g(r, 'sire'), ms: g(r, 'ms'), gs: g(r, 'gs'), dai: num(g(r, 'dai')), aic: num(g(r, 'aic')), open: num(g(r, 'open')), ci: num(g(r, 'ci')), cia: num(g(r, 'cia')), intro: _zsDate(g(r, 'intro')), dep: g(r, 'dep'), depTo: g(r, 'depTo') });
+      sire: g(r, 'sire'), ms: g(r, 'ms'), gs: g(r, 'gs'), dai: num(g(r, 'dai')), aic: num(g(r, 'aic')), open: num(g(r, 'open')), ci: num(g(r, 'ci')), cia: num(g(r, 'cia')), due: _zsDate(g(r, 'due')), fai: num(g(r, 'fai')), intro: _zsDate(g(r, 'intro')), dep: g(r, 'dep'), depTo: g(r, 'depTo') });
   });
   return L;
 }
@@ -29213,6 +29226,7 @@ function _zsSemen(code) { if (!code) return null; const k = _zsN(code).toUpperCa
 function _zsAuto(a) {
   if (/雄|去勢|おす|オス/.test(a.sex)) return ZS.opt.male === 'skip' ? 'skip' : 'calf';
   const T = today();
+  if (a.due && a.due >= addDays(T, -30) && (!a.calv || a.due > a.calv)) return 'pregnant';   // ★ 分娩予定日が入っていれば妊娠中
   if (a.ai && (!a.calv || a.ai > a.calv)) return diffDays(T, a.ai) >= ZS.opt.pregDays ? 'pregnant' : 'waiting';
   if (a.par > 0 || a.calv) return 'open';
   return ZS.opt.heifer === 'calf' ? 'calf' : 'heifer';
@@ -29223,7 +29237,7 @@ function openZaisekiImport() {
   document.getElementById('zs-modal')?.remove();
   const w = document.createElement('div'); w.id = 'zs-modal';
   w.style.cssText = 'position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:10px;';
-  w.innerHTML = `<div id="zs-in" style="background:#0f1117;border:1px solid #2a3050;border-radius:16px;width:100%;max-width:560px;max-height:94vh;overflow:auto;padding:16px;color:#e2e8f0;"></div>`;
+  w.innerHTML = `<div id="zs-in" style="background:#0f1117;border:1px solid #2a3050;border-radius:16px;width:100%;max-width:560px;max-height:94vh;max-height:94dvh;overflow:auto;padding:16px;color:#e2e8f0;"></div>`;
   document.body.appendChild(w); _zsStep1();
 }
 function _zsClose() { document.getElementById('zs-modal')?.remove(); }
@@ -29292,7 +29306,7 @@ async function _zsApply() {
     const s = st(a); if (s === 'skip') return;
     const sm = _zsSemen(a.code), sireName = sm ? sm.name : a.code;
     const breed = _zsBreed(a.breedRaw), tag = a[ZS.opt.tag] || a.t4;
-    const snap = { at: T, kids: a.kids, firstCalvAge: a.fca, ci: a.ci, ciAvg: a.cia, dim: a.dim, daysAI: a.dai, open: a.open, aiCount: a.aic, code: a.code, deposit: a.dep, depositTo: a.depTo, regNo: a.reg, gs: a.gs };
+    const snap = { at: T, kids: a.kids, firstCalvAge: a.fca, ci: a.ci, ciAvg: a.cia, dim: a.dim, daysAI: a.dai, open: a.open, aiCount: a.aic, code: a.code, deposit: a.dep, depositTo: a.depTo, regNo: a.reg, gs: a.gs, firstAiAge: a.fai, due: a.due };
     const preg = s === 'pregnant', withAI = a.ai && (!a.calv || a.ai > a.calv) && (s === 'pregnant' || s === 'waiting');
     const ibRow = id => ({ d: a.ai, t: id, c: `${a.nid}[${a.name}]`, s: sireName, n: '', q: '', m: `在籍牛一覧から${a.code ? '（略号 ' + a.code + (a.aic ? '・授精回数 ' + a.aic : '') + '）' : ''}`, op: '', y: fy(a.ai), _new: true, donorAI: false, insemType: 'ai', pregResult: preg ? 'positive' : null, _mt: Date.now() });
     if (s === 'calf') {
@@ -29323,7 +29337,7 @@ async function _zsApply() {
     if (a.intro) cow.introDate = a.intro;
     if (a.calv) cow.calvingDate = a.calv;
     if (withAI) cow.aiDate = a.ai;
-    if (preg) { cow.dueDate = addDays(a.ai, 285); tasks.push({ id: 'zsd_' + id, cowId: id, date: cow.dueDate, action: '分娩予定', detail: '分娩予定日', color: '#a78bfa', priority: 'high', done: false }); }
+    if (preg && (withAI || a.due)) { cow.dueDate = a.due || addDays(a.ai, 285);   /* ★ 表に分娩予定日があればその日 */ tasks.push({ id: 'zsd_' + id, cowId: id, date: cow.dueDate, action: '分娩予定', detail: '分娩予定日', color: '#a78bfa', priority: 'high', done: false }); }
     cows.push(cow); nCow++;
     if (withAI) { insemBookRecords.push(ibRow(id)); nIb++; }
   });
@@ -29808,9 +29822,9 @@ function _calfDefaultLoc(calf) {
   if (!calf || !calf.dob || calf.deathDate || calf.status === 'dead' || calf.shipDate) return '';
   const A = window.FARM_CFG && FARM_CFG.calfAuto, lim = (A && +A.wean > 0) ? +A.wean : 120;
   if (diffDays(today(), calf.dob) > lim) return '';
-  const cb = (typeof farmTargets !== 'undefined' && farmTargets && farmTargets._calfBarn) || (window.FARM_CFG && FARM_CFG.calfBarn);
-  if (cb) return cb;
+  const cbs = _calfBarns();
   const dam = calf.damId && cows.find(c => c.id === calf.damId);
+  if (cbs.length) { const dl = dam ? cowLocation(dam) : ''; return cbs.includes(dl) ? dl : cbs[0]; }   // 母牛が子牛のいる牛舎のどれかにいれば、そこ
   return dam ? cowLocation(dam) : '';
 }
 // 子牛の体格の移り変わり（育成舎①・育成舎②・出荷の節目だけ。生時の体格は評価に入れない）
@@ -29891,7 +29905,7 @@ function openMoveDialog(kind, id, defTo, idx, taskId) {
   const w = document.createElement('div');
   w.id = 'move-modal';
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:16px;';
-  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:420px;max-height:90vh;overflow:auto;">
+  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:420px;max-height:90vh;max-height:90dvh;overflow:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
       <div style="font-size:15px;font-weight:900;">🏠 ${cur ? '移動を修正' : '移動を記録'}</div>
       <button class="modal-close" onclick="document.getElementById('move-modal').remove()">✕</button>
@@ -32122,7 +32136,7 @@ function _rptEdit(gid) {
   window._rptSheetKey = g.pairs[0];
   let w = document.getElementById('rpt-sheet');
   if (!w) { w = document.createElement('div'); w.id = 'rpt-sheet'; w.style.cssText = 'position:fixed;inset:0;z-index:9300;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;'; w.onclick = e => { if (e.target === w) _rptEditClose(); }; document.body.appendChild(w); }
-  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:16px 16px 0 0;padding:14px 14px calc(18px + env(safe-area-inset-bottom));width:100%;max-width:980px;max-height:80vh;overflow:auto;">
+  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:16px 16px 0 0;padding:14px 14px calc(18px + env(safe-area-inset-bottom));width:100%;max-width:980px;max-height:80vh;max-height:80dvh;overflow:auto;">
     <div style="display:flex;align-items:center;margin-bottom:10px;"><b style="flex:1;font-size:15px;">✏ ${_stEsc(g.title)}</b><button class="modal-close" onclick="_rptEditClose()">✕</button></div>
     <div style="font-size:11px;color:var(--muted);margin-bottom:8px;">直すとすぐに保存されます</div>
     ${g.old}</div>`;
@@ -32562,7 +32576,7 @@ function showBkdDetail(id, detail, name, month) {
   const lines = detail.split('\n');
   const html = lines.map(l => `<div style="padding:4px 0;border-bottom:1px solid var(--border);font-size:12px;">${l}</div>`).join('');
   document.getElementById('confirm-title').innerHTML = `📋 ${name} — ${month}の明細`;
-  document.getElementById('confirm-body').innerHTML = `<div style="max-height:50vh;overflow-y:auto;">${html}</div>`;
+  document.getElementById('confirm-body').innerHTML = `<div style="max-height:50vh;max-height:50dvh;overflow-y:auto;">${html}</div>`;
   document.getElementById('confirm-ok-btn').textContent = '閉じる';
   document.getElementById('confirm-ok-btn').style.cssText = 'background:var(--accent2);border-color:var(--accent2);color:#000;';
   document.getElementById('confirm-ok-btn').onclick = () => closeModal('modal-confirm');
@@ -32573,7 +32587,7 @@ function showBkdDetail(id, detail, name, month) {
 }
 
 function updateSemenBadge() {
-  const lowCount = semenInventory.filter(s => !s.noAlert && s.stock <= (s.alertThreshold || 3)).length;
+  const lowCount = semenInventory.filter(s => _semCounts(s) && !s.noAlert && s.stock <= (s.alertThreshold || 3)).length;
   const badge = document.getElementById('semen-low-badge');
   if (!badge) return;
   if (lowCount > 0) { badge.textContent = lowCount; badge.style.display = ''; }
@@ -32596,7 +32610,8 @@ function renderSemen() {
   updateSemenBadge();
 
   // 在庫僅少アラート
-  const lowItems = semenInventory.filter(s => !s.noAlert && s.stock <= (s.alertThreshold || 3));
+  const lowItems = semenInventory.filter(s => _semCounts(s) && !s.noAlert && s.stock <= (s.alertThreshold || 3));
+  try { renderSemTally(); } catch (e) { console.error('renderSemTally', e); }
   const alertEl = document.getElementById('semen-low-alert');
   if (lowItems.length) {
     alertEl.style.display = '';
@@ -32609,7 +32624,7 @@ function renderSemen() {
   const pendingEl = document.getElementById('semen-pending-alert');
   const pendingSemen = pendingUseRecords.filter(p => p.kind === 'semen');
   const pendingEmbryo = pendingUseRecords.filter(p => p.kind === 'embryo');
-  if (pendingSemen.length || pendingEmbryo.length) {
+  if ((pendingSemen.length || pendingEmbryo.length) && !_semNoStock()) {
     pendingEl.style.display = '';
     // 種雄牛名ごとにまとめる
     const groupByName = (arr) => {
@@ -32655,7 +32670,7 @@ function renderSemen() {
   ].filter(g => g.items.length > 0);
 
   const renderCard = s => {
-    const isLow = !s.noAlert && s.stock <= (s.alertThreshold || 3);
+    const isLow = _semCounts(s) && !s.noAlert && s.stock <= (s.alertThreshold || 3);
     const totalUsed = (s.history||[]).filter(h=>h.type==='use').reduce((a,b)=>a+b.count,0);
     // ★ 2026/11/17：受胎率は成績の「種雄牛別受胎率」と同じ数え方・同じ期間（今年 1〜12月）にそろえる
     const _yr = today().slice(0, 4);
@@ -32679,7 +32694,7 @@ function renderSemen() {
         <div style="flex:1;min-width:0;">
           <div style="font-size:15px;font-weight:900;color:var(--text);display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             ${isLow ? '<span style="color:var(--danger);">🚨</span>' : ''}
-            ${s.name}
+            ${s.name}${s.hidden ? '<span style="font-size:11px;color:var(--muted);font-weight:400;">（ふだん使わない）</span>' : ''}
             ${s.breed ? `<span style="font-size:11px;font-weight:700;background:${s.breed==='褐毛'?'#3b0000':s.breed==='黒毛'?'#111827':'#1e293b'};border:1px solid ${s.breed==='褐毛'?'#7f1d1d':s.breed==='黒毛'?'#374151':'#334155'};color:${s.breed==='褐毛'?'#fca5a5':s.breed==='黒毛'?'#d1d5db':'#94a3b8'};padding:1px 7px;border-radius:4px;">${s.breed==='褐毛'?'🟥':'⬛'} ${s.breed}</span>` : ''}
           </div>
           ${s.lot?`<div style="font-size:11px;color:var(--muted);">精液の略号: ${s.lot}</div>`:''}
@@ -32687,8 +32702,8 @@ function renderSemen() {
         </div>
         <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
           <div style="text-align:right;">
-            <div style="font-size:28px;font-weight:900;color:${isLow||s.stock<0?'var(--danger)':'var(--accent)'};">${s.stock < 0 ? '⚠'+s.stock : s.stock}</div>
-            <div style="font-size:10px;color:var(--muted);">本在庫</div>
+            ${_semCounts(s) ? `<div style="font-size:28px;font-weight:900;color:${isLow||s.stock<0?'var(--danger)':'var(--accent)'};">${s.stock < 0 ? '⚠'+s.stock : s.stock}</div>
+            <div style="font-size:10px;color:var(--muted);">本在庫</div>` : `<div style="font-size:11px;color:var(--muted);">在庫は<br>数えていない</div>`}
           </div>
           <div id="semen-chevron-${s.id}" style="color:var(--muted);font-size:16px;transition:transform 0.2s;">▼</div>
         </div>
@@ -32732,6 +32747,7 @@ function renderSemen() {
         <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
           <button class="btn btn-primary" style="font-size:12px;flex:1;" onclick="openRestock('${s.id}')">📦 入荷・補充</button>
           <button class="btn btn-secondary" style="font-size:12px;flex:1;" onclick="openEditSemen('${s.id}')">✏ 編集</button>
+          ${_semPickOn() ? `<button class="btn btn-secondary" style="font-size:12px;flex:1;" onclick="toggleSemenHidden('${s.id}')">${s.hidden ? '👁 また使う' : '🙈 ふだん使わない'}</button>` : ''}
           ${s.breed === '褐毛' || s.breed === '黒毛' ? `<button onclick="openSireLine('${s.id}')" style="background:none;border:1px solid var(--border);color:var(--muted);font-size:12px;padding:7px 12px;border-radius:8px;cursor:pointer;">🧬 ${_stEsc(sireLineOf(s) || '系統')}</button>` : ''}
           <button onclick="openUseRecord('semen','${s.id}')" style="background:#0a1a2a;border:1px solid var(--info);color:var(--info);font-size:12px;padding:7px 12px;border-radius:8px;cursor:pointer;">📝 使用記録</button>
           <button onclick="confirmDeleteSemen('${s.id}')" style="background:none;border:1px solid var(--danger);color:var(--danger);font-size:12px;padding:7px 12px;border-radius:8px;cursor:pointer;">削除</button>
@@ -32861,6 +32877,7 @@ function openAddSemen() {
   document.getElementById('semen-reg-org').value = '';
   document.getElementById('semen-reg-no').value = '';
   _canRender([]);
+  try { _semFormPrep(null); } catch (e) {}
   openModal('modal-semen-edit');
 }
 
@@ -32872,7 +32889,7 @@ function openEditSemen(id) {
   document.getElementById('semen-name').value = s.name || '';
   document.getElementById('semen-breed').value = s.breed || '黒毛';
   document.getElementById('semen-lot').value = s.lot || '';
-  document.getElementById('semen-stock').value = s.stock ?? '';
+  document.getElementById('semen-stock').value = _semCounts(s) ? (s.stock ?? '') : '';
   document.getElementById('semen-alert-threshold').value = s.alertThreshold || 3;
   document.getElementById('semen-no-alert').checked = !!s.noAlert;
   document.getElementById('semen-price').value = s.price || '';
@@ -32882,6 +32899,7 @@ function openEditSemen(id) {
   document.getElementById('semen-reg-org').value = s.regOrg || regOrgByBreed(s.breed);
   document.getElementById('semen-reg-no').value = s.regNo || '';
   _canRender(s.canisters || []);
+  try { _semFormPrep(s); } catch (e) {}
   openModal('modal-semen-edit');
 }
 
@@ -32897,14 +32915,14 @@ function openSemenShare(mode) {
   const w = document.createElement('div'); w.id = 'semen-share-modal';
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:16px;';
   const close = `<button class="modal-close" onclick="document.getElementById('semen-share-modal').remove()">✕</button>`;
-  w.innerHTML = mode === 'out' ? `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:440px;max-height:90vh;overflow:auto;">
+  w.innerHTML = mode === 'out' ? `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:440px;max-height:90vh;max-height:90dvh;overflow:auto;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b>📤 精液の情報を渡す</b>${close}</div>
       <div style="font-size:12px;color:var(--muted);line-height:1.6;margin-bottom:8px;">種雄牛名・品種・ロット・種畜証明書番号・登録機関・登録番号・アラート本数だけを渡します。<b>在庫本数・単価・保管場所・メモ・使った記録は渡しません。</b></div>
       <select id="ss-breed" onchange="document.getElementById('ss-text').value=_semenShareText(this.value);document.getElementById('ss-n').textContent=JSON.parse(document.getElementById('ss-text').value).list.length" style="margin-bottom:8px;">${breeds.map(b => `<option value="${_stEsc(b)}" ${b === '褐毛' ? 'selected' : ''}>${_stEsc(b)}</option>`).join('')}<option value="">全部の品種</option></select>
       <div style="font-size:12px;margin-bottom:6px;"><span id="ss-n"></span>本分の種雄牛</div>
       <textarea id="ss-text" readonly style="width:100%;height:120px;font-size:10px;font-family:monospace;"></textarea>
       <button class="btn btn-primary" style="width:100%;margin-top:8px;" onclick="(async()=>{const t=document.getElementById('ss-text');try{await navigator.clipboard.writeText(t.value);appAlert('コピーしました。相手の繁殖管理の「精液」→「📥 渡された情報を取り込む」に貼り付けてください');}catch(e){t.select();document.execCommand('copy');appAlert('コピーしました');}})()">📋 コピーする</button>
-    </div>` : `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:440px;max-height:90vh;overflow:auto;">
+    </div>` : `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:440px;max-height:90vh;max-height:90dvh;overflow:auto;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b>📥 渡された精液の情報を取り込む</b>${close}</div>
       <div style="font-size:12px;color:var(--muted);line-height:1.6;margin-bottom:8px;">ほかの農場の「📤 渡す」でコピーしたものを貼り付けてください。同じ種雄牛名・ロットがもうあるものは、空いている欄（証明書番号など）だけ埋めます。<b>在庫は0本</b>で入るので、本数は自分で入れてください。</div>
       <textarea id="ss-in" placeholder="ここに貼り付け" style="width:100%;height:140px;font-size:11px;font-family:monospace;"></textarea>
@@ -32949,7 +32967,10 @@ function saveSemen() {
   const id = document.getElementById('semen-edit-id').value;
   const name = document.getElementById('semen-name').value.trim();
   if (!name) { alert('種雄牛名を入力してください'); return; }
-  const stock = parseInt(document.getElementById('semen-stock').value) || 0;
+  // ★ 2026/11/30：在庫を数えない牧場では、本数が空欄なら今の数のまま（在庫は数えない）。本数を入れたら、その種だけ在庫から引くようになる
+  const _stRaw = String(document.getElementById('semen-stock').value || '').trim(), _stKeep = _semNoStock() && _stRaw === '';
+  const _stOld = id ? semenInventory.find(x => x.id === id) : null;
+  const stock = _stKeep ? (_stOld ? (parseInt(_stOld.stock) || 0) : 0) : (parseInt(_stRaw) || 0);
   const data = {
     name,
     breed: document.getElementById('semen-breed').value,
@@ -32963,6 +32984,7 @@ function saveSemen() {
     sireCert: document.getElementById('semen-sire-cert').value.trim(),
     regOrg: document.getElementById('semen-reg-org').value.trim(),
     regNo: document.getElementById('semen-reg-no').value.trim(),
+    ...(_semNoStock() && !_stKeep ? { stockKnown: true } : {}),
   };
   if (_canList().length) data.canisters = _canSel.slice();
   let newItem;
@@ -33083,6 +33105,147 @@ function manualUseSemen(id) {
   s.stock--;
   s.history = s.history || [];
   s.history.push({ date: today(), type:'use', count:1, memo:'手動' });
+  save(); renderSemen();
+}
+
+// ===== ★ 2026/11/30：精液・受精卵の在庫を数えない牧場（初期設定「在庫を数えますか？」→ 数えない）=====
+// ・種・胚在庫の画面の上に「今年どの種を何本使ったか」の表を出す（自分の牛＝授精簿から自動、よそで使った・捨てた＝手で入れる）
+// ・在庫を入れていない種は本数を出さない・アラートも出さない。本数を入れた種（stockKnown）だけ、その日から在庫から引く
+// ・ふだん使う精液の一覧（名号・品種・略号・種畜証明書番号・登録機関・登録番号だけ。本数・値段・保管場所は入れない）
+const SEMEN_PRESET = [{"name": "光晴重", "breed": "褐毛", "lot": "176", "sireCert": "10203780020", "regOrg": "日　あ", "regNo": "高８９"}, {"name": "鶴光重", "breed": "褐毛", "lot": "162", "sireCert": "10504605039", "regOrg": "日　あ", "regNo": "高８５"}, {"name": "春山都", "breed": "褐毛", "lot": "177", "sireCert": "10204121358", "regOrg": "日　あ", "regNo": "高９０"}, {"name": "幸泉", "breed": "褐毛", "lot": "189", "sireCert": "10841333831", "regOrg": "日　あ", "regNo": "繁殖１８３"}, {"name": "弦球", "breed": "褐毛", "lot": "193", "sireCert": "11371138576", "regOrg": "日　あ", "regNo": "高９３"}, {"name": "菊鶴ETI", "breed": "褐毛", "lot": "184", "sireCert": "平成23熊本県1第26号", "regOrg": "日　あ", "regNo": "繁殖１７０"}, {"name": "光重球磨", "breed": "褐毛", "lot": "155", "sireCert": "平成17熊本県1第37号", "regOrg": "日　あ", "regNo": "繁殖９１"}, {"name": "重川6の4", "breed": "褐毛", "lot": "170", "sireCert": "平22熊本県1第9号", "regOrg": "日　あ", "regNo": "繁殖139"}, {"name": "奈津百合55", "breed": "黒毛"}, {"name": "貴隼桜", "breed": "黒毛"}, {"name": "福之姫", "breed": "黒毛"}, {"name": "若百合", "breed": "黒毛"}, {"name": "勝早桜5", "breed": "黒毛"}, {"name": "北美津久", "breed": "黒毛"}, {"name": "福之鶴", "breed": "黒毛"}, {"name": "奈緑", "breed": "黒毛"}, {"name": "勝奈", "breed": "黒毛"}, {"name": "福勝鶴", "breed": "黒毛", "lot": "1154", "sireCert": "11508740078", "regOrg": "全国和牛登録協会", "regNo": "黒15576"}, {"name": "勝俊桜", "breed": "黒毛"}, {"name": "博紅葉", "breed": "黒毛", "lot": "321"}, {"name": "哲重", "breed": "黒毛"}, {"name": "暁之藤", "breed": "黒毛", "lot": "043"}, {"name": "福栄豊", "breed": "褐毛", "lot": "201", "regOrg": "日本あか牛登録協会"}, {"name": "貴隼桜♂", "breed": "黒毛", "lot": "1061SY"}, {"name": "知恵久♀", "breed": "黒毛", "lot": "1045SX"}, {"name": "第二光晴", "breed": "褐毛", "lot": "204", "sireCert": "11465042512", "regOrg": "日　あ", "regNo": "繁殖２２３"}, {"name": "光重球磨七", "breed": "褐毛", "lot": "200"}, {"name": "春山栄", "breed": "褐毛", "lot": "194"}, {"name": "重波泉", "breed": "褐毛", "lot": "197"}, {"name": "咲早桜5", "breed": "黒毛", "lot": "345", "sireCert": "11581882665", "regOrg": "全国和牛登録協会", "regNo": "黒原6341"}, {"name": "菊波泉ET", "breed": "褐毛", "lot": "207", "sireCert": "11556659940", "regOrg": "日　あ", "regNo": "繁殖２４０"}, {"name": "第一光晴", "breed": "褐毛", "lot": "199S", "sireCert": "11353657613", "regOrg": "日　あ", "regNo": "繁殖２１２"}, {"name": "清金幸", "breed": "黒毛", "lot": "1239", "sireCert": "11397359177", "regOrg": "全国和牛登録協会", "regNo": "黒15816"}, {"name": "茂之姫", "breed": "黒毛", "lot": "1225", "sireCert": "11609510938", "regOrg": "全国和牛登録協会", "regNo": "黒15813"}, {"name": "菊光丸", "breed": "褐毛", "lot": "163"}, {"name": "第二弦光", "breed": "褐毛", "lot": "165"}, {"name": "第四弦光", "breed": "褐毛", "lot": "168"}, {"name": "光利", "breed": "褐毛", "lot": "172"}, {"name": "重波弦ET", "breed": "褐毛", "lot": "209", "sireCert": "11605260684", "regOrg": "日　あ", "regNo": "繁殖248"}, {"name": "白之鶴", "breed": "黒毛", "lot": "P黒1231", "sireCert": "11354764808", "regOrg": "全国和牛登録協会", "regNo": "黒15880"}];
+function _semNoStock() { return !!(window.FARM_CFG && FARM_CFG.semenNoStock); }
+function _semCounts(s) { return !_semNoStock() || !!(s && s.stockKnown); }
+function _semPickOn() { return _semPresetOn(); }   // 種付けの画面：よく使う順・6つ・検索（小原さん・長島さんはまだ前のまま）
+function toggleSemenHidden(id) { const s = semenInventory.find(x => x.id === id); if (!s) return; s.hidden = !s.hidden; if (!s.hidden) delete s.hidden; save(); renderSemen(); }
+function _semPresetOn() { const C = window.FARM_CFG || {}; return C.role !== 'vet' && !/^(obara|nagashima)$/.test(C.farmId || ''); }
+function _semE(v) { return String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function _semFormPrep(s) {
+  const dl = document.getElementById('semen-preset-dl');
+  if (dl) dl.innerHTML = _semPresetOn() ? SEMEN_PRESET.filter(p => !semenInventory.some(x => x.name === p.name) || (s && s.name === p.name)).map(p => `<option value="${_semE(p.name)}">${_semE(p.breed + (p.lot ? '　略号' + p.lot : ''))}</option>`).join('') : '';
+  const lb = document.getElementById('semen-stock-lb'), st = document.getElementById('semen-stock');
+  if (lb) lb.textContent = _semNoStock() ? '在庫本数（わかるときだけ）' : '現在の在庫本数';
+  if (st) st.placeholder = _semNoStock() ? '空欄＝数えない' : '例: 20';
+}
+function _semPresetFill() {
+  if (!_semPresetOn()) return;
+  const nm = document.getElementById('semen-name'); const p = SEMEN_PRESET.find(x => x.name === String(nm && nm.value || '').trim()); if (!p) return;
+  const set = (id, v) => { const el = document.getElementById(id); if (el && v && !String(el.value || '').trim()) el.value = v; };
+  const b = document.getElementById('semen-breed'); if (b && p.breed) b.value = p.breed;
+  set('semen-lot', p.lot); set('semen-sire-cert', p.sireCert); set('semen-reg-no', p.regNo);
+  set('semen-reg-org', p.regOrg || regOrgByBreed(p.breed));
+}
+let _semTallyY = null, _semFormOn = false;
+function _semUseLog() { if (typeof farmTargets === 'undefined' || !farmTargets) farmTargets = {}; if (!Array.isArray(farmTargets.useLog)) farmTargets.useLog = []; return farmTargets.useLog; }
+function _semKeyAI(v) { let k = String(v || '').trim(); try { k = String(normalizeSireName(k) || k); } catch (e) {} return k.replace(/[♂♀]$/, '').trim() || '（名前なし）'; }
+function _semKeyET(v) { const raw = String(v || '').trim(); let k = ''; try { k = embryoDonorSire(raw); } catch (e) {} return k || raw || '（胚番号なし）'; }
+// 自分の牛に使った本数：授精簿（1行＝1本）と、牛の記録（種付け・移植）の両方から数える
+// ★ 2026/11/30：在籍牛の一覧から取り込んだ授精や、授精簿を作らない記録は牛の記録にしかないので、そちらも見る。
+//   同じ牛・同じ日・同じ種（AI／ET）は、多いほうの本数だけ数える（二重に数えない）
+function _semOwnRecs(from, to) {
+  const book = {}, ev = {};
+  const key = (cow, d, isET) => `${cow}|${d}|${isET ? 'e' : 'a'}`;
+  const add = (M, cow, d, v, isET) => { const k = key(cow, d, isET); (M[k] = M[k] || []).push({ d, s: v, isET }); };
+  const pushB = (r, ekey) => { const e = (insemBookEdits || {})[ekey] || {}; if (e._deleted) return; const d = e.d || r.d; if (!d || d < from || d > to) return;
+    const v = e.s !== undefined ? e.s : (r.s || ''); add(book, r.t || '', d, v, r.insemType === 'et' || String(v).includes('×')); };
+  (typeof INSEM_BOOK_DATA !== 'undefined' ? INSEM_BOOK_DATA : []).forEach((r, i) => pushB(r, 'static_' + i));
+  (typeof insemBookRecords !== 'undefined' ? insemBookRecords : []).forEach((r, i) => pushB(r, 'dynamic_' + i));
+  cows.concat(typeof retiredCows !== 'undefined' ? retiredCows : []).forEach(c => (c.events || []).forEach(e => {
+    if (!e || !e.date || e.date < from || e.date > to) return;
+    const isET = e.type === 'et_done'; if (!isET && !['ai_done', 'estrus_ai'].includes(e.type)) return;
+    const m = String(e.memo || ''), mm = isET ? m.match(/胚番号[:：]\s*([^／\s]+)/) : m.match(/精液[:：]\s*([^／]+?)\s*(?:／|$)/);
+    if (!mm && !isET) return;   // 種の名前がない授精（発情だけ等）は数えない
+    add(ev, c.id, e.date, mm ? mm[1].trim() : '', isET); }));
+  const out = [];
+  new Set([...Object.keys(book), ...Object.keys(ev)]).forEach(k => { const a = book[k] || [], b = ev[k] || []; (a.length >= b.length ? a : b).forEach(x => out.push(x)); });
+  return out;
+}
+function _semTally(y) {
+  const T = { ai: {}, et: {} };
+  const add = (kind, key, f, n) => { const m = T[kind]; m[key] = m[key] || { own: 0, away: 0, disc: 0 }; m[key][f] += n; };
+  _semOwnRecs(y + '-01-01', y + '-12-31').forEach(r => r.isET ? add('et', _semKeyET(r.s), 'own', 1) : add('ai', _semKeyAI(r.s), 'own', 1));
+  _semUseLog().forEach(l => { if (!l || String(l.date || '').slice(0, 4) !== String(y)) return;
+    const et = l.kind === 'embryo'; add(et ? 'et' : 'ai', et ? (String(l.name || '').trim() || '（名前なし）') : _semKeyAI(l.name), l.why === 'discard' ? 'disc' : 'away', Number(l.count) || 1); });
+  return T;
+}
+function renderSemTally() {
+  const el = document.getElementById('semen-tally'); if (!el) return;
+  if (!_semNoStock()) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  el.style.display = '';
+  const ty = +today().slice(0, 4), y = _semTallyY || ty, T = _semTally(y);
+  const yrs = new Set([ty, ty - 1]); _semUseLog().forEach(l => { const v = +String(l.date || '').slice(0, 4); if (v > ty - 6 && v <= ty) yrs.add(v); });
+  const th = 'padding:6px 4px;font-size:11px;color:var(--muted);font-weight:500;text-align:right;', td = 'padding:7px 4px;text-align:right;font-size:13px;';
+  const table = (m, kind) => {
+    const rows = Object.entries(m).sort((a, b) => (b[1].own + b[1].away + b[1].disc) - (a[1].own + a[1].away + a[1].disc) || a[0].localeCompare(b[0], 'ja'));
+    if (!rows.length) return `<div style="font-size:12px;color:var(--muted);padding:6px 0;">${kind === 'ai' ? '精液' : '受精卵'}：この年はまだありません</div>`;
+    const rest = k => { if (kind !== 'ai') return ''; const s = semenInventory.find(x => _semKeyAI(x.name) === k); return s && s.stockKnown ? String(s.stock) : ''; };
+    const anyRest = kind === 'ai' && rows.some(([k]) => rest(k) !== '');
+    const tot = rows.reduce((t, [, v]) => ({ own: t.own + v.own, away: t.away + v.away, disc: t.disc + v.disc }), { own: 0, away: 0, disc: 0 });
+    return `<table style="width:100%;border-collapse:collapse;table-layout:fixed;margin-top:4px;">
+      <tr><th style="${th}text-align:left;width:${anyRest ? 32 : 38}%;">${kind === 'ai' ? '種雄牛' : '受精卵（ドナー×種雄牛）'}</th><th style="${th}">自分の牛</th><th style="${th}">よそ</th><th style="${th}">捨てた</th><th style="${th}">合計</th>${anyRest ? `<th style="${th}">残り</th>` : ''}</tr>
+      ${rows.map(([k, v]) => `<tr style="border-top:1px solid var(--border);"><td style="${td}text-align:left;overflow-wrap:anywhere;">${_semE(k)}</td><td style="${td}">${v.own}</td><td style="${td}">${v.away}</td><td style="${td}">${v.disc}</td><td style="${td}font-weight:700;">${v.own + v.away + v.disc}</td>${anyRest ? `<td style="${td}color:var(--muted);">${rest(k)}</td>` : ''}</tr>`).join('')}
+      <tr style="border-top:2px solid var(--border);"><td style="${td}text-align:left;font-weight:700;">合計</td><td style="${td}">${tot.own}</td><td style="${td}">${tot.away}</td><td style="${td}">${tot.disc}</td><td style="${td}font-weight:700;">${tot.own + tot.away + tot.disc}</td>${anyRest ? '<td></td>' : ''}</tr></table>`;
+  };
+  const logs = _semUseLog().filter(l => String(l.date || '').slice(0, 4) === String(y)).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const names = [...new Set([...semenInventory.map(x => x.name), ...Object.keys(T.ai)].filter(n => n && n !== '（名前なし）'))];
+  const f = window._semF || (window._semF = { kind: 'semen', why: 'away' });
+  // 受精卵：移植の記録か受精卵の「よそ・捨てた」が1件でもある牧場だけ出す
+  const etOn = Object.keys(T.et).length > 0 || _semUseLog().some(l => l.kind === 'embryo') || (typeof embryoInventory !== 'undefined' && embryoInventory.length > 0);
+  if (!etOn) f.kind = 'semen';
+  const farms = _semFarms();
+  const chipB = (on, js, l) => `<button type="button" onclick="${js}" style="padding:7px 11px;border-radius:999px;font-size:13px;cursor:pointer;border:1px solid ${on ? 'var(--accent)' : 'var(--border)'};background:${on ? 'var(--bg3)' : 'none'};color:${on ? 'var(--text)' : 'var(--muted)'};font-weight:${on ? 700 : 400};">${l}</button>`;
+  const WHY = ['融解の失敗', '期限切れ', '落とした・割れた', 'その他'];
+  const seg = (k, v, l) => `<button type="button" onclick="_semF.${k}='${v}';renderSemTally()" style="flex:1;padding:8px 4px;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;border:1px solid ${f[k] === v ? 'var(--accent)' : 'var(--border)'};background:${f[k] === v ? 'var(--bg3)' : 'none'};color:${f[k] === v ? 'var(--text)' : 'var(--muted)'};">${l}</button>`;
+  el.innerHTML = `<div style="background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><div style="font-size:14px;font-weight:700;">📊 使った数（在庫は数えない）</div>
+      <div style="display:flex;gap:4px;">${[...yrs].sort((a, b) => b - a).map(v => `<button type="button" onclick="_semTallyY=${v};renderSemTally()" style="padding:4px 10px;border-radius:8px;font-size:12px;cursor:pointer;border:1px solid ${v === y ? 'var(--accent)' : 'var(--border)'};background:none;color:${v === y ? 'var(--text)' : 'var(--muted)'};font-weight:${v === y ? 700 : 400};">${v}年</button>`).join('')}</div></div>
+    <div style="font-size:11px;color:var(--muted);margin:4px 0 6px;">${y}年1月〜12月。「自分の牛」は授精簿（種付け・移植の記録）から自動で数えます</div>
+    <div style="font-size:12px;font-weight:700;margin-top:6px;">💉 精液</div>${table(T.ai, 'ai')}
+    ${etOn ? `<div style="font-size:12px;font-weight:700;margin-top:12px;">🧬 受精卵</div>${table(T.et, 'et')}` : ''}
+    ${_semFormOn ? `<div style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-top:12px;display:flex;flex-direction:column;gap:8px;">
+      <div style="font-size:12px;line-height:1.6;">ここは<b>自分の牛に使わなかった分</b>だけを入れます（よその牧場の牛に使った・捨てた）。<br><span style="color:var(--muted);">自分の牛への種付け・移植は、いつもの「＋ 記録」から入れれば自動で数えます。ここには入れないでください。</span></div>
+      <div style="display:flex;gap:6px;">${seg('why', 'away', '🏘 よその農家の牛に使った')}${seg('why', 'discard', '🗑 捨てた')}</div>
+      ${etOn ? `<div style="display:flex;gap:6px;">${seg('kind', 'semen', '💉 精液')}${seg('kind', 'embryo', '🧬 受精卵')}</div>` : ''}
+      ${f.why === 'discard' ? `<div><div style="font-size:12px;color:var(--muted);margin-bottom:4px;">わけ（押すだけ）</div><div style="display:flex;gap:6px;flex-wrap:wrap;">${WHY.map(w => chipB(f.reason === w, `_semF.reason=${f.reason === w ? "''" : `'${w}'`};renderSemTally()`, w)).join('')}</div></div>`
+        : `<div><div style="font-size:12px;color:var(--muted);margin-bottom:4px;">どこの農家（押すだけ）</div><div style="display:flex;gap:6px;flex-wrap:wrap;">${farms.map((n, i) => chipB(f.farm === n, `_semF.farm=${f.farm === n ? "''" : `_semFarms()[${i}]`};renderSemTally()`, _semE(n))).join('')}${chipB(false, 'semFarmAdd()', '＋ 農家を登録')}${(farmTargets._useFarms || []).length ? chipB(false, 'semFarmDel()', '✕ 登録を消す') : ''}</div></div>`}
+      <div style="display:grid;grid-template-columns:70px minmax(0,1fr);gap:6px;align-items:center;font-size:13px;">
+        <span>日付</span><input type="date" id="semf-date" value="${_semE(f.date || today())}" onchange="_semF.date=this.value">
+        <span>${f.kind === 'embryo' ? '受精卵' : '種雄牛'}</span><input id="semf-name" ${f.kind === 'embryo' ? 'placeholder="例：ドナー名×種雄牛名・胚番号"' : 'list="semf-dl" placeholder="種雄牛名"'} value="${_semE(f.name || '')}" oninput="_semF.name=this.value">
+        <span>本数</span><input type="number" inputmode="numeric" min="1" id="semf-count" value="${_semE(f.count || 1)}" oninput="_semF.count=this.value" style="width:80px;">
+        <span>メモ</span><input id="semf-memo" placeholder="なくてもOK" value="${_semE(f.memo || '')}" oninput="_semF.memo=this.value">
+      </div><datalist id="semf-dl">${names.map(n => `<option value="${_semE(n)}"></option>`).join('')}</datalist>
+      <div id="semf-err" style="font-size:12px;color:var(--danger);"></div>
+      <div style="display:flex;gap:6px;"><button type="button" class="btn btn-secondary" style="flex:1;" onclick="_semFormOn=false;renderSemTally()">やめる</button><button type="button" class="btn btn-primary" style="flex:2;" onclick="saveSemUse()">記録する</button></div>
+    </div>` : `<button type="button" class="btn btn-secondary" style="width:100%;margin-top:12px;font-size:13px;" onclick="_semFormOn=true;renderSemTally()">＋ 自分の牛以外に使った分（よそ・捨てた）</button><div style="font-size:11px;color:var(--muted);margin-top:4px;text-align:center;">自分の牛の種付けは「＋ 記録」から。ここに入れなくても上の表に入ります</div>`}
+    ${logs.length ? `<details style="margin-top:10px;"><summary style="cursor:pointer;font-size:12px;color:var(--muted);">入れた「よそ・捨てた」の記録（${logs.length}件）</summary>
+      ${logs.map(l => `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border);font-size:12px;"><span style="flex:1;">${fmtDate(l.date)}　${l.kind === 'embryo' ? '🧬' : '💉'} ${_semE(l.name)}　${Number(l.count) || 1}本　${l.why === 'discard' ? '捨てた' + (l.reason ? '（' + _semE(l.reason) + '）' : '') : 'よそ' + (l.farm ? '（' + _semE(l.farm) + '）' : '')}${l.memo ? `<br><span style="color:var(--muted);">${_semE(l.memo)}</span>` : ''}</span><button type="button" aria-label="消す" onclick="delSemUse('${l.id}')" style="background:none;border:1px solid var(--border);color:var(--muted);border-radius:6px;padding:4px 8px;cursor:pointer;">✕</button></div>`).join('')}</details>` : ''}
+  </div>`;
+}
+function saveSemUse() {
+  const f = window._semF || {}, err = document.getElementById('semf-err');
+  const name = String(document.getElementById('semf-name')?.value || '').trim(), count = parseInt(document.getElementById('semf-count')?.value) || 0, date = document.getElementById('semf-date')?.value || today();
+  if (!name) { if (err) err.textContent = f.kind === 'embryo' ? '受精卵の名前（ドナー×種雄牛など）を入れてください' : '種雄牛の名前を入れてください'; return; }
+  if (count < 1) { if (err) err.textContent = '本数を1以上で入れてください'; return; }
+  const l = { id: 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), date, kind: f.kind === 'embryo' ? 'embryo' : 'semen', name, count, why: f.why === 'discard' ? 'discard' : 'away', memo: String(document.getElementById('semf-memo')?.value || '').trim() };
+  if (l.why === 'away' && f.farm) l.farm = f.farm; if (l.why === 'discard' && f.reason) l.reason = f.reason;
+  _semUseLog().push(l);
+  // 本数を入れてある種だけ、在庫からも引く
+  if (l.kind === 'semen') { const s = semenInventory.find(x => x.stockKnown && (x.name === name || _semKeyAI(x.name) === _semKeyAI(name)));
+    if (s) { s.history = s.history || []; s.history.push({ date, type: l.why === 'discard' ? 'discard' : 'use', count, usage: l.why === 'discard' ? '廃棄' : 'よそ', memo: [l.farm, l.reason, l.memo].filter(Boolean).join(' ') || null, logId: l.id }); s.stock = (Number(s.stock) || 0) - count; } }
+  window._semF = { kind: l.kind, why: l.why, farm: l.farm || '' }; _semFormOn = false;
+  save(); renderSemen();
+}
+// よその農家（押すだけで入る）：ここで登録した名前＋「ほかの農家さん」に入れてある農家
+function _semFarms() { const a = Array.isArray((farmTargets || {})._useFarms) ? farmTargets._useFarms : []; let b = []; try { b = (otherFarms || []).map(x => x && (x.name || x.farmName)).filter(Boolean); } catch (e) {} return [...new Set([...a, ...b])]; }
+async function semFarmAdd() { const v = await appPrompt('よその農家の名前（例：〇〇牧場）', ''); const n = String(v || '').trim(); if (!n) return;
+  farmTargets._useFarms = [...new Set([...(farmTargets._useFarms || []), n])]; (window._semF = window._semF || {}).farm = n; save(); renderSemTally(); }
+async function semFarmDel() { const L = farmTargets._useFarms || []; if (!L.length) return;
+  const v = await appPrompt('消す農家の名前を入れてください\n（' + L.join('、') + '）', ''); const n = String(v || '').trim(); if (!n || !L.includes(n)) return;
+  farmTargets._useFarms = L.filter(x => x !== n); if ((window._semF || {}).farm === n) window._semF.farm = ''; save(); renderSemTally(); }
+async function delSemUse(id) {
+  const L = _semUseLog(), i = L.findIndex(x => x.id === id); if (i < 0) return;
+  if (!(await appConfirm('この記録を消しますか？'))) return;
+  L.splice(i, 1);
+  semenInventory.forEach(s => { const j = (s.history || []).findIndex(h => h.logId === id); if (j >= 0) { s.stock = (Number(s.stock) || 0) + (Number(s.history[j].count) || 0); s.history.splice(j, 1); } });
   save(); renderSemen();
 }
 
@@ -34082,7 +34245,7 @@ function exportFarmerReport(){
   if(ov) ov.remove();
   ov=document.createElement('div'); ov.id='farmer-export-ov';
   ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;';
-  ov.innerHTML='<div style="background:var(--card,#1a1a1a);border:1px solid var(--border,#333);border-radius:14px;padding:18px;max-width:420px;width:100%;max-height:80vh;overflow-y:auto;">'
+  ov.innerHTML='<div style="background:var(--card,#1a1a1a);border:1px solid var(--border,#333);border-radius:14px;padding:18px;max-width:420px;width:100%;max-height:80vh;max-height:80dvh;overflow-y:auto;">'
     +'<div style="font-size:15px;font-weight:800;color:var(--text,#fff);margin-bottom:4px;">📄 農家別レポート出力</div>'
     +'<div style="font-size:11px;color:var(--muted,#999);margin-bottom:12px;">農家を選ぶと、その農家のデータだけを収めた単体HTML（ボタン操作可・他農家の成績は含まない）をダウンロードします。相手はブラウザで開くだけで使えます。</div>'
     +'<div style="display:flex;flex-direction:column;gap:6px;">'
@@ -34750,7 +34913,7 @@ function openFatShareOut() {
   const farmers = [...new Set(fatteningRecords.map(r => r.farmer).filter(Boolean))].filter(f => f !== OWN_FARMER).sort();
   const w = document.createElement('div'); w.id = 'fatshare-modal';
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:16px;';
-  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:440px;max-height:90vh;overflow:auto;">
+  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:440px;max-height:90vh;max-height:90dvh;overflow:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b>📤 肥育成績を農家に渡す</b><button class="modal-close" onclick="document.getElementById('fatshare-modal').remove()">✕</button></div>
     <div style="font-size:12px;color:var(--muted);line-height:1.6;margin-bottom:8px;">選んだ農家<b>本人の成績</b>（1頭ずつ）と、褐毛の<b>あか牛部会の年ごとの平均</b>だけを渡します。ほかの農家の1頭ずつの成績は渡しません。</div>
     <select id="fs-farmer" onchange="document.getElementById('fs-text').value=_fatShareText(this.value);const d=JSON.parse(document.getElementById('fs-text').value);document.getElementById('fs-n').textContent=d.records.length+'頭分・部会平均 '+Object.keys(d.bukai.by).length+'年分'" style="margin-bottom:8px;">${farmers.map(f => `<option value="${_stEsc(f)}" ${/長島/.test(f) ? 'selected' : ''}>${_stEsc(f)}</option>`).join('')}</select>
@@ -34765,7 +34928,7 @@ function openFatShareIn() {
   document.getElementById('fatshare-modal')?.remove();
   const w = document.createElement('div'); w.id = 'fatshare-modal';
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:16px;';
-  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:440px;max-height:90vh;overflow:auto;">
+  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:440px;max-height:90vh;max-height:90dvh;overflow:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b>📥 渡された肥育成績を取り込む</b><button class="modal-close" onclick="document.getElementById('fatshare-modal').remove()">✕</button></div>
     <div style="font-size:12px;color:var(--muted);line-height:1.6;margin-bottom:8px;">「📤 農家に渡す」でコピーしたものを貼り付けてください。自分の牛の成績（入っていない牛は足し、入っている牛は空いている欄を埋める）と、あか牛部会の平均が入ります。</div>
     <textarea id="fs-in" placeholder="ここに貼り付け" style="width:100%;height:140px;font-size:11px;font-family:monospace;"></textarea>
@@ -35770,7 +35933,7 @@ function openMiscarriageForm(editId) {
   const cowOpts = _allCows.map(c => `<option value="${c.id}" ${rec && rec.cowId===c.id?'selected':''}>${c.id} ${c.name||''}</option>`).join('');
   setTimeout(() => misAutoFill(false), 0);
   const html = `<div id="mis-modal" style="position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:600;display:flex;align-items:center;justify-content:center;padding:16px;">
-    <div style="background:var(--card);border-radius:14px;padding:20px;width:100%;max-width:420px;max-height:90vh;overflow-y:auto;">
+    <div style="background:var(--card);border-radius:14px;padding:20px;width:100%;max-width:420px;max-height:90vh;max-height:90dvh;overflow-y:auto;">
       <div style="font-size:15px;font-weight:700;margin-bottom:16px;">🚨 流産を記録</div>
       <div class="form-group" style="margin-bottom:10px;"><label>母牛</label>
         <select id="mis-cow" onchange="misAutoFill(true)" style="font-size:13px;width:100%;"><option value="">選択してください</option>${cowOpts}</select>
@@ -36793,7 +36956,7 @@ try {
       <button onclick="printThawInstructions()" style="background:#0a1a20;border:1px solid var(--info);color:var(--info);font-size:12px;font-weight:700;padding:5px 12px;border-radius:6px;cursor:pointer;">🧊 融解方法を印刷</button>
       <span id="egg-cert-select-count" style="font-size:12px;color:var(--muted);"></span>
     </div>
-    <div id="egg-cert-list" style="max-height:60vh;overflow-y:auto;"></div>
+    <div id="egg-cert-list" style="max-height:60vh;max-height:60dvh;overflow-y:auto;"></div>
   </div>
 </div>
 
@@ -36804,7 +36967,7 @@ try {
 
 <!-- 手入力卵証明書モーダル -->
 <div class="modal-overlay" id="modal-manual-egg-cert">
-  <div class="modal" style="max-width:min(98vw,600px);width:98vw;max-height:90vh;overflow-y:auto;">
+  <div class="modal" style="max-width:min(98vw,600px);width:98vw;max-height:90vh;max-height:90dvh;overflow-y:auto;">
     <div class="modal-title">
       <span>✏ 手入力 卵証明書</span>
       <button class="modal-close" onclick="closeModal('modal-manual-egg-cert')">✕</button>
@@ -36823,7 +36986,7 @@ try {
 
 <!-- 受精卵 納品書モーダル -->
 <div class="modal-overlay" id="modal-delivery-slip" style="z-index:500;">
-  <div class="modal" style="max-width:min(98vw,900px);width:98vw;max-height:92vh;overflow-y:auto;padding:14px;">
+  <div class="modal" style="max-width:min(98vw,900px);width:98vw;max-height:92vh;max-height:92dvh;overflow-y:auto;padding:14px;">
     <div class="modal-title">
       <span>📄 受精卵 納品書</span>
       <div style="display:flex;gap:8px;">
@@ -36854,7 +37017,7 @@ try {
         </div>
       </div>
       <div style="font-size:11px;color:var(--muted);margin-bottom:6px;">🛒 納品する胚（カート）— 採卵をまたいで追加できます</div>
-      <div id="delivery-embryo-list" style="border:1px solid var(--border);border-radius:8px;max-height:30vh;overflow-y:auto;margin-bottom:10px;"></div>
+      <div id="delivery-embryo-list" style="border:1px solid var(--border);border-radius:8px;max-height:30vh;max-height:30dvh;overflow-y:auto;margin-bottom:10px;"></div>
       <div style="margin-bottom:12px;">
         <label style="font-size:11px;color:var(--muted);display:block;margin-bottom:3px;">備考</label>
         <input type="text" id="delivery-memo" placeholder="（任意）" style="width:100%;">
@@ -36871,14 +37034,14 @@ try {
 
 <!-- 受精卵 納品書 胚ピッカー（採卵ごと・カートに追加） -->
 <div class="modal-overlay" id="modal-delivery-picker" style="z-index:520;">
-  <div class="modal" style="max-width:min(98vw,640px);width:98vw;max-height:88vh;overflow-y:auto;padding:14px;">
+  <div class="modal" style="max-width:min(98vw,640px);width:98vw;max-height:88vh;max-height:88dvh;overflow-y:auto;padding:14px;">
     <div class="modal-title">
       <span>📄 納品書に追加する胚を選択</span>
       <button class="modal-close" onclick="closeModal('modal-delivery-picker')">✕</button>
     </div>
     <div id="delivery-picker-head" style="font-size:12px;color:var(--accent);font-weight:700;margin-bottom:8px;"></div>
     <div style="font-size:11px;color:var(--muted);margin-bottom:6px;">胚にチェックするとカートに入ります（もう一度押すと外れます）</div>
-    <div id="delivery-picker-list" style="border:1px solid var(--border);border-radius:8px;max-height:50vh;overflow-y:auto;margin-bottom:12px;"></div>
+    <div id="delivery-picker-list" style="border:1px solid var(--border);border-radius:8px;max-height:50vh;max-height:50dvh;overflow-y:auto;margin-bottom:12px;"></div>
     <div style="display:flex;gap:8px;">
       <button onclick="openDeliveryCart()" style="background:#0a1520;border:1px solid var(--purple);color:var(--purple);font-size:13px;font-weight:700;padding:8px 16px;border-radius:6px;cursor:pointer;flex:1;">🛒 カートを開いて納品書作成（<span id="delivery-cart-count">0</span>本）</button>
       <button onclick="closeModal('modal-delivery-picker')" style="background:none;border:1px solid var(--border);color:var(--muted);font-size:13px;padding:8px 16px;border-radius:6px;cursor:pointer;">閉じる</button>
@@ -36888,7 +37051,7 @@ try {
 
 <!-- 譲渡先 管理モーダル -->
 <div class="modal-overlay" id="modal-delivery-target" style="z-index:600;">
-  <div class="modal" style="max-width:min(98vw,560px);width:98vw;max-height:88vh;overflow-y:auto;padding:14px;">
+  <div class="modal" style="max-width:min(98vw,560px);width:98vw;max-height:88vh;max-height:88dvh;overflow-y:auto;padding:14px;">
     <div class="modal-title">
       <span>📇 譲渡先の管理</span>
       <button class="modal-close" onclick="closeModal('modal-delivery-target')">✕</button>
@@ -36927,7 +37090,7 @@ try {
 
 <!-- 授精証明書プレビューモーダル -->
 <div class="modal-overlay" id="modal-cert-preview" style="z-index:400;">
-  <div class="modal" style="max-width:320mm;width:98vw;max-height:92vh;overflow-y:auto;padding:12px;">
+  <div class="modal" style="max-width:320mm;width:98vw;max-height:92vh;max-height:92dvh;overflow-y:auto;padding:12px;">
     <div class="modal-title">
       <span>📄 授精証明書プレビュー</span>
       <div style="display:flex;gap:8px;">
@@ -36959,7 +37122,7 @@ try {
     <div class="modal-title"><span>🧬 証明書にする胚を選択</span><button class="modal-close" onclick="closeModal('modal-etcert-picker')">✕</button></div>
     <div id="etcert-picker-head" style="font-size:12px;font-weight:700;color:var(--text);margin-bottom:8px;"></div>
     <div style="font-size:11px;color:var(--muted);margin-bottom:8px;">胚にチェックすると、その胚ごとに証明書が作られます（複数選択可）。</div>
-    <div id="etcert-picker-list" style="border:1px solid var(--border);border-radius:8px;max-height:50vh;overflow-y:auto;margin-bottom:12px;"></div>
+    <div id="etcert-picker-list" style="border:1px solid var(--border);border-radius:8px;max-height:50vh;max-height:50dvh;overflow-y:auto;margin-bottom:12px;"></div>
     <button class="btn btn-primary" style="width:100%;" onclick="etCertPickerNext()">次へ（受け牛の農家を選ぶ）</button>
   </div>
 </div>
@@ -37515,7 +37678,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026112921';
+const APP_BUILD = '2026113009';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -37830,14 +37993,14 @@ function toggleCalfCertIssued(id) {
 // 生まれて◯日目にタスクを出す。チェックすると、その子牛を「除角済／去勢済」にする。先にボタンで記録していたら自動で済みにする
 // 牛舎で移動済みを決める農場（設定 calfBarn: '子牛牛舎'）：子牛牛舎以外の牛舎にいる子牛は「移動済み」にする
 function syncCalfMovedByBarn() {
-  const cb = (farmTargets && farmTargets._calfBarn) || (window.FARM_CFG && FARM_CFG.calfBarn);   // 牛舎の名前を変えたらそちら
-  if (!cb) return false;
+  const cbs = _calfBarns();   // 牛舎の名前を変えたらそちら
+  if (!cbs.length) return false;
   let ch = false;
   calves.forEach(c => {
     if (c.deathDate || c.status === 'dead') return;
     const loc = calfLocation(c);
-    if (c.status === 'active' && loc && loc !== cb) { c.status = 'moved'; c._autoMoved = true; ch = true; }
-    else if (c.status === 'moved' && c._autoMoved && loc === cb) { c.status = 'active'; delete c._autoMoved; ch = true; }
+    if (c.status === 'active' && loc && !cbs.includes(loc)) { c.status = 'moved'; c._autoMoved = true; ch = true; }
+    else if (c.status === 'moved' && c._autoMoved && cbs.includes(loc)) { c.status = 'active'; delete c._autoMoved; ch = true; }
   });
   return ch;
 }
@@ -37852,7 +38015,8 @@ function _calfAutoRules() {
   if (!flagOn && +A.castr > 0) R.push({ key: 'castr', action: '✂ 去勢', at: c => addDays(c.dob, +A.castr), sx: '雄', color: '#93c5fd', why: `生後${+A.castr}日` });
   if (!flagOn && +A.dehorn > 0) R.push({ key: 'dehorn', action: '✂ 除角', at: c => addDays(c.dob, +A.dehorn), color: '#4ade80', why: `生後${+A.dehorn}日` });
   if (+A.wean > 0) R.push({ key: 'wean', action: '🍼 離乳', at: c => addDays(c.dob, +A.wean), color: '#fbbf24', why: `生後${+A.wean}日`, wean: true });
-  (A.vac || []).forEach((v, i) => { if (v && v.n && +v.d > 0) R.push({ key: 'vac' + i + '_' + String(v.n).slice(0, 12), action: '💉 ' + v.n, at: c => addDays(c.dob, +v.d), sx: v.sx || '', color: '#a78bfa', why: `生後${+v.d}日` }); });
+  if (+A.nose > 0 && FARM_CFG.calfNose !== false) R.push({ key: 'nose', action: '🐽 鼻紋をとる', at: c => addDays(c.dob, +A.nose), color: '#f9a8d4', why: `生後${+A.nose}日`, skip: c => !!c.nosePrint, flag: 'nosePrint' });   // ★ 2026/11/30
+  (A.vac || []).forEach((v, i) => { if (v && v.n && v.d !== '' && v.d != null && +v.d >= 0) R.push({ key: 'vac' + i + '_' + String(v.n).slice(0, 12), action: '💉 ' + v.n, at: c => addDays(c.dob, +v.d), sx: v.sx || '', color: '#a78bfa', why: `生後${+v.d}日` }); });
   if (A.bop && +A.bop.m1 > 0) {
     const fatF = c => c.sex === '雌' && !(c.status === 'kept' || c.isBreedingCandidate);   // 肥育にする雌だけ（保留は外す）
     R.push({ key: 'bop1', action: '💉 ボプリバ 1回目（1mL 頚部皮下）', at: c => addMonthsSafe(c.dob, +A.bop.m1), only: fatF, color: '#f472b6', why: `${+A.bop.m1}か月齢・初発情を抑える` });
@@ -37870,9 +38034,9 @@ function syncCalfAutoTasks() {
     const made = c.autoT || [];
     R.forEach(r => {
       const id = `ca_${r.key}_${c.id}`; if (made.includes(r.key) || tasks.some(t => t.id === id)) return;
-      if (r.sx && c.sex !== r.sx) return; if (r.only && !r.only(c)) return;
+      if (r.sx && c.sex !== r.sx) return; if (r.only && !r.only(c)) return; if (r.skip && r.skip(c)) return;
       const d = r.at(c); if (!d || d < from || d > to) return;
-      tasks.push({ id, cowId: c.earTagId || c.id, calfId: c.id, date: d, action: r.action, detail: `${r.why}（${fmtDate(c.dob)}生まれ）`, color: r.color, priority: 'mid', done: false, timeOfDay: '', calfAuto: r.key, ...(r.wean ? { calfWean: true } : {}) });
+      tasks.push({ id, cowId: c.earTagId || c.id, calfId: c.id, date: d, action: r.action, detail: `${r.why}（${fmtDate(c.dob)}生まれ）`, color: r.color, priority: 'mid', done: false, timeOfDay: '', calfAuto: r.key, ...(r.wean ? { calfWean: true } : {}), ...(r.flag ? { calfFlag: r.flag } : {}) });
       c.autoT = [...made, r.key]; c._mt = Date.now(); ch = true;
     });
   });
@@ -39782,20 +39946,39 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     const br = x => x.breed === '褐毛' ? 0 : x.breed === '黒毛' ? 1 : 2;
     return L.slice().sort((a, b) => ((b.stock || 0) > 0) - ((a.stock || 0) > 0) || br(a) - br(b) || String(a.name).localeCompare(String(b.name), 'ja'));
   }
+  // ★ 2026/11/30：精液のボタン。よく使う順（この牛の品種・最近3か月の授精簿）、最初は6つ、検索の欄、ふだん使わない種は検索したときだけ
+  // 最近3か月の回数 → 同じなら1年の回数 → 同じなら名前の順（取り込んだばかりで3か月の記録が少ない牧場でも、よく使う種が上に来る）
+  function _semUseN(days) { const T = today(), m = {}; try { _semOwnRecs(addDays(T, -days), T).forEach(r => { if (!r.isET) { const k = _semKeyAI(r.s); m[k] = (m[k] || 0) + 1; } }); } catch (e) {} return m; }
+  function _semUse90() { return _semUseN(90); }
+  function semBtns(c, A, L0) {
+    let L = L0;
+    if (_semPickOn()) {
+      const q = String(A.q || '').trim(), U = _semUse90(), Y = _semUseN(365);
+      const hit = x => { const n = String(x.name || ''), l = String(x.lot || ''); return n.includes(q) || (l && l.includes(q)) || n.toLowerCase().includes(q.toLowerCase()); };
+      if (q) L = semenList(c.id).concat(semenInventory.filter(x => !semenList(c.id).includes(x))).filter(hit);
+      else L = L0.filter(x => !x.hidden || x.id === A.semen);
+      L = L.slice().sort((a, b) => (U[_semKeyAI(b.name)] || 0) - (U[_semKeyAI(a.name)] || 0) || (Y[_semKeyAI(b.name)] || 0) - (Y[_semKeyAI(a.name)] || 0) || (b.id === A.semen) - (a.id === A.semen) || String(a.name).localeCompare(String(b.name), 'ja'));
+      if (!q && !A.more && L.length > 6) { const top = L.slice(0, 6); const sel = L.find(x => x.id === A.semen); if (sel && !top.includes(sel)) top.push(sel); A._rest = L.length - top.length; L = top; } else A._rest = 0;
+    } else A._rest = 0;
+    const body = L.map(s => { const on = A.semen === s.id; return `<button onclick="nuiAI({semen:'${jsq(s.id)}',manual:''})" style="display:flex;justify-content:space-between;align-items:center;height:46px;padding:0 12px;border-radius:8px;font-size:15px;font-weight:700;text-align:left;border:1px solid ${on ? '#22c55e' : '#2a3050'};background:${on ? '#14532d' : '#1e2333'};color:${on ? '#4ade80' : '#e2e8f0'};cursor:pointer;font-family:inherit;"><span>${on ? '✓' : '　'} ${esc(s.name)}</span>${_semCounts(s) ? `<span style="font-size:12px;font-weight:500;color:${(s.stock || 0) <= 3 ? '#f59e0b' : '#94a3b8'};">のこり ${s.stock || 0}本</span>` : ''}</button>`; }).join('') || `<div style="font-size:12px;color:#94a3b8;">${_semNoStock() ? 'ふだん使う精液が入っていません（🥚 種・胚在庫 →「＋ 登録」で入れられます）' : '在庫に精液がありません'}</div>`;
+    return body + (A._rest > 0 ? `<button class="nui-chip" style="margin-top:2px;" onclick="nuiAI({more:true})">ほかの種も出す（あと${A._rest}種）</button>` : (_semPickOn() && A.more && !A.q ? `<button class="nui-chip" style="margin-top:2px;" onclick="nuiAI({more:false})">よく使う6つだけにする</button>` : ''));
+  }
+  window.S_nuiSemQ = v => { S.ai.q = v; const el = document.getElementById('nui-sem-list'); const c = cowOf(S.cow); if (el && c) { const all = semenList(c.id), inStock = all.filter(s => (s.stock || 0) > 0 || !_semCounts(s)); el.innerHTML = semBtns(c, S.ai, S.ai.showAll ? all : inStock); } };
   function vAI() {
     const c = cowOf(S.cow), T = today();
     if (!S.ai) {
-      const li = lastIns(c); const L = semenList(c.id).filter(s => (s.stock || 0) > 0);
+      const li = lastIns(c); const L = semenList(c.id).filter(s => (s.stock || 0) > 0 || !_semCounts(s));
       let pre = '';
       try { const t = tasks.find(x => x.cowId === c.id && !x.done && x.date <= T && /授精|AI/.test(x.action || '') && x.memo); const m = t && String(t.memo).match(/精液:([^／\s]+)/); if (m) { const s = L.find(x => x.name === m[1]); if (s) pre = s.id; } } catch (e) {}
-      S.ai = { day: 0, date: T, time: new Date().getHours() < 12 ? 0 : 1, semen: pre, manual: '', count: 1, op: '', chips: [], memo: '', showAll: false, fb: false, donor: false };
+      S.ai = { day: 0, date: T, time: new Date().getHours() < 12 ? 0 : 1, semen: pre, manual: '', count: 1, op: '', chips: [], memo: '', showAll: false, fb: false, donor: false, q: '', more: false };
     }
     const A = S.ai;
-    const all = semenList(c.id), inStock = all.filter(s => (s.stock || 0) > 0);
+    const all = semenList(c.id), inStock = all.filter(s => (s.stock || 0) > 0 || !_semCounts(s));
     const L = A.showAll ? all : inStock;
     const chip = (on) => `nui-ch${on ? ' on' : ''}`;
     const days = [['今日 ' + md(T), 0], ['昨日 ' + md(addDays(T, -1)), 1], ['📅 ' + (A.day === 2 ? md(A.date) : '日付'), 2]];
-    const note = A.count > 1 ? `⚠ 授精簿に${A.count}行できます（証明書は1本に1枚）・在庫も${A.count}本へります` : '授精簿に1行・在庫が1本へります';
+    const _cnt = A.semen ? _semCounts(semenInventory.find(x => x.id === A.semen)) : !_semNoStock();
+    const note = A.count > 1 ? `⚠ 授精簿に${A.count}行できます（証明書は1本に1枚）${_cnt ? `・在庫も${A.count}本へります` : ''}` : (_cnt ? '授精簿に1行・在庫が1本へります' : '授精簿に1行');
     scrShow(`${backBtn("nuiBackAct()")}<span style="font-size:17px;font-weight:900;color:#4ade80;">💉 種付け・移植</span><span style="font-size:15px;"><span class="nui-mono" style="font-weight:700;">${esc(c.id)}</span> ${esc(nm(c.id))}</span>`,
       `<div style="padding:12px 14px 30px;display:flex;flex-direction:column;gap:14px;">
         <div class="nui-seg"><button class="on">💉 AI・自然交配</button><button onclick="nuiAIet()">🧬 移植（ET）</button></div>
@@ -39803,8 +39986,8 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
           <div style="display:flex;gap:6px;">${days.map(([l, i]) => `<button class="${chip(A.day === i)}" onclick="nuiAI({day:${i}})">${l}</button>`).join('')}</div>
           ${A.day === 2 ? `<input type="date" class="nui-in" style="margin-top:6px;" value="${A.date}" onchange="nuiAI({date:this.value})">` : ''}
           <div style="display:flex;gap:6px;margin-top:6px;"><button class="${chip(A.time === 0)}" onclick="nuiAI({time:0})">☀ 朝</button><button class="${chip(A.time === 1)}" onclick="nuiAI({time:1})">🌙 夕</button></div></div>
-        <div class="nui-box"><div class="nui-lb">🥚 精液（在庫から ・ この牛の品種だけ）</div>
-          <div style="display:flex;flex-direction:column;gap:6px;">${L.map(s => { const on = A.semen === s.id; return `<button onclick="nuiAI({semen:'${jsq(s.id)}',manual:''})" style="display:flex;justify-content:space-between;align-items:center;height:46px;padding:0 12px;border-radius:8px;font-size:15px;font-weight:700;text-align:left;border:1px solid ${on ? '#22c55e' : '#2a3050'};background:${on ? '#14532d' : '#1e2333'};color:${on ? '#4ade80' : '#e2e8f0'};cursor:pointer;font-family:inherit;"><span>${on ? '✓' : '　'} ${esc(s.name)}</span><span style="font-size:12px;font-weight:500;color:${(s.stock || 0) <= 3 ? '#f59e0b' : '#94a3b8'};">のこり ${s.stock || 0}本</span></button>`; }).join('') || '<div style="font-size:12px;color:#94a3b8;">在庫に精液がありません</div>'}</div>
+        <div class="nui-box"><div class="nui-lb">🥚 精液（${_semNoStock() ? 'ふだん使う精液' : '在庫から'} ・ この牛の品種だけ）</div>
+          ${_semPickOn() ? `<input class="nui-in" id="nui-sem-q" placeholder="🔍 種雄牛名・略号でさがす" value="${esc(A.q || '')}" oninput="S_nuiSemQ(this.value)" style="margin-bottom:6px;">` : ''}<div id="nui-sem-list" style="display:flex;flex-direction:column;gap:6px;">${semBtns(c, A, L)}</div>
           ${inStock.length < all.length ? `<button class="nui-chip" style="margin-top:8px;" onclick="nuiAI({showAll:${!A.showAll}})">${A.showAll ? '在庫のあるものだけ' : '在庫0本のものも出す'}</button>` : ''}
           <div class="nui-lb" style="margin-top:12px;">✏ 在庫にない精液（農家さんの持ち込み・ほかから借りたものなど）</div>
           <input class="nui-in" placeholder="種雄牛名を手入力（在庫はへりません）" value="${esc(A.manual)}" oninput="S_nuiManual(this.value)"></div>
@@ -41063,10 +41246,14 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       aiCertWhen: c.aiCertWhen || 'birth', etCert: ft.etCert !== false, etCertWhen: c.etCertWhen || 'birth',
       pregAi: (pg.ai || [45])[0], pregEt: ((pg.et || [45])[0]) - 7, preg2: (pg.ai || []).length > 1 || (pg.et || []).length > 1,
       preg2Ai: (pg.ai || [])[1] || '', preg2Et: (pg.et || [])[1] ? pg.et[1] - 7 : '',   // 空欄＝2回目はしない
-      barns, calfBarn: c.calfBarn || (barns.find(b => /子牛/.test(b)) || ''), colorSafe: !!c.colorSafe, homeOpen: _homeOpenOn(), homeOpenDays: +c.homeOpenDays || 60, vetLink: !!((window.farmTargets || {})._vetShareUrl),
+      barns, calfBarn: Array.isArray(c.calfBarn) ? c.calfBarn.slice() : (c.calfBarn ? [c.calfBarn] : (barns.filter(b => /子牛/.test(b)).slice(0, 1))), colorSafe: !!c.colorSafe, homeOpen: _homeOpenOn(), homeOpenDays: +c.homeOpenDays || 60, vetLink: !!((window.farmTargets || {})._vetShareUrl),
       caCastr: (c.calfAuto || {}).castr || (c.calfTasks || {}).castrate || '', caDehorn: (c.calfAuto || {}).dehorn || (c.calfTasks || {}).dehorn || '', caWean: (c.calfAuto || {}).wean || '',
       caVac: ((c.calfAuto || {}).vac || []).slice(), caBop: !!(c.calfAuto || {}).bop, caBop1: ((c.calfAuto || {}).bop || {}).m1 || 10, caBopEvery: ((c.calfAuto || {}).bop || {}).every || '',
-      caMoves: ((c.calfAuto || {}).moves || []).slice()
+      caMoves: ((c.calfAuto || {}).moves || []).slice(),
+      caEse: c.calfEseDay != null ? c.calfEseDay : 0, caNose: (c.calfAuto || {}).nose || '',
+      calfCastrOn: !!ft.calfFlags || !!((c.calfAuto || {}).castr || (c.calfTasks || {}).castrate), calfDehornOn: !!ft.calfFlags || !!((c.calfAuto || {}).dehorn || (c.calfTasks || {}).dehorn), caWeanOn: true,
+      // ★ 2026/11/30：在庫を数えるか。前から在庫を入れている牧場（小原・長島）は「数える」のまま
+      semenStock: c.semenNoStock ? false : (c.role === 'vet' || /^(obara|nagashima)$/.test(c.farmId || '') || (typeof semenInventory !== 'undefined' && semenInventory.some(x => +x.stock > 0)))
     };
     const s = savedFS(); return Object.assign(base, s || {}, { barns: barns.length ? barns : ((s && s.barns) || []) });
   }
@@ -41074,6 +41261,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
   const seg = (k, a, b, va = true, vb = false) => `<div class="fsw-seg"><button type="button" class="${W[k] === va ? 'on' : ''}" onclick="_fsw.set('${k}',${JSON.stringify(va).replace(/"/g, '&quot;')})">${a}</button><button type="button" class="${W[k] === vb ? 'on' : ''}" onclick="_fsw.set('${k}',${JSON.stringify(vb).replace(/"/g, '&quot;')})">${b}</button></div>`;
   const txt = (k, label, ph) => `<div class="fsw-f"><label>${label}</label><input value="${E(W[k])}" placeholder="${E(ph)}" oninput="_fsw.val('${k}',this.value)"></div>`;
   const num = (k, pre, post) => `<div class="fsw-num">${pre} <input type="number" inputmode="numeric" value="${E(W[k])}" oninput="_fsw.val('${k}',this.value===''?'':+this.value)"> ${post}</div>`;
+  const crow = (ok, dk, label) => `<div class="fsw-num" style="gap:8px;"><label class="fsw-chk" style="min-width:8.5em;margin:0;"><input type="checkbox" ${W[ok] !== false ? 'checked' : ''} onchange="_fsw.crow('${ok}','${dk}',this.checked)"> ${label}</label>${W[ok] !== false ? `生後 <input type="number" inputmode="numeric" value="${E(W[dk])}" oninput="_fsw.val('${dk}',this.value===''?'':+this.value)"> 日` : '<span style="color:#64748b;font-size:12px;">やらない</span>'}</div>`;
   const chk = (k, label) => `<label class="fsw-chk"><input type="checkbox" ${W[k] ? 'checked' : ''} onchange="_fsw.val('${k}',this.checked)"> ${label}</label>`;
   const brk = b => `<label class="fsw-chk"><input type="checkbox" ${(W.breeds || []).includes(b) ? 'checked' : ''} onchange="_fsw.breed('${b}',this.checked)"> ${b}</label>`;
   const hint = t => `<div class="fsw-hint">${t}</div>`;
@@ -41096,34 +41284,35 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       ${q('産室を使いますか？')}${seg('sanshitsu', '使う', '使わない')}${W.sanshitsu ? num('sanshitsuDays', '分娩予定の', '日前に移す') : ''}
       ${q('分娩後、授精を始めるのは？')}${num('vwp', '分娩後', '日から')}${hint('この日に「初回AI/ET 開始可能日」のタスクが出ます')}
       ${q('未経産の牛に初めて授精するのは？')}${num('hfK', '黒毛　', 'か月齢から')}${num('hfA', '褐毛　', 'か月齢から')}${num('hfF', 'F1　', 'か月齢から')}${hint('ホームの「繁殖の状態」で、未経産の牛に「○月○日から授精可」と出します')}
-      ${q('もう一度授精したら、前の授精を自動で「不受胎」にしますか？')}${seg('autoNeg', 'する', 'しない')}
-      ${q('子牛が生まれたらやること')}<div class="fsw-row">${chk('calfEse', 'イーエスイー')}${chk('calfCastr', '去勢・除角')}${chk('calfNose', '鼻紋')}</div>`;
+      ${q('もう一度授精したら、前の授精を自動で「不受胎」にしますか？')}${seg('autoNeg', 'する', 'しない')}`;
     if (P === 3) return `${q('家畜人工授精師の免許を持っていますか？（自分で授精する）')}${seg('aiLicense', '持っている', '持っていない')}
       ${q('家畜人工授精所を開いていますか？')}${seg('aiStation', '開いている', '開いていない')}${W.aiStation ? txt('aiStationNo', '授精所の番号（様式第28号の管理番号）', '例：十第1234号') + txt('aiStationName', '授精所の名前', '例：YK家畜人工授精所') : ''}
       ${q('受精卵移植の免許を持っていますか？')}${seg('etLicense', '持っている', '持っていない')}
       ${(W.aiLicense || W.aiStation || W.etLicense) ? `<div class="fsw-box"><div class="fsw-boxh">📄 証明書に載せる内容</div>${txt('licNo', '家畜人工授精師の免許番号', '例：十第1234号')}${txt('certAddr', '住所', '例：中川郡池田町字○○123')}${txt('certName', '名前', '例：山田　太郎')}</div>` : hint('どれも「いいえ」のときは、授精・移植は獣医さんなどに頼む形になります')}
       ${q('ほかの農家さんの牛に授精・移植をしますか？')}${seg('otherFarms', 'する', 'しない')}
+      ${q('精液・受精卵の在庫を数えますか？')}${seg('semenStock', '数える', '数えない<br><small>使った数だけ</small>')}${hint('「数えない」にすると、種・胚在庫の画面は「今年どの種を何本使ったか」の表になります。在庫の本数がわかった種だけ、あとから本数を入れれば在庫から引くようになります')}${hint('ふだん使う精液は「🥚 種・胚在庫 →「＋ 登録」」で名前を入れはじめると一覧から選べます。略号・種畜証明書番号・登録番号も入ります（一覧にない種は自分で入れられます）')}
       ${q('自分の在庫ではない精液・胚（持ち込み）を使いますか？')}${seg('carryIn', '使う', '使わない')}${hint('「使う」なら記録のときに「自分の在庫／持ち込み」を選べます。持ち込みは在庫を減らさず、証明書番号を手で入れて証明書を出せます')}`;
     if (P === 4) return `${q('授精証明書はいつ出しますか？')}${seg('aiCertWhen', '授精した日<br><small>つけてすぐ</small>', '子牛が<br>生まれてから', 'insem', 'birth')}
       ${W.etLicense ? `${q('移植証明書を出しますか？')}${seg('etCert', '出す', '出さない')}${W.etCert ? q('移植証明書はいつ出しますか？') + seg('etCertWhen', '移植した日', '子牛が<br>生まれてから', 'et', 'birth') : ''}` : hint('移植の免許を「持っていない」ので、移植証明書の設定はありません')}`;
     if (P === 6) {
-      const vr = (v, i) => `<div class="fsw-num" style="flex-wrap:wrap;gap:4px;"><input style="width:9em;text-align:left;" placeholder="ワクチンの名前" value="${E(v.n || '')}" oninput="_fsw.arr('caVac',${i},'n',this.value)"> 生後 <input type="number" inputmode="numeric" value="${E(v.d || '')}" oninput="_fsw.arr('caVac',${i},'d',this.value===''?'':+this.value)"> 日
+      const vr = (v, i) => `<div class="fsw-num" style="flex-wrap:wrap;gap:4px;"><input style="width:9em;text-align:left;" placeholder="名前（ワクチン・ビタミン剤など）" value="${E(v.n || '')}" oninput="_fsw.arr('caVac',${i},'n',this.value)"> 生後 <input type="number" inputmode="numeric" value="${E(v.d || '')}" oninput="_fsw.arr('caVac',${i},'d',this.value===''?'':+this.value)"> 日
         <select style="width:auto;" onchange="_fsw.arr('caVac',${i},'sx',this.value)"><option value="" ${!v.sx ? 'selected' : ''}>全頭</option><option ${v.sx === '雄' ? 'selected' : ''}>雄</option><option ${v.sx === '雌' ? 'selected' : ''}>雌</option></select>
         <button type="button" class="fsw-x" onclick="_fsw.arrDel('caVac',${i})">✕</button></div>`;
       const mr = (m, i) => `<div class="fsw-num" style="flex-wrap:wrap;gap:4px;">生後 <input type="number" inputmode="numeric" value="${E(m.d || '')}" oninput="_fsw.arr('caMoves',${i},'d',this.value===''?'':+this.value)"> 日で
         ${(W.barns || []).length ? `<select style="width:auto;" onchange="_fsw.arr('caMoves',${i},'b',this.value)"><option value="">牛舎をえらぶ</option>${W.barns.map(b => `<option ${m.b === b ? 'selected' : ''}>${E(b)}</option>`).join('')}</select>` : `<input style="width:8em;text-align:left;" placeholder="牛舎の名前" value="${E(m.b || '')}" oninput="_fsw.arr('caMoves',${i},'b',this.value)">`} へ
         <button type="button" class="fsw-x" onclick="_fsw.arrDel('caMoves',${i})">✕</button></div>`;
       return `<div class="fsw-lead">生まれた日から数えて、子牛の予定を自動で入れます。使わないものは空欄のままで大丈夫です。予定は2か月前から「✅ タスク」に出ます。</div>
-      ${q('去勢・除角・離乳')}${num('caCastr', '✂ 去勢（雄）　生後', '日')}${num('caDehorn', '✂ 除角　生後', '日')}${num('caWean', '🍼 離乳　生後', '日')}${hint('離乳の予定をチェックすると、その子牛は「離乳済」になります')}
-      ${q('💉 ワクチン')}${(W.caVac || []).map(vr).join('')}<button type="button" class="fsw-add" onclick="_fsw.arrAdd('caVac',{n:'',d:'',sx:''})">＋ ワクチンを足す</button>${hint('同じワクチンを2回打つときは、2行に分けて入れてください（例：1回目 生後60日、2回目 生後90日）')}
-      ${q('💉 ボプリバ（肥育にする雌の発情を抑える）')}${seg('caBop', '使う', '使わない')}
-      ${W.caBop ? num('caBop1', '1回目　', 'か月齢') + hint('2回目は1回目の4週間後に出します（ラベル：3〜4週間の間隔で2回。初発情を抑えるなら1回目4〜13か月齢・2回目5〜14か月齢）') + num('caBopEvery', '3回目からの追加　2回目から', 'か月ごと') + hint('追加しないなら空欄。追加は「発情を抑えたい日の2週間前に1mL」です。保留（繁殖候補）の雌には出しません') : ''}
+      ${q('子牛が生まれたらやること')}${crow('calfEse', 'caEse', '💉 イーエスイー')}${crow('calfCastrOn', 'caCastr', '✂ 去勢（雄）')}${crow('calfDehornOn', 'caDehorn', '✂ 除角')}${crow('calfNose', 'caNose', '🐽 鼻紋をとる')}${crow('caWeanOn', 'caWean', '🍼 離乳')}
+      ${hint('チェック＝この牧場でやること。去勢・除角・鼻紋は、子牛のカードに「済・まだ」のボタンが出ます。<br>日数を入れると、その日にタスクが出ます（空欄＝タスクなし、0＝お産を記録したその日）。離乳のタスクをチェックすると、その子牛は「離乳済」になります')}
+      ${q('💉 ワクチン・処置')}${(W.caVac || []).map(vr).join('')}<button type="button" class="fsw-add" onclick="_fsw.arrAdd('caVac',{n:'',d:'',sx:''})">＋ ワクチン・処置を足す</button>${hint('同じワクチンを2回打つときは、2行に分けて入れてください（例：1回目 生後60日、2回目 生後90日）')}
+      ${W.fattening ? q('💉 ボプリバ（肥育にする雌の発情を抑える）') + seg('caBop', '使う', '使わない') : ''}
+      ${W.fattening && W.caBop ? num('caBop1', '1回目　', 'か月齢') + hint('2回目は1回目の4週間後に出します（ラベル：3〜4週間の間隔で2回。初発情を抑えるなら1回目4〜13か月齢・2回目5〜14か月齢）') + num('caBopEvery', '3回目からの追加　2回目から', 'か月ごと') + hint('追加しないなら空欄。追加は「発情を抑えたい日の2週間前に1mL」です。保留（繁殖候補）の雌には出しません') : ''}
       ${q('🏠 牛舎の移動')}${(W.caMoves || []).map(mr).join('')}<button type="button" class="fsw-add" onclick="_fsw.arrAdd('caMoves',{d:'',b:''})">＋ 移動を足す</button>`;
     }
     if (P === 5) return `${q('ふだん妊娠鑑定をするのは？')}${num('pregAi', '人工授精のあと', '日目')}${num('pregEt', '移植のあと', '日目')}${hint('この日に「妊娠鑑定」のタスクが出ます')}
       ${q('2回目の確認もしますか？')}${seg('preg2', 'する', 'しない')}${W.preg2 ? num('preg2Ai', '人工授精のあと', '日目') + num('preg2Et', '移植のあと', '日目') + hint('片方だけするときは、しない方を空欄にしてください') : ''}`;
     return `${q('牛舎の名前')}<div class="fsw-row">${(W.barns || []).map((b, i) => `<span class="fsw-barn">${E(b)} <button type="button" onclick="_fsw.barnDel(${i})">✕</button></span>`).join('')}<button type="button" class="fsw-add" onclick="_fsw.barnAdd()">＋ 足す</button></div>
-      ${(W.barns || []).length ? `<div class="fsw-f"><label>子牛がいる牛舎</label><select onchange="_fsw.val('calfBarn',this.value)"><option value="">（なし）</option>${W.barns.map(b => `<option ${W.calfBarn === b ? 'selected' : ''}>${E(b)}</option>`).join('')}</select></div>` : ''}
+      ${(W.barns || []).length ? `${q('子牛がいる牛舎（いくつでも）')}<div class="fsw-row">${W.barns.map(b => `<label class="fsw-chk"><input type="checkbox" ${(Array.isArray(W.calfBarn) ? W.calfBarn : [W.calfBarn]).includes(b) ? 'checked' : ''} onchange="_fsw.cbarn('${E(String(b).replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}',this.checked)"> ${E(b)}</label>`).join('')}</div>${hint('ここにえらんだ牛舎にいる子牛は「いま飼っている子」。ほかの牛舎へ移すと離乳（移動済み）になります')}` : ''}
       ${q('🏠 ホームに「繁殖の状態」（空胎の牛）を出しますか？')}${seg('homeOpen', '出す', '出さない')}${W.homeOpen ? num('homeOpenDays', '分娩から', '日を超えた空胎牛を目立たせる') : ''}${hint('空胎・妊鑑待ち・妊娠中の頭数と、空胎の牛を分娩から長い順に出します')}
       ${q('🎨 見分けやすい色づかい')}${seg('colorSafe', '使う', '使わない')}${hint('赤と緑、赤と青が見分けにくい人向けの色づかいです。「済み」「注意」などを色だけで分けず、記号や形でも分かるようにします。')}
       ${isObara() ? '' : q('🔗 かかりつけの獣医さんのツールとつなぎますか？') + seg('vetLink', 'つなぐ', 'あとで') + hint(W.vetLink ? '「設定して はじめる」のあと、つなぐ画面を開きます' : 'つなぐと、獣医さんがした授精・移植の記録が自動で届きます')}`;
@@ -41163,7 +41352,9 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     arrDel(k, i) { const sc = document.querySelector('#fsw .fsw-in')?.scrollTop || 0; W[k] = (W[k] || []).filter((_, j) => j !== i); draw(); const b = document.querySelector('#fsw .fsw-in'); if (b) b.scrollTop = sc; },
     breed(b, on) { const L = new Set(W.breeds || []); on ? L.add(b) : L.delete(b); W.breeds = [...L]; },
     barnAdd() { const n = prompt('牛舎の名前'); if (n && n.trim()) { W.barns = [...(W.barns || []), n.trim()]; draw(); } },
-    barnDel(i) { const b = W.barns[i]; if (!confirm(`「${b}」を一覧から外しますか？（牛の記録は消えません）`)) return; W.barns = W.barns.filter((_, j) => j !== i); if (W.calfBarn === b) W.calfBarn = ''; draw(); },
+    barnDel(i) { const b = W.barns[i]; if (!confirm(`「${b}」を一覧から外しますか？（牛の記録は消えません）`)) return; W.barns = W.barns.filter((_, j) => j !== i); W.calfBarn = (Array.isArray(W.calfBarn) ? W.calfBarn : [W.calfBarn]).filter(x => x && x !== b); draw(); },
+    crow(ok, dk, on) { W[ok] = on; if (!on) W[dk] = ''; const sc = document.querySelector('#fsw .fsw-in')?.scrollTop || 0; draw(); const b = document.querySelector('#fsw .fsw-in'); if (b) b.scrollTop = sc; },
+    cbarn(b, on) { const L = new Set((Array.isArray(W.calfBarn) ? W.calfBarn : [W.calfBarn]).filter(Boolean)); on ? L.add(b) : L.delete(b); W.calfBarn = [...L]; },
     go(n) { P = Math.max(1, Math.min(PAGES, n)); W._tip = null; draw(); const b = document.querySelector('#fsw .fsw-in'); if (b) b.scrollTop = 0; },
     close() { document.getElementById('fsw')?.remove(); },
     skip() { persist({ saved: false, skipped: true, step: P }); this.close(); try { renderAll(); } catch (e) {} },
@@ -41181,7 +41372,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
   };
   const st = document.createElement('style');
   st.textContent = `#fsw{position:fixed;inset:0;z-index:9600;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:10px;}
-  #fsw .fsw-in{background:#0f1720;border:1px solid #2a3a4a;border-radius:18px;width:100%;max-width:440px;max-height:94vh;overflow:auto;padding:14px 14px 16px;color:#e5e7eb;}
+  #fsw .fsw-in{background:#0f1720;border:1px solid #2a3a4a;border-radius:18px;width:100%;max-width:440px;max-height:94vh;max-height:94dvh;overflow:auto;padding:14px 14px 16px;color:#e5e7eb;}
   #fsw .fsw-top{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#94a3b8;margin-bottom:6px;gap:8px;}
   #fsw .fsw-x{background:none;border:none;color:#94a3b8;font-size:16px;margin-left:6px;cursor:pointer;}
   #fsw .fsw-bar{display:flex;gap:4px;margin-bottom:12px;} #fsw .fsw-bar i{flex:1;height:5px;border-radius:3px;background:#2a3a4a;cursor:pointer;} #fsw .fsw-bar i.on{background:#22c55e;}
@@ -41446,7 +41637,7 @@ function _tourDraw() {
     '産室を使いますか？': '「使う」にすると、分娩予定日の◯日前に「🏠 産室移動」のタスクが出ます（双子のときは、さらに10日早く出ます）。',
     '分娩後、授精を始めるのは？': 'この日に「初回AI/ET 開始可能日」のタスクが出ます。その15日後に「プログラム未開始 確認」、もっと過ぎると「繁殖遅延」のお知らせが出ます。<br>40〜60日くらいにする牧場が多いです。',
     'もう一度授精したら、前の授精を自動で「不受胎」にしますか？': '「する」にすると、妊鑑の前にもう一度授精したとき、前の授精を自動で「不受胎」にします。妊鑑の入れ忘れで、受胎率がくるうのを防げます。<br>前の授精から14日より短いあいだの授精（同じ発情での連注・翌日の追い授精など）は、前の授精として数えません。採卵のための授精（ドナーAI）や、間に分娩・流産があったとき、150日より間があいているときも、さわりません。',
-    '子牛が生まれたらやること': 'えらんだものは、お産を記録したときにタスクが出ます（イーエスイーは生まれた次の日、除角は生後2週間）。去勢・除角をえらぶと、子牛の画面に「去勢済」「除角済」の記録が出ます。<br>鼻紋は準備中で、今は答えを覚えておくだけです。',
+    '子牛が生まれたらやること': 'チェックしたものだけ、子牛ごとに予定と記録を出します。日数は生まれた日から数えます（0＝お産を記録したその日）。日数を空欄にすると、タスクは出さずに「済・まだ」の記録だけにできます。',
     '家畜人工授精師の免許を持っていますか？（自分で授精する）': '「持っている」にすると、授精証明書に自分の免許番号・住所・名前を入れられます。',
     '家畜人工授精所を開いていますか？': '「開いている」にすると、授精所の名前を証明書などに使います。',
     '受精卵移植の免許を持っていますか？': '「持っていない」にすると、移植証明書を作る画面やボタンを出しません。',
@@ -41465,7 +41656,7 @@ function _tourDraw() {
   st.textContent = `#hlp-btn{display:none;position:fixed;right:10px;top:11px;z-index:9400;width:34px;height:34px;border-radius:50%;border:1.5px solid #60a5fa;background:rgba(15,23,32,.92);color:#60a5fa;font-weight:900;font-size:16px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.5);padding:0;}
   body.nui-scr-open #hlp-btn{display:block;}
   #hlp-s{position:fixed;inset:0;z-index:9700;} #hlp-s .hlp-dim{position:absolute;inset:0;background:rgba(0,0,0,.55);}
-  #hlp-s .hlp-sh{position:absolute;left:0;right:0;bottom:0;max-width:560px;margin:0 auto;background:#111a26;border-top:2px solid #60a5fa;border-radius:18px 18px 0 0;padding:14px 16px calc(18px + env(safe-area-inset-bottom));color:#e5e7eb;font-size:13.5px;line-height:1.7;max-height:80vh;overflow:auto;}
+  #hlp-s .hlp-sh{position:absolute;left:0;right:0;bottom:0;max-width:560px;margin:0 auto;background:#111a26;border-top:2px solid #60a5fa;border-radius:18px 18px 0 0;padding:14px 16px calc(18px + env(safe-area-inset-bottom));color:#e5e7eb;font-size:13.5px;line-height:1.7;max-height:80vh;max-height:80dvh;overflow:auto;}
   #hlp-s .hlp-shh{display:flex;justify-content:space-between;align-items:center;color:#60a5fa;font-size:15px;margin-bottom:4px;} #hlp-s .hlp-shh button{background:none;border:none;color:#94a3b8;font-size:18px;cursor:pointer;}
   #hlp-s ul{padding-left:18px;margin:4px 0 8px;} #hlp-s li{margin:4px 0;} #hlp-s b{color:#fff;}
   #hlp-s .hlp-rel{display:flex;flex-direction:column;gap:6px;margin:6px 0;} #hlp-s .hlp-rel button{text-align:left;background:#0b1220;border:1px solid #334155;border-radius:9px;color:#cbd5e1;padding:8px 10px;font-size:13px;cursor:pointer;}
