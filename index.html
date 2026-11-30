@@ -1084,6 +1084,7 @@ html.feat-barnlist .view-seg button{padding:5px 8px;}
     <button id="cow-age-filter-btn" onclick="toggleCowAgeFilter()" style="background:var(--bg3);color:var(--muted);border:1px solid var(--border);font-size:12px;font-weight:700;padding:6px 14px;border-radius:20px;cursor:pointer;">🐮 24ヶ月齢未満のみ</button>
     <button id="cow-pick-btn" onclick="toggleCowPick()" style="background:#0d2a1a;border:1px solid var(--accent2);color:var(--accent);font-size:12px;font-weight:700;padding:6px 14px;border-radius:20px;cursor:pointer;margin-left:6px;">☑ 選んでリストに</button>
   </div>
+  <div id="cowsort-banner" style="display:none;"></div>
   <div id="cow-list-container"></div>
   <div id="cow-pick-bar" style="display:none;position:fixed;left:0;right:0;bottom:calc(57px + env(safe-area-inset-bottom));z-index:899;background:var(--bg2,#111827);border-top:2px solid var(--accent2);padding:10px 12px;box-shadow:0 -4px 16px rgba(0,0,0,.5);"></div>
   <div class="empty" id="cow-empty" style="display:none;">
@@ -6952,6 +6953,7 @@ function nuiTagStyle(t) {
 function nuiTagFilter(t) { if (typeof window._nuiTagFilter === 'function') window._nuiTagFilter(t); }
 function renderCowList() {
   const todayStr = today();
+  try { _sortBanner(); } catch (e) {}   // ★ 2026/12/01：取り込んだ若い牛の振り分け
 
   // 個体タブのバッジ：分娩後45日超・未受精 ＋ 妊鑑陰性後・次の処置なし
   const alertCount = cows.filter(cow => {
@@ -33432,6 +33434,65 @@ async function printExtAICerts() {
   openCertPreview(rows);
 }
 
+// ===== ★ 2026/12/01：取り込んだ若い牛の振り分け（在籍牛の一覧から入れた未経産の雌を、子牛・育成・肥育／繁殖用に分ける）=====
+// 在籍牛の一覧に「子牛」まで入っていると、未経産の雌が全部「親牛」に入ってしまう。分娩も授精もない牛だけを出して、まとめて分ける。
+function _sortCands() {
+  const T = today();
+  return cows.filter(c => /在籍牛一覧から/.test(c.memo || '') && !(+c.lactation > 0) && !(c.events || []).some(e => ['calving', 'ai_done', 'estrus_ai', 'et_done', 'preg_positive'].includes(e.type)))
+    .map(c => ({ c, m: c.dob ? _ageMonths(c.dob, T) : null })).sort((a, b) => (a.m == null ? 999 : a.m) - (b.m == null ? 999 : b.m) || String(a.c.id).localeCompare(String(b.c.id), 'ja', { numeric: true }));
+}
+let _sortSel = {};
+function _sortDef(x) { const age = _heiferAge(x.c.breed); return x.m != null && x.m < Math.max(6, age - 3) ? 'calf' : 'cow'; }   // 授精できる月齢の3か月前より若ければ子牛のほう
+function openCowSorter() {
+  _sortSel = {}; _sortCands().forEach(x => { _sortSel[x.c.id] = _sortDef(x); });
+  let w = document.getElementById('cowsort-modal'); if (!w) { w = document.createElement('div'); w.id = 'cowsort-modal'; w.className = 'modal-overlay open'; w.style.zIndex = '9300'; document.body.appendChild(w); }
+  w.classList.add('open'); _sortDraw();
+}
+function _sortDraw() {
+  const w = document.getElementById('cowsort-modal'); if (!w) return; const L = _sortCands(), E = _semE;
+  const n = k => L.filter(x => _sortSel[x.c.id] === k).length;
+  const btn = (id, k, l) => `<button type="button" onclick="_sortSel['${id}']='${k}';_sortDraw()" style="flex:1;padding:7px 2px;border-radius:8px;font-size:12px;cursor:pointer;border:1px solid ${_sortSel[id] === k ? 'var(--accent)' : 'var(--border)'};background:${_sortSel[id] === k ? 'var(--bg3)' : 'none'};color:${_sortSel[id] === k ? 'var(--text)' : 'var(--muted)'};font-weight:${_sortSel[id] === k ? 700 : 400};">${l}</button>`;
+  const all = k => `<button type="button" onclick="_sortCands().forEach(x=>_sortSel[x.c.id]='${k}');_sortDraw()" style="padding:5px 9px;border-radius:8px;font-size:12px;cursor:pointer;border:1px solid var(--border);background:none;color:var(--muted);">${k === 'calf' ? '全部 子牛のほうへ' : k === 'keep' ? '全部 繁殖用' : '全部 親牛のまま'}</button>`;
+  w.innerHTML = `<div class="modal" style="max-width:560px;">
+    <div class="modal-title"><span>🔀 取り込んだ若い牛を振り分ける</span><button class="modal-close" onclick="document.getElementById('cowsort-modal').remove()">✕</button></div>
+    <div style="font-size:12.5px;line-height:1.7;color:var(--muted);margin-bottom:8px;">在籍牛の一覧から入れた、<b style="color:var(--text);">分娩も授精もしていない雌</b>だけを出しています（${L.length}頭）。
+      <br>・<b style="color:var(--text);">子牛のほうへ</b>：月齢で自動で 🍼子牛 → 🌱育成 → 🥩肥育 に入ります（${_rearMonths()}か月から育成、${_fatMonths()}か月から肥育）
+      <br>・<b style="color:var(--text);">繁殖用</b>：🌱育成に「残す子」として入り、授精できる月齢になったら親牛にできます
+      <br>・<b style="color:var(--text);">親牛のまま</b>：今のまま（もうすぐ授精する未経産牛など）
+      <br>はじめは「授精できる月齢の3か月前より若い牛」を子牛のほうにしてあります。</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">${all('calf')}${all('keep')}${all('cow')}</div>
+    <div style="max-height:52vh;max-height:52dvh;overflow-y:auto;border-top:1px solid var(--border);">
+      ${L.map(x => `<div style="padding:8px 0;border-bottom:1px solid var(--border);"><div style="font-size:14px;margin-bottom:5px;"><b>${E(x.c.id)}</b>　${E(x.c.name || '')}　<span style="color:var(--muted);font-size:12px;">${E(x.c.breed || '')}・${x.m == null ? '生年月日なし' : x.m + 'か月'}</span></div>
+        <div style="display:flex;gap:5px;">${btn(x.c.id, 'calf', '🍼 子牛のほうへ')}${btn(x.c.id, 'keep', '🌱 繁殖用')}${btn(x.c.id, 'cow', '🐄 親牛のまま')}</div></div>`).join('') || '<div style="padding:16px 0;color:var(--muted);">振り分ける牛はいません</div>'}
+    </div>
+    ${L.length ? `<button class="btn btn-primary" style="width:100%;margin-top:12px;" onclick="applyCowSorter()">✓ 子牛のほうへ ${n('calf')}頭・繁殖用 ${n('keep')}頭を移す（親牛のまま ${n('cow')}頭）</button>` : ''}
+  </div>`;
+}
+async function applyCowSorter() {
+  const L = _sortCands().filter(x => _sortSel[x.c.id] === 'calf' || _sortSel[x.c.id] === 'keep'); if (!L.length) { document.getElementById('cowsort-modal')?.remove(); return; }
+  if (!(await appConfirm(`${L.length}頭を親牛の一覧から子牛のほうへ移します。よろしいですか？\n（子牛の画面で、いつでも親牛に戻せます）`))) return;
+  const T = today(), R = _rearMonths();
+  L.forEach(x => { const c = x.c, keep = _sortSel[c.id] === 'keep';
+    const cid = 'zs' + (String(c.nationalId || '').replace(/\D/g, '') || c.id);
+    if (!calves.some(k => k.id === cid || (k.earTagId === c.id && k.dob === c.dob))) calves.push({ id: cid, earTagId: c.id, nationalId: c.nationalId || '', name: c.name || '', dob: c.dob || '', sex: '雌', breed: c.breed || '', damId: '', sire: c.sire || '', maternalSire: c.maternalSire || '', maternalGrandSire: '',
+      insemType: 'ai', embryoNo: '', donor: '', weight: '', castrated: false, memo: '在籍牛一覧から（親牛から移した）', status: keep ? 'kept' : (x.m != null && x.m < R ? 'active' : 'moved'), moves: [], calvingRecordId: '', regOrg: c.regOrg || '', regNo: c.regNo || '', _mt: Date.now() });
+    const i = cows.findIndex(k => k.id === c.id); if (i >= 0) cows.splice(i, 1);
+    tasks = tasks.filter(t => t.cowId !== c.id); });
+  save(); document.getElementById('cowsort-modal')?.remove();
+  try { renderCowList(); renderCalves(); } catch (e) {} try { renderAll(); } catch (e) {}
+  appAlert(`${L.length}頭を子牛のほうへ移しました。子牛・育成・肥育の画面に月齢で入っています`);
+}
+function _sortBanner() {
+  const el = document.getElementById('cowsort-banner'); if (!el) return;
+  const L = _sortCands(), young = L.filter(x => _sortDef(x) === 'calf').length;
+  if (!young || (farmTargets || {})._sortHide) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  el.style.display = '';
+  el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--warn);border-radius:12px;padding:10px 12px;margin-bottom:10px;">
+    <div style="flex:1;font-size:13px;line-height:1.5;">🔀 在籍牛の一覧から入れた牛のうち、<b>子牛・育成くらいの若い雌が${young}頭</b> 親牛に入っています</div>
+    <button class="btn btn-primary" style="font-size:13px;white-space:nowrap;" onclick="openCowSorter()">振り分ける</button>
+    <button aria-label="出さない" onclick="farmTargets._sortHide=1;save();_sortBanner()" style="background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer;">✕</button></div>`;
+}
+
 // AI/ET登録時に精液在庫を自動減算
 function deductSemenStock(semenName) {
   if (!semenName) return;
@@ -37875,7 +37936,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026113012';
+const APP_BUILD = '2026120101';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
