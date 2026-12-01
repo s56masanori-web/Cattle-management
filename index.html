@@ -12487,7 +12487,7 @@ const VF_DRUGS = {
     notes: ['🩺 小原家畜診療所より：玄人向けの薬です', '説明書より：本剤は頸部皮下に1回のみ注射すること（2回以上は注射しないこと）。皮下注射以外の投与経路は使用しないこと。投与後48時間以内に症状の改善がみられない場合には他の薬剤の選択等治療方法を再検討すること', '説明書より：本剤は静脈内に投与しないこと。本剤は牛の静脈内に投与された場合、致死的な作用を示すことがある', '説明書に「ヒトには使用しないこと」「海外において本剤のヒトへの誤注射による死亡が報告されている」とあります。牛があばれて自分に刺さらないよう、牛をしっかり保定してから打つ', '注射器をポケットに入れたり、針にキャップをせず持ち歩いたりしない。万一自分に刺さったら、すぐ病院へ（この薬の名前を伝える）', '連続注射器（自動注射器）は使わない', '体重1kgあたりチルミコシン10mg（＝0.033mL/kg）', '生後15か月を超える牛には使わない', '1か所15mLまで'] },
   'マルボロック10%': { dur: '約1日（毎日打つ）', ds: 'マルボフロキサシン。マイコプラズマにも効く抗生剤。毎日1回、3〜5日', unit: 'ml', k: 0.02, wd: 4, r: '筋肉', u: '1日1回 3〜5日・筋肉' },
   'メロキシカム2%注射液': { dur: '1回で約2〜3日', ds: 'メロキシカム。炎症止め・痛み止め・弱い解熱。肺炎・下痢などの症状をやわらげる', unit: 'ml', k: 0.025, wd: 18, r: '皮下', u: '1回・皮下・腎臓に負担がかかる（消炎鎮痛剤＝NSAIDの仲間に共通）ので、脱水している牛は水分（電解質）を先に。腎臓の値が悪い牛には使わない' },
-  'アンピシリンゾル20%「KS」': { dur: '約1日（毎日打つ）', ds: 'ペニシリンの仲間の抗生剤（アンピシリン）', unit: 'ml', kr: [0.015, 0.05], k: 0.05, wd: 49, r: '皮下/筋肉', u: '生後6か月を超える牛には使えない（説明書）・静脈には打たない・よく振る' },
+  'アンピシリンゾル20%「KS」': { dur: '約1日（1日1回打つ・3日間続ける）', ds: 'ペニシリンの仲間の抗生剤（アンピシリン）。菌を殺すタイプ。牛の効能：肺炎・気管支炎・細菌性下痢症（大腸菌・サルモネラ・パスツレラ・ブドウ球菌・レンサ球菌など）', unit: 'ml', kr: [0.015, 0.05], k: 0.05, wd: 49, r: '皮下/筋肉', u: '1日1回・体重1kgあたり0.015〜0.05mL（3〜10mg）を筋肉か皮下・重症なら1日2回にするか、量を倍（0.1mL/kgまで）にできる（説明書）・生後6か月を超える牛には使えない（説明書）・OTCと一緒に使わない・静脈には打たない・よく振る' },
   '動物用CTC10%散KS': { ds: 'テトラサイクリンの仲間の抗生剤（クロルテトラサイクリン）の飲み薬', unit: '袋', wd: 10, r: '経口', u: 'えさに均一にまぜて飲ませる（体重1kgあたり5〜20mg）・マスクをする' },
   'ビオペア': { ds: '消化を助ける薬（塩酸ベタイン・ペプシン・消化酵素・糖化菌）。消化不良・食欲不振・単純性下痢に', unit: 'g', bd: [[100, 2.5, 12.5], [300, 5, 25], [Infinity, 10, 50]], wd: 0, r: '経口', u: '1日2〜3回（1包30g）' },
   'ビオエンチ': { ds: '下痢止め（タンニン酸アルブミン・次硝酸ビスマス・アクリノール・オウバク末・天然ケイ酸アルミニウム）', unit: 'g', bd: [[100, 25, 50], [300, 50, 100], [Infinity, 100, 200]], wd: 7, r: '経口', u: '1日3回（1包100g）' },
@@ -12500,7 +12500,7 @@ const VF_DRUGS = {
   '懸濁性プロカインペニシリンG': { dur: '約1日（毎日打つ）', ds: 'ペニシリンの抗生剤（筋肉に打つ・効きがゆっくり続く）', unit: 'ml', kr: [0.013, 0.017], k: 0.013, wd: 14, r: '筋肉', u: '筋肉（静脈には打たない）・よく振る' },
   'プロセーブ': { unit: '包', wd: 0, r: '塗布', u: '患部に塗る' },
   '動物用イソジン液500ml': { ds: 'ヨードの消毒薬', unit: 'ml', wd: 0, r: '子宮内/消毒' },
-  'OTC注10%': { dur: '約1日（1日1回打つ・3日間続ける）', ds: 'テトラサイクリンの仲間の抗生剤（オキシテトラサイクリン）', unit: 'ml', kr: [0.02, 0.1], k: 0.1, wd: 14, r: '筋肉/皮下', u: '筋肉か皮下・鉄剤と一緒に使わない（鉄剤を打った子牛はアンピシリンにする）' },
+  'OTC注10%': { dur: '約1日（1日1回打つ・3日間続ける）', ds: 'テトラサイクリンの仲間の抗生剤（オキシテトラサイクリン）。菌のふえるのを止めるタイプ。牛の効能：肺炎・細菌性下痢症・関節炎・乳房炎（大腸菌・サルモネラ・パスツレラ・マイコプラズマなど）', unit: 'ml', kr: [0.02, 0.1], k: 0.1, wd: 14, r: '筋肉/皮下', u: '筋肉か皮下・鉄剤と一緒に使わない（鉄剤を打った子牛はアンピシリンにする）' },
   'ネオアス注射液': { dur: '半日くらい（1日1〜3回）', ds: '解熱・痛み止め（スルピリン）＋せき止め・鼻水止め入り', unit: 'ml', kr: [0.02, 0.05], k: 0.05, wd: 10, r: '皮下/筋肉', u: '1日1〜3回' },
   'イーエスイー': { ds: 'セレン＋ビタミンE（白筋症の予防）', unit: 'ml', q: 2, wd: 34, r: '筋肉', u: '1頭1〜2mL・おしりの筋肉（体重で変えない）' },
   'ビタミンイー注': { ds: 'ビタミンE', unit: 'ml', kr: [0.04, 0.2], k: 0.04, wd: 0, r: '筋肉' },
@@ -12762,6 +12762,17 @@ function _vfSimClash(i, v) {
   try { _vfBuild(); const now = _vfFirstClash(F.items); if (now && now !== before) r = now; } catch (e) {}
   F.sel = JSON.parse(bs); F.items = bi; return r;
 }
+// ★ 2026/12/02：下痢の抗生剤（アンピシリン か OTC）は、子牛のようすからどちらをすすめるか出す
+function _vfAbxPick(g) {
+  if (!g || !g.abx) return null; const L = [g.a, g.b], A = L.find(n => /アンピシリン/.test(n || '')), O = L.find(n => _vfTags(n).includes('tetra'));
+  if (!A || !O) return null;
+  const F = _vfF || {}, an = _vfAnimal(F.cow), age = an && an.dob ? diffDays(F.date || today(), an.dob) : null;
+  if (_vfIronNow()) return { n: A, why: '鉄剤を使っているので、OTCは使えません（鉄とくっついて効かなくなる）' };
+  if (age != null && age > 183) return { n: O, why: '生後6か月を超えているので、アンピシリンは使えません（説明書）' };
+  if (_vfS('resp')) return { n: O, why: 'せき・鼻水など肺炎の症状もあるので、マイコプラズマ・パスツレラにも効くOTCをすすめます' };
+  if ((age != null && age <= 7) || _vfS('down') || _vfS('sys')) return { n: A, why: '生まれて間もない・ぐったりしている・関節やへそにも症状がある子牛は、菌を殺すタイプのアンピシリンをすすめます（OTCは菌のふえるのを止めるタイプ）' };
+  return { n: A, why: '迷ったときは、小原家畜診療所のいつもの第一選択のアンピシリン' };
+}
 function _vfIronNow() { return !!_vfRecentIron() || _vfItemNames((_vfF || {}).items).some(_vfIsIron); }
 function _vfBlockMsg(r) { appAlert('⛔ 一緒に使えません\n\n' + r); }
 function vfClashTap(msg) { _vfBlockMsg(decodeURIComponent(msg)); }
@@ -12773,7 +12784,7 @@ function _vfBuild() {
   G.forEach((g, i) => {
     const v = F.sel[i];
     if (g.t === 'pair') { if (!_vfWhen(G, g, F.sel)) return; if (v == null && g.abx && (_vfCrSuspect() || _vfViSuspect() || _vfNuSuspect())) return;   // クリプト・ウイルスが疑われるときは、抗生剤をはじめから入れない
-      let useB = v === 'b'; if (v === 'x') return; if (v == null && _vfTags(g.a).includes('tetra') && g.b && _vfIronNow()) useB = true; const n = useB ? g.b : g.a; out.push({ n, d: useB ? g.bd : g.ad, kr: useB ? g.bkr : g.akr , gi: i }); }
+      let useB = v === 'b'; if (v === 'x') return; if (v == null && _vfTags(g.a).includes('tetra') && g.b && _vfIronNow()) useB = true; if (v == null) { const pk = _vfAbxPick(g); if (pk) useB = pk.n === g.b; } const n = useB ? g.b : g.a; out.push({ n, d: useB ? g.bd : g.ad, kr: useB ? g.bkr : g.akr , gi: i }); }
     else if (g.t === 'one') { if (!_vfWhen(G, g, F.sel)) return; if (v === false) return; out.push({ n: g.n, d: g.d, q: g.q , gi: i }); }
     else if (g.t === 'note') return;
     else if (g.t === 'pick') { if (!_vfWhen(G, g, F.sel)) return; const pv = v == null ? g.def : v; if (pv == null || pv === 'x') return; out.push({ n: g.o[pv], d: (g.od || {})[g.o[pv]], gi: i }); }
@@ -12856,7 +12867,7 @@ const VF_ECG = [
   { l: '便のにおい', one: true, k: [['o_sour', '酸っぱいにおい（酸臭）'], ['o_weak', 'においは強くない'], ['o_putrid', '腐敗臭（くさった強いにおい）'], ['o_blood', '生臭い（血のにおい）']] },
   { l: '排便のようす', k: [['strain', 'しぶり（何度もいきむ）']] },
   { l: '元気・食欲', one2: true, k: [['bright', '元気があり、ミルクを飲む'], ['anorex', 'ミルク・えさを飲まない・食べない']] },
-  { l: '全身のようす', k: [['dehyd', '急激な脱水（目がくぼむ・やせる）'], ['down', '起立不能（立てない）'], ['eye', '目の充血・白濁'], ['anemia', '貧血（目や口の粘膜が白い）'], ['bloat', 'お腹が張る・痛がる']] },
+  { l: '全身のようす', k: [['dehyd', '急激な脱水（目がくぼむ・やせる）'], ['down', '起立不能（立てない）'], ['eye', '目の充血・白濁'], ['anemia', '貧血（目や口の粘膜が白い）'], ['bloat', 'お腹が張る・痛がる'], ['resp', 'せき・鼻水・呼吸が速い（肺炎の症状もある）']] },
   { l: 'これまでの経過', more: true, k: [['abxfail', '抗生剤を3日使っても治らない'], ['herd', 'ほかの子牛にも続けて出ている'], ['milk', 'ミルク・代用乳の量や種類を変えた'], ['group', '群飼い・離乳・移動のあと']] },
   { l: '生まれてから', more: true, k: [['colo', '初乳の摂取不足'], ['sys', '関節の腫脹・臍帯炎・けいれん']] },
 ];
@@ -12946,15 +12957,17 @@ function _vfEcHTML() {
   const chip = (on, js, t, red) => `<button type="button" onclick="${js}" style="padding:7px 10px;border-radius:14px;font-size:12px;cursor:pointer;border:1px solid ${on ? (red ? '#ef4444' : 'var(--accent)') : 'var(--border)'};background:${on ? (red ? '#3a0d0d' : '#0d2a1a') : 'var(--bg2)'};color:var(--text);">${on ? '✓ ' : ''}${E(t)}</button>`;
   const rec = (title, body, btn) => `<div style="border:1px solid #ef4444;border-radius:9px;padding:8px;margin-top:7px;background:#2a0e0e;"><div style="font-size:12px;color:#fca5a5;font-weight:800;">🩺 小原家畜診療所からの推奨：${title}</div>${body ? `<div style="font-size:11px;color:#fecaca;margin-top:3px;">${body}</div>` : ''}${btn || ''}</div>`;
   const btn = (key, label) => F.dx === key ? `<div style="display:flex;gap:6px;align-items:center;margin-top:6px;font-size:12px;color:#fca5a5;">✓ ${E(label)}にしています<button type="button" class="st-act" onclick="vfDx('')">もとに戻す</button></div>` : `<button type="button" onclick="vfDx('${key}')" style="width:100%;margin-top:6px;padding:9px;border-radius:9px;border:1px solid #ef4444;background:transparent;color:#fca5a5;font-weight:800;font-size:13px;cursor:pointer;">${E(label)}にする</button>`;
-  let out = '';
-  if (_vfEcSuspect()) { const dr = _vfEcDrugs(); out += rec(`大腸菌性の下痢が${_vfEcStrong() ? '強く' : ''}疑われます。${E(dr)}を推奨します。`, '', btn('ecoli', dr)); }
-  if (_vfCoSuspect()) { const dr = _vfDxDrugs('cocci') || 'コクシジウムの薬'; out += rec(`コクシジウムが疑われます。${E(dr)}を推奨します。`, '合併症もあるので、抗生剤（アンピシリン か OTC）は外さずに使います。貧血で鉄剤を使うときは、OTCは使えないのでアンピシリンにします。', btn('cocci', dr)); }
-  if (_vfCrSuspect()) out += rec('クリプトスポリジウムが疑われます。', '抗生剤は効きません。水分（電解質）と保温が大事です。ほかの子牛にうつりやすいので離して、器具はよく洗ってください（ふつうの消毒薬が効きにくい）。ぐったりしたら獣医さんへ。');
-  if (_vfViSuspect()) out += rec('ウイルス（ロタ・コロナ）が疑われます。', '抗生剤は効きません。水分（電解質）と保温が大事です。ほかの子牛にうつりやすいので離してください。');
-  if (_vfNuSuspect()) out += rec('ミルクの与え方による下痢（栄養性）が疑われます。', '元気でミルクを飲めているなら、まずミルクの量・濃さ・温度・時間を見直してください。抗生剤ははじめから入れていません（必要なら押して入れられます）。');
-  if (_vfSaSuspect()) out += rec('サルモネラが疑われます。すぐ獣医さんに連絡してください。', '高熱・腐敗臭・偽膜・ぐったりは命にかかわります。人にもうつるので、さわったら手を洗い、ほかの牛から離してください。');
-  if (_vfClSuspect()) out += rec('クロストリジウム（腸性中毒症）が疑われます。すぐ獣医さんに連絡してください。', 'お腹が張って急にぐったりするときは、急死することがあります。');
+  let out = ''; const R = [];
+  if (_vfEcSuspect()) { const dr = _vfEcDrugs(); R.push(['ecoli', rec(`大腸菌性の下痢が${_vfEcStrong() ? '強く' : ''}疑われます。${E(dr)}を推奨します。`, '', btn('ecoli', dr))]); }
+  if (_vfCoSuspect()) { const dr = _vfDxDrugs('cocci') || 'コクシジウムの薬'; R.push(['cocci', rec(`コクシジウムが疑われます。${E(dr)}を推奨します。`, '合併症もあるので、抗生剤（アンピシリン か OTC）は外さずに使います。貧血で鉄剤を使うときは、OTCは使えないのでアンピシリンにします。', btn('cocci', dr))]); }
+  if (_vfCrSuspect()) R.push(['crypto', rec('クリプトスポリジウムが疑われます。', '抗生剤は効きません。水分（電解質）と保温が大事です。ほかの子牛にうつりやすいので離して、器具はよく洗ってください（ふつうの消毒薬が効きにくい）。ぐったりしたら獣医さんへ。')]);
+  if (_vfViSuspect()) R.push(['virus', rec('ウイルス（ロタ・コロナ）が疑われます。', '抗生剤は効きません。水分（電解質）と保温が大事です。ほかの子牛にうつりやすいので離してください。')]);
+  if (_vfNuSuspect()) R.push(['nutri', rec('ミルクの与え方による下痢（栄養性）が疑われます。', '元気でミルクを飲めているなら、まずミルクの量・濃さ・温度・時間を見直してください。抗生剤ははじめから入れていません（必要なら押して入れられます）。')]);
+  if (_vfSaSuspect()) R.push(['salmo', rec('サルモネラが疑われます。すぐ獣医さんに連絡してください。', '高熱・腐敗臭・偽膜・ぐったりは命にかかわります。人にもうつるので、さわったら手を洗い、ほかの牛から離してください。')]);
+  if (_vfClSuspect()) R.push(['clos', rec('クロストリジウム（腸性中毒症）が疑われます。すぐ獣医さんに連絡してください。', 'お腹が張って急にぐったりするときは、急死することがあります。')]);
   const rk = _vfGdxRank();
+  // ★ 2026/12/02：推奨は1つだけ出す（命にかかわるもの → 当てはまりがいちばん多い原因 → 最初のもの）。ほかの原因は下の一覧で見る
+  if (R.length) { const urg = R.find(r => r[0] === 'salmo' || r[0] === 'clos'); const top = rk.length ? R.find(r => r[0] === rk[0].x.id) : null; out = (urg || top || R[0])[1]; }
   const rankH = rk.length ? `<div style="border:1px solid var(--border);border-radius:8px;padding:7px 9px;margin-top:8px;background:var(--bg2);"><div style="font-size:12px;font-weight:800;margin-bottom:4px;">可能性がある原因（当てはまりが多い順・確定ではありません）</div>${rk.map((r, n) => { const lv = r.sc >= 6 ? '高い' : r.sc >= 4 ? 'やや高い' : 'あり'; return `<div style="padding:4px 0;${n ? 'border-top:1px dashed var(--border);' : ''}"><div style="display:flex;gap:8px;align-items:baseline;"><b style="font-size:13px;">${n + 1}. ${E(r.x.n)}</b><span style="font-size:11px;color:${r.sc >= 6 ? 'var(--accent)' : 'var(--muted)'};font-weight:700;">当てはまり：${lv}</span></div><div style="font-size:11px;color:var(--muted);margin-top:1px;">${E(VF_GDX_TIP[r.x.id] || '')}</div></div>`; }).join('')}<div style="font-size:10px;color:var(--muted);margin-top:4px;">日齢・体温・押した症状から出しています。確かめるには便の検査（獣医さん）が必要です。</div></div>` : '';
   const tb = _vfTb(), tbl = tb ? _vfTbLabel(tb) : '';
   const badge = (t, on) => `<span style="display:inline-block;padding:3px 9px;border-radius:10px;font-size:12px;font-weight:800;border:1px solid ${on ? 'var(--accent)' : 'var(--border)'};color:${on ? 'var(--accent)' : 'var(--muted)'};">${t}</span>`;
@@ -13068,8 +13081,10 @@ function _vfMedsHTML() {
     G.forEach((g, i) => {
       if (g.t === 'pair') {
         if (!_vfWhen(G, g, S)) return;
-        const v = S[i] || (g.abx && (_vfCrSuspect() || _vfViSuspect() || _vfNuSuspect()) ? 'x' : 'a');
+        const pk = _vfAbxPick(g);
+        const v = S[i] || (g.abx && (_vfCrSuspect() || _vfViSuspect() || _vfNuSuspect()) ? 'x' : pk && pk.n === g.b ? 'b' : 'a');
         h += `<div style="font-size:11px;color:var(--muted);margin:6px 0 4px;">${E(g.l)}：どちらか</div>`;
+        if (pk) h += `<div style="font-size:12px;color:var(--info);margin:0 0 6px;">💡 この子牛には <b>${E(_vfDisp(pk.n))}</b> をすすめます：${E(pk.why)}</div>`;
         h += _vfCard({ gi: i, sv: 'a', n: g.a, d: g.ad, kr: g.akr, lab: g.al, idx: v === 'a' ? itemIdx(i) : null, js: `vfSel(${i},'${v === 'a' ? 'x' : 'a'}')` });
         h += _vfCard({ gi: i, sv: 'b', n: g.b, d: g.bd, kr: g.bkr, lab: g.bl, idx: v === 'b' ? itemIdx(i) : null, js: `vfSel(${i},'${v === 'b' ? 'x' : 'b'}')` });
       } else if (g.t === 'note') {
@@ -16087,7 +16102,7 @@ function _taskInsemDate(t) {
   const m = String(t.detail || '').match(/(?:ET日|AI日|授精日|移植日)[:：]\s*(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);
   if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
   const n = String(t.detail || '').match(/(ET|AI)後(\d+)日/);
-  if (n && t.date) return addDays(t.date, -(+n[2]));
+  if (n && t.date) { const c = cows.find(x => x.id === t.cowId); return c ? _pregInsGuess(c, t) : addDays(t._origDate || t.date, -(+n[2])); }
   return '';
 }
 function openIbForInsem(cowId, date) {
@@ -31000,6 +31015,13 @@ function syncRpInsemTasks() {
 // （別の端末の古い予定で上書きされた場合もここで直る）
 // ★ 2026/12/01：もう終わった授精・移植の妊鑑タスクを閉じる（そのあと別の授精・移植をした／その授精で陰性が出た）
 //   採卵記録を保存し直したときなどに、7月の移植の「ET後35日」の妊鑑が今ごろ出てくることがあったため
+function _pregInsGuess(c, t) {
+  const base = t._origDate || t.date; if (!base) return '';
+  const lim = addDays(base, -20);
+  const d = (c.events || []).filter(e => ['ai_done', 'et_done', 'estrus_ai'].includes(e.type) && !e.donorAI && e.date && e.date <= lim).map(e => e.date).sort().pop();
+  if (d) return d;
+  const m = String(t.detail || '').match(/^(?:ET|AI)後(\d+)日/); return m ? addDays(base, -(+m[1])) : '';
+}
 function closeStalePregTasks() {
   const byCow = new Map(cows.map(c => [c.id, c])), RX = /(?:ET|AI)日[:：]\s*(\d{4})\/(\d{1,2})\/(\d{1,2})/;
   const retired = new Set((typeof retiredCows !== 'undefined' ? retiredCows : []).map(c => c.id));
@@ -31016,7 +31038,9 @@ function closeStalePregTasks() {
     if (t.done || !/妊娠鑑定/.test(t.action || '')) return;
     const c = byCow.get(t.cowId); if (!c) return;
     let ins = t.insemDate || ''; if (!ins) { const m = String(t.detail || '').match(RX); if (m) ins = `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`; }
-    if (!ins) { const m = String(t.detail || '').match(/^(?:ET|AI)後(\d+)日/); if (m && t.date) ins = addDays(t.date, -(+m[1])); }   // 「ET後45日 エコー・直腸検査」など日付の書いていないもの
+    // ★ 2026/12/02：「ET後45日 エコー・直腸検査」など日付の書いていないものは、予定日（期限切れで毎日今日に動く）から逆算すると
+    //   授精日がずれていく。予定のもとの日より20日以上前の、いちばん新しい授精・移植をその授精とみなす
+    if (!ins && /^(?:ET|AI)後\d+日/.test(String(t.detail || ''))) ins = _pregInsGuess(c, t);
     if (!ins) return;
     const evs = c.events || [];
     const isIns = x => ['ai_done', 'et_done', 'estrus_ai'].includes(x.type) && !x.donorAI;
@@ -37604,6 +37628,7 @@ function renderAll() {
 
   tasks.forEach(t => {
     if (!t.done && !t.pregResult && t.action.includes('妊娠鑑定') && t.date < todayStr) {
+      if (!t._origDate) t._origDate = t.date;   // ★ もとの予定日を残す（授精日を逆算するため）
       t.date = todayStr;
       updated = true;
     }
@@ -38953,7 +38978,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120176';
+const APP_BUILD = '2026120180';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
