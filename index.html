@@ -12414,6 +12414,31 @@ function vfKubun(k) { _vfSnap(); const F = _vfF; if (F.kubun === k) return; F.ku
   F.items = []; if (k === '予防的投与') { F.dz = 'yobo'; _vfBuild(); } renderFarmVet(); }
 function vfCowEdit() { _vfSnap(); _vfF.cow = ''; _vfF.wt = ''; _vfF.wtAuto = false; renderFarmVet(); setTimeout(() => { const el = document.getElementById('vf-cow'); if (el) el.focus(); }, 50); }
 function vfSet(k, v) { _vfSnap(); _vfF[k] = (_vfF[k] === v && k === 'status') ? '' : v; renderFarmVet(); }
+// ★ 2026/12/01：薬を選ぶ一覧は種類ごとに分ける（薬品管理ツールと同じ並び）
+const VF_CAT_ORDER = ['抗生剤', '抗コクシジウム剤', '解熱・鎮痛・抗炎症剤', 'ホルモン剤', 'ビタミン剤', '鉄剤', '整腸・止瀉剤', '胃粘膜保護剤', '塗り薬・消毒', 'ワクチン', '駆虫・寄生虫', 'その他'];
+function _vfCat(x) {
+  const c = String((x && x.category) || ''), n = String((x && x.name) || '');
+  if (c) { if (/抗生|抗菌|サルファ/.test(c)) return /コクシ/.test(c) ? '抗コクシジウム剤' : '抗生剤'; const hit = VF_CAT_ORDER.find(k => c.includes(k) || k.includes(c)); if (hit) return hit; if (/整腸|止瀉|消化/.test(c)) return '整腸・止瀉剤'; if (/消毒|外用/.test(c)) return '塗り薬・消毒'; return c; }
+  const t = _vfTags(n);
+  if (t.some(k => ['cocci', 'toltra'].includes(k)) || /ダイメトン|コクシ|エクテシン/.test(n)) return '抗コクシジウム剤';
+  if (t.some(k => ['ffc', 'macro', 'pen', 'tetra', 'ceph', 'quino', 'amino', 'sulfa'].includes(k)) || /マイシリン|ペニシリン|アンピ/.test(n)) return '抗生剤';
+  if (t.includes('nsaid') || t.includes('steroid')) return '解熱・鎮痛・抗炎症剤';
+  if (/レジプロン|PG|ホルモン|CIDR|GnRH/.test(n)) return 'ホルモン剤';
+  if (/ビタ|イーエスイー|ビタミン/.test(n)) return 'ビタミン剤';
+  if (_vfIsIron(n)) return '鉄剤';
+  if (/ビオ|ネッカ|ビスキノン|獣医散|ビーオー|バイオ・プロ|整腸/.test(n)) return '整腸・止瀉剤';
+  if (/ノイエル/.test(n)) return '胃粘膜保護剤';
+  if (/イソジン|プロセーブ|カンメル/.test(n)) return '塗り薬・消毒';
+  if (/ワクチン/.test(n)) return 'ワクチン';
+  if (/バイチコール|駆虫|イベルメク/.test(n)) return '駆虫・寄生虫';
+  return 'その他';
+}
+function _vfOptsByCat(list, sel, label) {   // list: [[id, drug]]
+  const E = _stEsc, G = {};
+  list.forEach(([id, x]) => { const c = _vfCat(x); (G[c] = G[c] || []).push([id, x]); });
+  const keys = Object.keys(G).sort((a, b) => { const ia = VF_CAT_ORDER.indexOf(a), ib = VF_CAT_ORDER.indexOf(b); return (ia < 0 ? 98 : ia) - (ib < 0 ? 98 : ib) || a.localeCompare(b, 'ja'); });
+  return `<option value="">${E(label || '薬品を選ぶ')}</option>` + keys.map(k => `<optgroup label="${E(k)}">${G[k].sort((a, b) => String(a[1].name).localeCompare(String(b[1].name), 'ja')).map(([id, x]) => `<option value="${E(id)}"${id === sel ? ' selected' : ''}>${E(_vfDisp(x.name))}（${E(x.unit || 'ml')}）</option>`).join('')}</optgroup>`).join('');
+}
 function vfAddRow() { _vfSnap(); _vfF.items.push({ drugId: '', qty: '', man: true, auto: true }); renderFarmVet(); }
 // ★ 2026/12/01：量に幅がある薬は「下限・中間・上限」をボタンで選べる
 function vfQtySet(i, v) { _vfSnap(); const it = (_vfF.items || [])[i]; if (!it) return; it.qty = String(v); it.auto = false; renderFarmVet(); }
@@ -12449,7 +12474,7 @@ const VF_DRUGS = {
     good: ['1回打つだけで済む（何日も打たなくてよい）', 'パスツレラとマイコプラズマに効く（肺炎の原因になる菌）', '肺に薬が集まりやすく、長く効く'],
     notes: ['🩺 小原家畜診療所より：玄人向けの薬です', '説明書より：本剤は頸部皮下に1回のみ注射すること（2回以上は注射しないこと）。皮下注射以外の投与経路は使用しないこと。投与後48時間以内に症状の改善がみられない場合には他の薬剤の選択等治療方法を再検討すること', '説明書より：本剤は静脈内に投与しないこと。本剤は牛の静脈内に投与された場合、致死的な作用を示すことがある', '説明書に「ヒトには使用しないこと」「海外において本剤のヒトへの誤注射による死亡が報告されている」とあります。牛があばれて自分に刺さらないよう、牛をしっかり保定してから打つ', '注射器をポケットに入れたり、針にキャップをせず持ち歩いたりしない。万一自分に刺さったら、すぐ病院へ（この薬の名前を伝える）', '連続注射器（自動注射器）は使わない', '体重1kgあたりチルミコシン10mg（＝0.033mL/kg）', '生後15か月を超える牛には使わない', '1か所15mLまで'] },
   'マルボロック10%': { dur: '約1日（毎日打つ）', ds: 'マルボフロキサシン。マイコプラズマにも効く抗生剤。毎日1回、3〜5日', unit: 'ml', k: 0.02, wd: 4, r: '筋肉', u: '1日1回 3〜5日・筋肉' },
-  'メロキシカム2%注射液': { dur: '1回で約2〜3日', ds: 'メロキシカム。炎症止め・痛み止め・弱い解熱。肺炎・下痢などの症状をやわらげる', unit: 'ml', k: 0.025, wd: 18, r: '皮下', u: '1回・皮下' },
+  'メロキシカム2%注射液': { dur: '1回で約2〜3日', ds: 'メロキシカム。炎症止め・痛み止め・弱い解熱。肺炎・下痢などの症状をやわらげる', unit: 'ml', k: 0.025, wd: 18, r: '皮下', u: '1回・皮下・腎臓に負担がかかる（消炎鎮痛剤＝NSAIDの仲間に共通）ので、脱水している牛は水分（電解質）を先に。腎臓の値が悪い牛には使わない' },
   'アンピシリンゾル20%「KS」': { dur: '約1日（毎日打つ）', ds: 'ペニシリンの仲間の抗生剤（アンピシリン）', unit: 'ml', kr: [0.015, 0.05], k: 0.05, wd: 49, r: '皮下/筋肉', u: '生後6か月を超える牛には使えない（説明書）・静脈には打たない・よく振る' },
   '動物用CTC10%散KS': { ds: 'テトラサイクリンの仲間の抗生剤（クロルテトラサイクリン）の飲み薬', unit: '袋', wd: 10, r: '経口', u: 'えさに均一にまぜて飲ませる（体重1kgあたり5〜20mg）・マスクをする' },
   'ビオペア': { ds: '消化を助ける薬（塩酸ベタイン・ペプシン・消化酵素・糖化菌）。消化不良・食欲不振・単純性下痢に', unit: 'g', bd: [[100, 2.5, 12.5], [300, 5, 25], [Infinity, 10, 50]], wd: 0, r: '経口', u: '1日2〜3回（1包30g）' },
@@ -12522,7 +12547,7 @@ const VF_DZ = [
 const VF_FARM = {
   ota: {
     drugs: {
-      'マルボシル10%': { ds: 'マルボフロキサシン（キノロンの仲間の抗生剤）。マイコプラズマにも効く大事な薬', dur: '約1日（毎日打つ・3日間）', unit: 'ml', k: 0.0222, wd: null, u: '45kgに1mL' },
+      'マルボシル10%': { ds: 'マルボフロキサシン（キノロンの仲間の抗生剤）。マイコプラズマにも効く大事な薬', dur: '約1日（毎日打つ・3日間）', unit: 'ml', k: 0.0222, wd: 4, u: '45kgに1mL' },
       'マイシリン': { ds: 'マイシリン（ペニシリン＋ストレプトマイシン）。抗生剤', unit: 'ml', kr: [0.02, 0.05], wd: 90, r: '筋肉', u: '1日1回・筋肉（説明書：体重1kgあたり0.02〜0.05mL）・休薬90日と長い' },
     },
     dz: {
@@ -12546,7 +12571,7 @@ const VF_FARM = {
   nagashima: {
     drugs: {
   'ドラクシン': { ds: 'ツラスロマイシン（長く効く抗生剤）', dur: '打ったらすぐ効き始める（肺では1日で最も濃くなる）。1回で肺に約2週間効く（マイコには少なくとも9日間）', unit: 'ml', k: 0.025, tbl: [[50, 1.25], [100, 2.5], [150, 3.75], [200, 5], [250, 6.25], [300, 7.5]], wd: 53, r: '皮下', u: '1回だけ（くり返さない）' },
-      'メタカム2%注射液': { ds: '炎症止め・痛み止め・弱い解熱（メロキシカム）。症状をやわらげる', dur: '打った日からすぐ効く', unit: 'ml', tbl: [[50, 1], [100, 2], [150, 3], [200, 4], [250, 5], [300, 6]], wd: null, r: '皮下' },
+      'メタカム2%注射液': { ds: '炎症止め・痛み止め・弱い解熱（メロキシカム）。症状をやわらげる', dur: '打った日からすぐ効く', unit: 'ml', tbl: [[50, 1], [100, 2], [150, 3], [200, 4], [250, 5], [300, 6]], wd: 18, r: '皮下', u: '腎臓に負担がかかる（消炎鎮痛剤＝NSAIDの仲間に共通）ので、脱水している牛は水分（電解質）を先に。腎臓の値が悪い牛には使わない' },
       'マイシリン': { ds: 'マイシリン（ペニシリン＋ストレプトマイシン）。抗生剤（かぜ・けがに）', unit: 'ml', kr: [0.02, 0.05], wd: 90, r: '筋肉', u: '1日1回・筋肉（説明書：体重1kgあたり0.02〜0.05mL）・休薬90日と長い', dur: '1日1回・2日間' },
       'エクテシン': { ds: 'コクシジウムの薬（飲ませる）', unit: 'ml', q: 10, wd: null, r: '経口' },
       'イーエスイー': { ds: 'セレン＋ビタミンE（白筋症の予防）', unit: 'ml', q: 2, wd: 34, r: '筋肉', u: '生後4日以内' },
@@ -12554,7 +12579,6 @@ const VF_FARM = {
       'バイオ・プロ ペースト': { ds: '腸の中の菌のバランスを整える（飲ませる）', unit: 'cc', q: 10, wd: null, r: '経口', u: '初乳を飲んだら' },
       'バイチコール': { ds: '外の寄生虫（マダニ・ハジラミ・シラミ・疥癬虫）の駆除', unit: 'ml', q: 50, wd: null, u: '入牧前・約50mL' },
       '牛異常産3種混合不活化ワクチン': { ds: 'アカバネ病・チュウザン病・アイノウイルスによる異常産の予防', unit: 'ml', q: 3, wd: 0, u: '入牧前' },
-      'PG': { ds: '分娩誘発（予定日を過ぎてもお産しないとき）', unit: 'ml', wd: null },
     },
     dz: {
       pneu: { g: [{ t: 'pick', l: '抗生剤：どれか1つ', o: ['ドラクシン', 'マイシリン'], od: { 'マイシリン': 2 }, def: 0 }, { t: 'opt', n: 'メタカム2%注射液', l: '炎症止め・痛み止め（すぐ効く）', on: true }], note: 'ドラクシンは1回で約2週間効きます。つらそうなときはメタカムも。' },
@@ -12562,7 +12586,7 @@ const VF_FARM = {
       geri: { g: [{ t: 'one', n: 'エクテシン', l: 'コクシジウムが疑われるときの薬（飲ませる）', when: [['cocci', 'y']] }, { t: 'opt', n: 'エクテシン', l: 'コクシジウムのとき（飲ませる）', when: [['cocci', 'n']] }, { t: 'opt', n: 'メタカム2%注射液', l: '症状をやわらげる' }], note: 'いちばん大事なのは水分（電解質）。ぐったり・脱水がひどいときは獣医さんへ。' },
       yobo: { g: [{ t: 'opt', n: 'イーエスイー', who: 'calf' }, { t: 'opt', n: 'ビタミンE', who: 'calf' }, { t: 'opt', n: 'バイオ・プロ ペースト', who: 'calf' }, { t: 'opt', n: 'バイチコール', who: 'cow' }, { t: 'opt', n: '牛異常産3種混合不活化ワクチン', who: 'cow' }] },
     },
-    extraDz: [{ id: 'bansan', k: '繁殖治療', who: 'cow', label: '予定日を過ぎてもお産しない', what: '分娩誘発', g: [{ t: 'opt', n: 'PG', on: true }], note: 'PGを打つ前に、分娩予定日をもう一度確かめてください。' }],
+    extraDz: [{ id: 'bansan', k: '繁殖治療', who: 'cow', label: '予定日を過ぎてもお産しない', what: '分娩誘発', g: [{ t: 'opt', n: 'レジプロン', on: true, l: 'PG' }], note: 'PG（レジプロン）を打つ前に、分娩予定日をもう一度確かめてください。' }],
     tags: { 'マイシリン': ['pen'], 'メタカム2%注射液': ['nsaid'] },
   },
 };
@@ -12606,6 +12630,7 @@ function _vfSeedDrugs() {
     if (!ex) up['drugs/' + key] = { name, unit: x.unit, wdMeat: x.wd || 0, wdMilk: 0, farmEntry: true, preset: true, ...(x.wd === null ? { wdUnknown: true } : {}), ...(x.k ? { dosePerKg: x.k } : {}), route: x.r || '', usage: x.u || '' };
     done[key] = 1;
   });
+  if (_vfFP() && _vfFP() === VF_FARM.nagashima) Object.entries(d.drugs || {}).forEach(([id, v]) => { if (v && v.preset && v.name === 'PG' && !v.hidden) up['drugs/' + id + '/hidden'] = true; });   // ★ PG はレジプロンのこと（二重にしない）
   if (Object.keys(up).length || !(d.meta && d.meta.seeded && Object.keys(d.meta.seeded).length >= Object.keys(_vfSeedList()).length)) { up['meta/seeded'] = done; _vfWrite(up); }
 }
 function _vfDrugIdByName(name) { const D = Object.entries(_vfData().drugs || {}); let e = D.find(([, v]) => v && v.name === name);
@@ -12709,6 +12734,7 @@ function _vfCaution(names) {   // 選べるけれど注意
   const N = names.map(_vfTags);
   if (names.includes('アンピシリンゾル20%「KS」')) { const a = _vfAnimal((_vfF || {}).cow), dd = a && a.dob ? diffDays((_vfF || {}).date || today(), a.dob) : null; if (dd != null && dd > 183) return `アンピシリンゾル20%は、説明書で生後6か月を超える牛には使えないことになっています（この牛は生後${Math.floor(dd / 30.4)}か月）。ほかの抗生剤にしてください。`; }
   if (names.some(_vfIsEse)) { const r = _vfRecentEse(); if (r) return `この牛には ${fmtDate(r)} にイーエスイーを打っています（${diffDays((_vfF || {}).date || today(), r)}日前）。セレンは打ちすぎると中毒になるので、続けて打つかは獣医さんに確かめてください。`; }
+  if (N.some(t => t.includes('nsaid')) && _vfS('down') && !names.includes('硫酸カナマイシン注射液250')) return '消炎鎮痛剤（NSAID）は腎臓に負担がかかります。急激な脱水がある牛は、先に水分（電解質）をしっかり。腎臓の値が悪い牛には使わないでください。';
   if (names.includes('硫酸カナマイシン注射液250') && N.some(t => t.includes('nsaid'))) return 'カナマイシンと消炎鎮痛剤は、どちらも腎臓に負担がかかります。脱水している子牛は、先に水分（電解質）をしっかり。腎臓の値が悪い牛には使わないでください。';
   if (N.some(t => t.includes('quino')) && N.some(t => t.includes('nsaid'))) return 'キノロンの仲間（マルボ・バイトリル）と消炎鎮痛剤（NSAID）を一緒に使うと、まれにけいれんが出たという報告があります。';
   return '';
@@ -12940,7 +12966,7 @@ function _vfMedsTail(z) {
   {
     const C = _vfDzC(z.id), inList = new Set(); _vfGroups(z, F, true).forEach(g => (g.t === 'pair' ? [g.a, g.b] : g.t === 'pick' ? g.o : [g.n]).forEach(n => inList.add(n)));
     if (C.hide.length) h += `<div style="font-size:11px;color:var(--muted);margin:8px 0 4px;">外している薬</div>` + C.hide.map(n => `<div style="display:flex;align-items:center;gap:8px;border:1px dashed var(--border);border-radius:10px;padding:8px 10px;margin-bottom:6px;opacity:.7;"><span style="flex:1;">${E(n)}</span><button type="button" class="st-act" onclick="vfDzHide('${_vfJs(n)}',false)">戻す</button></div>`).join('');
-    h += `<div style="font-size:11px;color:var(--muted);margin:8px 0 4px;">「${E(z.label)}」のときに、いつも出す薬を足す</div><select onchange="vfDzAdd(this)" style="width:100%;font-size:16px;margin-bottom:8px;"><option value="">薬を選ぶ</option>${drugs.filter(([, v]) => !v.hidden && !inList.has(v.name)).map(([id, v]) => `<option value="${E(id)}">${E(v.name)}</option>`).join('')}</select>`;
+    h += `<div style="font-size:11px;color:var(--muted);margin:8px 0 4px;">「${E(z.label)}」のときに、いつも出す薬を足す</div><select onchange="vfDzAdd(this)" style="width:100%;font-size:16px;margin-bottom:8px;">${_vfOptsByCat(drugs.filter(([, v]) => !v.hidden && !inList.has(v.name)), '', '薬を選ぶ')}</select>`;
     h += `<button type="button" onclick="vfDzEdit()" style="width:100%;padding:10px;border-radius:10px;border:none;background:var(--accent);color:#000;font-weight:800;font-size:14px;cursor:pointer;">✓ 変え終わった</button>`;
     return h;
   }
@@ -12991,7 +13017,7 @@ function _vfMedsHTML() {
   (F.items || []).forEach((it, i) => {
     if (!it.man) return;
     const x = d.drugs[it.drugId];
-    const opts = '<option value="">薬を選ぶ</option>' + drugs.filter(([id, v]) => !v.hidden || id === it.drugId).map(([id, v]) => `<option value="${E(id)}"${id === it.drugId ? ' selected' : ''}>${E(_vfDisp(v.name))}（${E(v.unit || 'ml')}）</option>`).join('');
+    const opts = _vfOptsByCat(drugs.filter(([id, v]) => !v.hidden || id === it.drugId), it.drugId, '薬を選ぶ');
     const wt = +F.wt || 0, R = x ? _vfRangeMl(_vfRange(x.name), wt) : null, wd = x ? +x.wdMeat || 0 : 0, we = wd > 0 && F.date ? addDays(F.date, wd) : '';
     h += `<div style="border:1px solid var(--accent);border-radius:12px;padding:10px;margin-bottom:6px;background:var(--bg2);">
       <div style="display:flex;gap:6px;"><select class="vf-drug" data-i="${i}" onchange="vfDrugChg()" style="flex:1;font-size:16px;">${opts}</select><button type="button" class="st-act" onclick="vfDelRow(${i})">✕</button></div>
@@ -13037,7 +13063,7 @@ function renderFarmVet(cowId) {
   if (!_vfF.wt && _vfF.cow) { const a = _vfAnimal(_vfF.cow), w = a ? _vfWtOf(a.dob) : null; if (w) { _vfF.wt = String(w); _vfF.wtAuto = true; } }
   const F = _vfF, d = _vfData(), E = _stEsc, td = today();
   const drugs = Object.entries(d.drugs || {}).sort((a, b) => (a[1].name || '').localeCompare(b[1].name || '', 'ja'));
-  const dOpts = sel => '<option value="">薬品を選ぶ</option>' + drugs.filter(([id, x]) => !x.hidden || id === sel).map(([id, x]) => `<option value="${E(id)}"${id === sel ? ' selected' : ''}>${E(x.name)}（${E(x.unit || 'ml')}）</option>`).join('');
+  const dOpts = sel => _vfOptsByCat(drugs.filter(([id, x]) => !x.hidden || id === sel), sel, '薬品を選ぶ');
   const seg = (list, cur, key) => `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px;">${list.map(v => `<button type="button" onclick="vfSet('${key}','${v}')" style="flex:1;min-width:64px;padding:8px 4px;font-size:12px;font-weight:700;border-radius:7px;cursor:pointer;border:1px solid ${cur === v ? 'var(--info)' : 'var(--border)'};background:${cur === v ? 'var(--info)' : 'var(--bg3)'};color:${cur === v ? '#000' : 'var(--text)'};">${v}</button>`).join('')}</div>`;
   const lab = s => `<div style="font-size:11px;color:var(--muted);margin:2px 0 3px;">${s}</div>`;
   if (!VF_KUBUN.includes(F.kubun)) F.kubun = '治療';
@@ -38844,7 +38870,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120162';
+const APP_BUILD = '2026120165';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
