@@ -94,6 +94,7 @@
     if (s.autoNeg !== undefined) c.autoNegReinsem = !!s.autoNeg;
     if (s.colorSafe !== undefined) c.colorSafe = !!s.colorSafe;
     if (s.homeOpen !== undefined) c.homeOpen = !!s.homeOpen;
+    if (s.pregNR !== undefined) c.nonReturn = !!s.pregNR;   // ★ 2026/12/01：ノンリターン法（妊鑑しない）
     if (s.homeOpenDays !== undefined && +s.homeOpenDays > 0) c.homeOpenDays = +s.homeOpenDays;
     if (has('startTab')) c.startTab = s.startTab;
     if (Array.isArray(s.matBarns)) c.matBarns = s.matBarns.filter(Boolean);   // ★ 2026/12/01：産室（設定で選ぶ）
@@ -829,6 +830,7 @@ html.feat-barnlist .view-seg button{padding:5px 8px;}
     <button class="btn btn-secondary" style="width:100%;margin-bottom:14px;font-size:13px;" onclick="closeModal('modal-settings');switchTab('history')">📝 変更履歴を見る</button>
     <button class="btn btn-secondary" style="width:100%;margin-bottom:14px;font-size:13px;" onclick="closeModal('modal-settings');openFarmnoteImport()">📥 ファームノートのCSVから牛を取り込む</button>
     <button class="btn btn-secondary" style="width:100%;margin-bottom:14px;font-size:13px;" onclick="closeModal('modal-settings');openZaisekiImport()">📥 在籍牛の一覧（JA・改良組合などのエクセル）から取り込む</button>
+    <button id="drugexp-btn" class="btn btn-secondary" style="width:100%;margin-bottom:14px;font-size:13px;display:none;" onclick="closeModal('modal-settings');openDrugExport()">💊 薬品管理ツールの薬の一覧を書き出す（農家さん用の薬を決めるため）</button>
     <button class="btn btn-secondary" style="width:100%;margin-bottom:14px;font-size:13px;" onclick="closeModal('modal-settings');openFnStoryImport()">📋 ファームノートのストーリーを貼り付けて取り込む</button>
     <button class="btn btn-secondary only-noetcert" style="width:100%;margin-bottom:14px;font-size:13px;" onclick="closeModal('modal-settings');openEtShareIn()">🧬 獣医さんから渡された移植の記録を取り込む</button>
     <button class="btn btn-secondary" style="width:100%;margin-bottom:14px;font-size:13px;" onclick="closeModal('modal-settings');openVetRules()">💊 予定をチェックしたら薬品管理にも記録する（設定）</button>
@@ -3564,19 +3566,31 @@ const _store = (() => {
   catch(e) { return { getItem: k=>mem[k]||null, setItem: (k,v)=>{mem[k]=v;}, removeItem: k=>{delete mem[k];} }; }
   const ls = localStorage;
   const isQuota = e => e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014 || /quota/i.test(e.message || ''));
+  // ★ 2026/12/01：いっぱいのとき、この端末だけの控え（histLocal・taskJournal など）も片づける。
+  //   （前は古いバックアップと変更履歴しか消さず、控えが大きくなって本体の記録が保存できないことがあった）
+  const LOCAL_ONLY = ['histLocal', 'taskJournal', 'syncLostLog', '_diag_probe'];
   function free(writing) {
     const rm = [];
     for (let i = 0; i < ls.length; i++) { const k = ls.key(i); if (/^data_backup_/.test(k)) rm.push(k); }
+    LOCAL_ONLY.forEach(k => { if (k !== writing && ls.getItem(k) != null) rm.push(k); });
     rm.forEach(k => { try { ls.removeItem(k); } catch (e) {} });
     if (writing !== 'changeLog') { try { const c = ls.getItem('changeLog'); if (c && c.length > 50000) { const L = JSON.parse(c); ls.setItem('changeLog', JSON.stringify(L.slice(Math.floor(L.length / 2)))); } } catch (e) { try { ls.removeItem('changeLog'); } catch (_) {} } }
   }
+  const unsaved = new Map();   // 端末に書けなかった値（画面とクラウドへの送信には、これを使う）
+  function retryUnsaved() {
+    let ok = true;
+    unsaved.forEach((v, k) => { try { ls.setItem(k, v); unsaved.delete(k); } catch (e) { ok = false; } });
+    if (ok && !unsaved.size) { window._storeFull = false; document.getElementById('store-full-banner')?.remove(); }
+    return ok && !unsaved.size;
+  }
+  window._storeRetry = () => { free(''); try { ls.removeItem('changeLog'); } catch (e) {} const ok = retryUnsaved(); if (!ok) { const b = document.getElementById('store-full-msg'); if (b) b.textContent = '⚠ まだ入りません。この端末のほかのツール（同じアドレスのもの）の保存が大きい可能性があります。' + ((window.FARM_CFG && FARM_CFG.contactName) || '管理している人') + 'に連絡してください。入れた内容は、電波があればクラウドに送っています。'; } else { try { if (typeof saveToFirebase === "function") saveToFirebase(); } catch (e) {} } };
   function showFull() {
     window._storeFull = true;
     try { setSyncStatus('error'); } catch (e) {}
     if (document.getElementById('store-full-banner')) return;
     const d = document.createElement('div'); d.id = 'store-full-banner';
     d.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:99999;background:#7f1d1d;color:#fff;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.5;box-shadow:0 4px 16px rgba(0,0,0,.5);';
-    d.innerHTML = '⚠ この端末の保存場所がいっぱいで、いま入れた内容が保存できていません。電波のある所でページを開き直してください。直らないときは' + ((window.FARM_CFG && FARM_CFG.contactName) || '管理している人') + 'に連絡してください。 <button onclick="this.parentNode.remove()" style="margin-left:6px;background:#fff;color:#7f1d1d;border:none;border-radius:6px;padding:2px 8px;font-weight:700;">閉じる</button>';
+    d.innerHTML = '<span id="store-full-msg">⚠ この端末の保存場所がいっぱいです。いま入れた内容は、電波があればクラウドに送っています。<b>ページを開き直す前に</b>、下の「片づけて保存し直す」を押してください。</span><br><button onclick="window._storeRetry()" style="margin-top:6px;background:#fff;color:#7f1d1d;border:none;border-radius:6px;padding:4px 10px;font-weight:700;">片づけて保存し直す</button> <button onclick="this.parentNode.remove()" style="margin-top:6px;margin-left:6px;background:transparent;color:#fff;border:1px solid #fff;border-radius:6px;padding:4px 10px;">閉じる</button>';
     (document.body || document.documentElement).appendChild(d);
   }
   const watchLost = (k, oldS, newS) => {
@@ -3622,23 +3636,33 @@ const _store = (() => {
       ls.setItem('delMarks', JSON.stringify(T));
     } catch (e) { console.error('delMarks', e); }
   };
+  const cur = k => unsaved.has(k) ? unsaved.get(k) : ls.getItem(k);
   const st = {
-    getItem: k => ls.getItem(k),
-    removeItem: k => ls.removeItem(k),
+    getItem: k => cur(k),
+    removeItem: k => { unsaved.delete(k); ls.removeItem(k); },
+    // 端末に本当に書けているか（同期の base は、書けたものだけ進める）
+    persisted: k => !unsaved.has(k),
     setItem(k, v) {
-      if (k === 'tasks' || k === 'cows') watchLost(k, ls.getItem(k), v);
-      if (!window._syncWriting && TK.includes(k)) tombRec(k, ls.getItem(k), v);
+      if (k === 'tasks' || k === 'cows') watchLost(k, cur(k), v);
+      if (!window._syncWriting && TK.includes(k)) tombRec(k, cur(k), v);
       if (k === 'changeLog') v = _histCapStr(v);
-      try { ls.setItem(k, v); return; } catch (e) { if (!isQuota(e)) throw e; }
+      const done = () => { if (unsaved.delete(k) || unsaved.size) retryUnsaved(); };
+      try { ls.setItem(k, v); done(); return; } catch (e) { if (!isQuota(e)) throw e; }
       free(k);
-      try { ls.setItem(k, v); return; } catch (e) { if (!isQuota(e)) throw e; }
+      try { ls.setItem(k, v); done(); return; } catch (e) { if (!isQuota(e)) throw e; }
       if (k === 'changeLog') { try { ls.removeItem('changeLog'); } catch (e) {} return; }   // 履歴は消してでも、本体の記録を守る
-      try { ls.removeItem('changeLog'); ls.setItem(k, v); return; } catch (e) {}
+      try { ls.removeItem('changeLog'); ls.setItem(k, v); done(); return; } catch (e) {}
+      // ★ 2026/12/01：それでも書けないときは、値を手元のメモリに持っておく。
+      //   同期はこの値をクラウドに送るので、開き直しても（電波があれば）入れた記録は消えない。
+      //   （前は端末に古い値が残り、同期も古い値を送っていたため、入れた記録が消えることがあった）
+      unsaved.set(k, v);
       showFull();
       console.error('端末の保存場所がいっぱい:', k);
     }
   };
   // 開いたときに、大きくなりすぎた履歴と古いバックアップを片づける
+  // ★ 2026/12/01：この端末だけの控えも大きさで切る（新しい方を残す）
+  try { [['histLocal', 250000], ['taskJournal', 250000]].forEach(([k, max]) => { const c = ls.getItem(k); if (!c || c.length <= max) return; let L = JSON.parse(c); while (L.length && JSON.stringify(L).length > max) L = L.slice(Math.ceil(L.length / 4)); ls.setItem(k, JSON.stringify(L)); }); } catch (e) { try { ls.removeItem('histLocal'); ls.removeItem('taskJournal'); } catch (_) {} }
   try { const c = ls.getItem('changeLog'); if (c && c.length > _HIST_MAX_CHARS) ls.setItem('changeLog', _histCapStr(c)); } catch (e) { try { ls.removeItem('changeLog'); } catch (_) {} }
   try { for (let i = ls.length - 1; i >= 0; i--) { const k = ls.key(i); if (/^data_backup_v\d+$/.test(k)) { const v = ls.getItem(k); if (v && v.length > 100000) ls.removeItem(k); } } } catch (e) {}   // 昔の版の移行前コピーは消す（クラウドに毎日のバックアップがある）
   return st;
@@ -4352,6 +4376,7 @@ function _pregBase(cow, insemDate) { return _pregIsEt(cow, insemDate) ? addDays(
 function _pregStageOf(t) { return t && t.pregStage ? t.pregStage : null; }
 // ① 1回目の妊鑑（30日）の日付をそろえる ② 30日ごろ陽性なら45日の再妊鑑、？保留なら次の段階を1つ出す
 function syncPregStages() {
+  if (typeof _nrOn === 'function' && _nrOn()) return false;   // ★ ノンリターン法の農場は妊鑑の予定を作らない
   let changed = false; const td = today();
   // ① 1回目：まだ段階が決まっていない未完了の「妊娠鑑定」を、妊娠30日（ETは移植後23日）にそろえる
   tasks.forEach(t => {
@@ -6039,7 +6064,7 @@ function toggleTask(id) {
     // 繁殖舎へ戻す予定をチェック → 移動の画面（子牛も一緒に）を開き、記録したら済みにする
     if (task.action === '🏠 繁殖舎へ戻す') {
       task.done = false; task.doneAt = null; save(); renderAll();
-      openMoveDialog('cow', task.cowId, _breedBarnDefault(), null, task.id);   // ★ 繁殖舎がいくつもあっても選べる。子牛も一緒に移すか選べる
+      openMoveDialog('cow', task.cowId, _backBarnFor(cows.find(c => c.id === task.cowId)), null, task.id);   // ★ 繁殖舎がいくつもあっても選べる。子牛も一緒に移すか選べる
       return;
     }
     // ET実施タスクをチェック → 種付けタブと同じ記録画面（処置追加・ET）を開く
@@ -7883,7 +7908,11 @@ function undoStopDonor(cowId, idx) {
 function cowDisplayStatus(cow) {
   if (!cow) return { key: 'open', label: '空胎' };
   const ev = [...(cow.events || [])].sort((a, b) => b.date.localeCompare(a.date));
-  if (cow.status === 'pregnant') return { key: 'pregnant', label: '妊娠中' };
+  if (cow.status === 'pregnant') {
+    // ★ 2026/12/01：ノンリターン法で受胎とみなした牛：授精から21日（ETは14日）までは「再発待ち」
+    if (cow._nr && _nrOn()) { const isEt = (cow.events || []).some(e => e.type === 'et_done' && e.date === cow._nr); const left = (isEt ? 14 : 21) - diffDays(today(), cow._nr); if (left > 0) return { key: 'wait', label: `再発待ち（${isEt ? 'ET' : 'AI'} ${fmtDate(cow._nr).slice(5)}・あと${left}日）` }; return { key: 'pregnant', label: '妊娠中（再発なし）' }; }
+    return { key: 'pregnant', label: '妊娠中' };
+  }
   // estrus_et は「自然発情→ET」の発情確認日（プログラム開始）で、移植そのものではないので授精に数えない
   const lastAiEt = ev.find(e => ['ai_done', 'et_done', 'estrus_ai'].includes(e.type));
   const hasPregRes = lastAiEt && ev.some(e => (e.type === 'preg_positive' || e.type === 'preg_negative') && e.date > lastAiEt.date && (!e.insemDate || e.insemDate === lastAiEt.date));
@@ -12437,6 +12466,26 @@ function renderFarmVet(cowId) {
       <div style="font-size:10px;color:var(--muted);margin-top:4px;">休薬日数（食肉）は薬の説明書の日数を入れてください。投薬日から数えて、出荷できない日がわかります。</div>
     </div>`;
 }
+
+// ★ 2026/12/01：薬品管理ツールの薬の一覧を書き出す（小原農場だけ）。チャットに貼って、農家さんに配る置き薬のセットを決めるため
+function openDrugExport() {
+  const D = (_vetData && _vetData.drugs) || {};
+  const L = Object.values(D).filter(d => d && d.name).sort((a, b) => String(a.category || '').localeCompare(String(b.category || ''), 'ja') || String(a.name).localeCompare(String(b.name), 'ja'));
+  if (!L.length) { appAlert('薬品管理ツールの薬が読み込めていません。少し待ってから、もう一度押してください。'); return; }
+  const rg = r => r ? ['geki:劇', 'doku:毒', 'shitei:指定', 'yoshiji:要指示', 'kijun:基準'].filter(x => r[x.split(':')[0]]).map(x => x.split(':')[1]).join('/') : '';
+  const cl = v => String(v == null ? '' : v).replace(/[\t\n\r]+/g, ' ').trim();
+  const txt = ['薬品名\t分類\t単位\tmL/kg\t経路\t休薬食肉\t規制\t抗菌系統\t効能\t用法'].concat(L.map(d => [d.name, d.category, d.unit, d.dosePerKg || '', d.route, d.wdMeat || 0, rg(d.regulation), d.abxSystem, d.indication, d.usage].map(cl).join('\t'))).join('\n');
+  document.getElementById('drugexp-modal')?.remove();
+  const w = document.createElement('div'); w.id = 'drugexp-modal';
+  w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:12px;';
+  w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:520px;max-height:92vh;max-height:92dvh;overflow:auto;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b>💊 薬の一覧（${L.length}品）</b><button class="modal-close" onclick="document.getElementById('drugexp-modal').remove()">✕</button></div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">コピーしてチャットに貼ってください。在庫数・値段は入っていません。</div>
+    <textarea id="drugexp-txt" readonly style="width:100%;height:40vh;font-size:11px;">${_stEsc(txt)}</textarea>
+    <button class="btn btn-primary" style="width:100%;margin-top:8px;" onclick="const t=document.getElementById('drugexp-txt');t.select();try{navigator.clipboard.writeText(t.value);this.textContent='コピーしました';}catch(e){document.execCommand('copy');this.textContent='コピーしました';}">📋 コピー</button>
+  </div>`;
+  document.body.appendChild(w);
+}
 function addFarmDrug() {
   const name = (document.getElementById('vf-dname').value || '').trim();
   if (!name) { alert('薬品の名前を入れてください'); return; }
@@ -13724,7 +13773,8 @@ function _taskJournalOnSave() {
   const now = new Date().toISOString(), lim = new Date(Date.now() - 4 * 86400000).toISOString();
   add.forEach(j => L.push({ t: now, o: JSON.parse(j) }));
   L = L.filter(x => x.t >= lim).slice(-3000);
-  try { localStorage.setItem('taskJournal', JSON.stringify(L)); } catch (e) { try { localStorage.setItem('taskJournal', JSON.stringify(L.slice(-800))); } catch (e2) {} }
+  let js = JSON.stringify(L); while (L.length && js.length > 250000) { L = L.slice(Math.ceil(L.length / 4)); js = JSON.stringify(L); }   // ★ 2026/12/01：大きさでも切る
+  try { localStorage.setItem('taskJournal', js); } catch (e) { try { localStorage.removeItem('taskJournal'); } catch (e2) {} }
 }
 function _histOnSave() {
   if (!_histSnap) { _histReset(); return; }
@@ -13749,7 +13799,7 @@ function _histOnSave() {
   const L = _histLoad().filter(e => e.t >= lim).concat(add);
   _store.setItem('changeLog', JSON.stringify(L.slice(-1500)));
   // ★ 2026/11/21b：この端末だけの控え（4日分・同期しない）。クラウドの履歴が書きかえられても、ここから取り戻せる
-  try { const l4 = new Date(Date.now() - 4 * 86400000).toISOString(); let H = JSON.parse(localStorage.getItem('histLocal') || '[]') || []; H = H.filter(e => e && e.t >= l4).concat(add.filter(e => e.k === 'cows' || e.k === 'calves' || e.k === 'calvingRecords')); localStorage.setItem('histLocal', JSON.stringify(H.slice(-600))); } catch (e) {}
+  try { const l4 = new Date(Date.now() - 4 * 86400000).toISOString(); let H = JSON.parse(localStorage.getItem('histLocal') || '[]') || []; H = H.filter(e => e && e.t >= l4).concat(add.filter(e => e.k === 'cows' || e.k === 'calves' || e.k === 'calvingRecords')).slice(-600); let hs = JSON.stringify(H); while (H.length && hs.length > 250000) { H = H.slice(Math.ceil(H.length / 4)); hs = JSON.stringify(H); } localStorage.setItem('histLocal', hs); } catch (e) { try { localStorage.removeItem('histLocal'); } catch (_) {} }
 }
 const _HIST_EV = { calving: '分娩', ai_done: 'AI', et_done: 'ET', estrus_ai: '発情・AI', estrus_et: '発情（ET用）', preg_positive: '妊鑑＋', preg_negative: '妊鑑−', abortion: '流産', miscarriage: '流産', treatment: '処置', cidr_ai_start: 'CIDRプログラム', donor_et_start: 'ドナー', estrus: '発情' };
 const _HIST_FIELD = { status: '状態', calvingDate: '最終分娩日', dueDate: '分娩予定日', lactation: '産次', name: '名前', memo: 'メモ', breed: '品種', nationalId: '個体識別番号', role: '役割', tags: 'タグ', genomic: 'ゲノミック', sex: '性別', dob: '生年月日', sire: '父', damId: '母', earTagId: '耳標', authCertIssued: '証明書発行', isBreedingCandidate: '繁殖候補', location: '場所', date: '日付', twin: '双子', insemDate: '授精日', insemType: '授精種別' };
@@ -14174,6 +14224,7 @@ async function openSyncDiag() {
   let free = '?'; try { const big = 'x'.repeat(500000); localStorage.setItem('_diag_probe', big); localStorage.removeItem('_diag_probe'); free = 'あと50万字以上入る'; } catch (e) { try { localStorage.removeItem('_diag_probe'); } catch (_) {} free = '⚠ ほぼいっぱい'; }
   L.push('この端末の版: ' + window.APP_BUILD + ' ／ いちばん新しい版: ' + cb + (cb > window.APP_BUILD ? '　⚠ この端末は古い版です' : ''));
   L.push('保存場所: ' + Math.round(total / 1000) + '千字（' + n + '項目）・' + free + (window._storeFull ? '・⚠ 保存できなかったことがある' : ''));
+  try { const S = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); S.push([k, (localStorage.getItem(k) || '').length]); } S.sort((a, b) => b[1] - a[1]); L.push('　大きいもの: ' + S.slice(0, 8).map(x => x[0] + ' ' + Math.round(x[1] / 1000) + '千').join('・')); } catch (e) {}
   L.push('同期: ' + ((document.getElementById('sync-status') || {}).textContent || '?') + (window._fbOnline === false ? '（電波なし）' : ''));
   try {
     const db = window._fbDb, p = window._DATA_PATH;
@@ -27283,6 +27334,7 @@ function printCerts() {
 // ===== SETTINGS =====
 function openModal(id) {
   if (id === 'modal-settings') { try { renderAdvisorSetting(); } catch (e) {} }
+  if (id === 'modal-settings') { try { const b = document.getElementById('drugexp-btn'); if (b) b.style.display = (!_vfOn() && _vetData && _vetData.drugs && Object.keys(_vetData.drugs).length) ? '' : 'none'; } catch (e) {} }
   // 確認ダイアログが開いたまま別のモーダルを開く場合は先に閉じる
   if (id !== 'modal-confirm') {
     const confirmEl = document.getElementById('modal-confirm');
@@ -29873,6 +29925,16 @@ function _maternityBarns() { const B = getBarns(), C = (window.FARM_CFG || {}).m
 function _isMaternity(to) { return !!to && (to === '産室' || _maternityBarns().includes(to)); }
 // 産室から戻す先（繁殖舎）。「繁殖」「親牛」が入る牛舎があればそれ（いくつあっても、移動の画面で選べる）
 function _breedBarnDefault() { const B = getBarns().filter(b => !_isMaternity(b)), S = (window.FARM_CFG || {}).backBarn; if (S && B.includes(S)) return S; return B.find(b => /繁殖/.test(b)) || B.find(b => /親牛|成牛/.test(b)) || '繁殖舎'; }
+// ★ 2026/12/01：産室から戻すとき、はじめに選ばれる牛舎 = 産室に入る前にいた牛舎（なければ設定の牛舎）
+function _backBarnFor(cow) {
+  try {
+    const B = getBarns(), M = cow ? cowMoves(cow) : [];
+    let i = M.length - 1; while (i >= 0 && _isMaternity(M[i].to)) i--;
+    const prev = i >= 0 && M.length && _isMaternity(M[M.length - 1].to) ? M[i].to : '';
+    if (prev && B.includes(prev) && !_isMaternity(prev)) return prev;
+  } catch (e) {}
+  return _breedBarnDefault();
+}
 function cowMoves(cow) { return (cow.events || []).map((e, i) => ({ ...e, _idx: i })).filter(e => e.type === 'move').sort((a, b) => a.date.localeCompare(b.date)); }
 function cowLocation(cow) { const m = cowMoves(cow); return m.length ? m[m.length - 1].to : ''; }
 // ★ 2026/11/20：体格（1小〜5大）をあとから直す。生まれた時と、育成舎①・育成舎②・出荷へ移したときの体格
@@ -29990,7 +30052,8 @@ function openMoveDialog(kind, id, defTo, idx, taskId) {
   const esc = _stEsc;
   const cur = idx != null ? (kind === 'calf' ? (obj.moves || [])[idx] : (obj.events || [])[idx]) : null;
   const from = kind === 'calf' ? calfLocation(obj) : cowLocation(obj);
-  const dests = [...getBarns(), ...(kind === 'calf' ? ['出荷'] : [])];
+  let dests = [...getBarns(), ...(kind === 'calf' ? ['出荷'] : [])];
+  try { if (kind === 'cow' && _isMaternity(from)) dests = dests.filter(b => !_isMaternity(b)).concat(dests.filter(b => _isMaternity(b))); } catch (e) {}   // ★ 産室から戻すときは、産室以外を先に並べる
   const label = kind === 'calf' ? (obj.earTagId || (obj.nationalId ? '個体' + String(obj.nationalId).slice(-4) : '子牛')) : `${obj.id} ${cowDisplayName(obj.id) || ''}`;
   window._mv = { kind, id, idx, taskId, to: cur ? cur.to : (defTo || ''), score: cur ? Number(cur.score) || 0 : 0 };
   // 産室から戻すときに一緒に動かせる子牛（この母牛の子で、生まれてから60日以内・まだ育成に出ていない）
@@ -30164,9 +30227,55 @@ function closeStalePregTasks() {
     if (later || neg || firstDone) { t.done = true; t.doneAt = t.doneAt || new Date().toISOString(); t.autoClosed = later ? (nextIns !== '9999' && nextIns <= today() ? 'そのあと授精・移植したため' : '再発情が来たため') : neg ? '陰性が出たため' : '結果が入っているため'; t._mt = Date.now(); }
   });
 }
+
+// ★ 2026/12/01：ノンリターン法（妊娠鑑定をしない農場・設定 nonReturn）
+//   ・妊娠鑑定のタスクは出さない（まだの分は消す）。再発情確認（AI 21・42日後、ET 14・35日後）は出す
+//   ・最後の授精のあと再発情（発情の記録）・陰性・流産がなければ受胎とみなし、その授精から分娩予定日を出して
+//     「分娩予定」「産室移動」のタスクを入れる。授精し直したら、新しい授精の日で書きかえる
+//   ・受胎とみなした牛には _nr（もとにした授精日）を付ける。妊鑑で妊娠とした牛（_nr なし）は変えない
+function _nrOn() { return !!(window.FARM_CFG && FARM_CFG.nonReturn); }
+function syncNonReturn() {
+  if (!_nrOn()) return;
+  const T = today(), rid = () => Math.random().toString(36).slice(2);
+  // 妊娠鑑定のタスク（まだのもの）は出さない
+  tasks = tasks.filter(t => t.done || !/妊娠鑑定/.test(t.action || ''));
+  const dropDue = id => { tasks = tasks.filter(t => !(t.cowId === id && !t.done && (t.action === '分娩予定' || t.action === '🏠 産室移動'))); };
+  (cows || []).forEach(cow => {
+    const ev = cow.events || [];
+    const lastCalv = [cow.calvingDate || '', ...ev.filter(e => e.type === 'calving').map(e => e.date)].sort().pop() || '';
+    const ins = ev.filter(e => ['ai_done', 'et_done', 'estrus_ai'].includes(e.type) && !e.donorAI && e.date && (!lastCalv || e.date > lastCalv)).sort((a, b) => a.date.localeCompare(b.date)).pop();
+    if (!ins) { if (cow._nr && cow.status === 'pregnant' && (!cow.dueDate || cow.dueDate > T)) { cow.status = 'open'; cow.dueDate = null; dropDue(cow.id); } if (cow._nr && cow.status !== 'pregnant') delete cow._nr; return; }
+    const isEt = ins.type === 'et_done';
+    // 再発情確認のタスク（この授精の分がなければ足す。古すぎる分は足さない）
+    (isEt ? [14, 35] : [21, 42]).forEach((dd, i) => {
+      const d = addDays(ins.date, dd); if (d < addDays(T, -7)) return;
+      if (tasks.some(t => t.cowId === cow.id && /再発情確認/.test(t.action || '') && Math.abs(diffDays(t.date, d)) <= 4)) return;
+      tasks.push({ id: rid(), cowId: cow.id, date: d, action: '再発情確認', detail: `${isEt ? '移植' : 'AI'}（${fmtDate(ins.date)}）の${dd}日後${i ? '（2回目）' : ''} 発情が来ないか確認`, color: '#60a5fa', priority: 'mid', done: false, insemDate: ins.date });
+    });
+    // この授精のあとに、発情・陰性・流産があれば受胎ではない
+    const ended = ev.some(e => e.date > ins.date && ((['estrus', 'heat', 'estrus_et'].includes(e.type) && diffDays(e.date, ins.date) >= 5) || e.type === 'preg_negative' || e.type === 'abortion' || e.type === 'miscarriage'));
+    if (ended) {
+      const hd = ev.filter(e => e.date > ins.date && ['estrus', 'heat', 'estrus_et'].includes(e.type)).map(e => e.date).sort()[0];
+      if (hd) tasks.forEach(t => { if (!t.done && t.cowId === cow.id && /再発情確認/.test(t.action || '') && t.date > ins.date) { t.done = true; t.doneAt = new Date().toISOString(); t.autoClosed = '再発情が来たため'; } });
+      if (cow._nr) { if (cow.status === 'pregnant') { cow.status = 'open'; cow.dueDate = null; cow.twin = false; } dropDue(cow.id); delete cow._nr; } return; }
+    // 妊鑑で妊娠とした牛はそのまま（その妊娠よりあとに授精し直していれば書きかえる）
+    if (cow.status === 'pregnant' && !cow._nr && cow.dueDate && ins.date <= addDays(cow.dueDate, -270)) return;
+    if (cow.dueManual && cow._nr === ins.date) return;
+    const due = addDays(ins.date, isEt ? 278 : 285);
+    if (cow._nr === ins.date && cow.status === 'pregnant' && cow.dueDate === due && tasks.some(t => t.cowId === cow.id && t.action === '分娩予定' && t.date === due)) return;
+    cow.status = 'pregnant'; cow.dueDate = due; cow._nr = ins.date; delete cow.dueManual;
+    dropDue(cow.id);
+    const days = +((window.FARM_CFG || {}).sanshitsuDays) || 10;
+    if (due >= addDays(T, -30)) {
+      if ((window.FARM_CFG || {}).sanshitsuTask !== false) tasks.push({ id: rid(), cowId: cow.id, date: addDays(due, -days), action: '🏠 産室移動', detail: `分娩予定日（${fmtDate(due)}）の${days}日前・最後の${isEt ? '移植' : '授精'} ${fmtDate(ins.date)} から（再発なし）`, color: '#a78bfa', priority: 'high', done: false, timeOfDay: '' });
+      tasks.push({ id: rid(), cowId: cow.id, date: due, action: '分娩予定', detail: `分娩予定日（${fmtDate(due)}）・最後の${isEt ? '移植' : '授精'} ${fmtDate(ins.date)} から（再発なし）`, color: '#a78bfa', priority: 'high', done: false });
+    }
+  });
+}
 function closeEndedPregTasks() {
   let changed = false;
   try { closeStalePregTasks(); } catch (e) { console.error('closeStalePregTasks', e); }
+  try { syncNonReturn(); } catch (e) { console.error('syncNonReturn', e); }
   const byCow = new Map(cows.map(c => [c.id, c]));
   tasks.forEach(t => {
     if (t.done || !t.date || (t.action !== '分娩予定' && t.action !== '🏠 産室移動')) return;
@@ -37766,12 +37875,14 @@ function _syncSetBase(k, str) {
 // ★ 2026/11/18：base（そろえた時の指紋）が端末に保存できないときは、古い base を残さない。
 //   古い base が残ると、次に開いたとき「手元で消した・戻した」と取りちがえて、ほかの端末で入れた記録（チェック・移動など）を消してしまう
 function _syncSaveBase() {
-  try { localStorage.setItem('_syncBase', JSON.stringify(_syncBase)); }
+  // ★ 2026/12/01：端末に書けていない記録の base は端末に残さない（開き直したとき、手元の古い値を「消した」と取りちがえないように）
+  let B = _syncBase; try { if (_store.persisted && Object.keys(B).some(k => !_store.persisted(k))) { B = {}; Object.keys(_syncBase).forEach(k => { if (_store.persisted(k)) B[k] = _syncBase[k]; }); } } catch (e) {}
+  try { localStorage.setItem('_syncBase', JSON.stringify(B)); }
   catch (e) { try { localStorage.removeItem('_syncBase'); } catch (_) {} console.warn('同期：base を保存できませんでした（保存場所がいっぱい）'); }
 }
 function _syncDropBase(k) { delete _syncBase[k]; delete _syncedStr[k]; _syncSaveBase(); }
 // 手元に書いたものが本当に保存されたか
-function _storeOK(k, v) { try { return _store.getItem(k) === v; } catch (e) { return false; } }
+function _storeOK(k, v) { try { return _store.getItem(k) === v && (!_store.persisted || _store.persisted(k)); } catch (e) { return false; } }
 // 3方向マージ。base は指紋（_syncDigest）
 function syncMerge3(k, base, remoteStr, localStr) {
   if (remoteStr === localStr) return localStr;
@@ -38039,7 +38150,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120109';
+const APP_BUILD = '2026120114';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -38183,7 +38294,7 @@ function saveToFirebase() {
         }
         else if (now !== lv) setTimeout(() => { try { saveToFirebase(); } catch (e) {} }, 100);   // 送っている間に手元がまた変わった
         const cur2 = _store.getItem(k);
-        if (cur2 === vs || _storeOK(k, cur2)) _syncSetBase(k, vs); else _syncDropBase(k);
+        if ((cur2 === vs && (!_store.persisted || _store.persisted(k))) || _storeOK(k, cur2)) _syncSetBase(k, vs); else _syncDropBase(k);
         done();
       }, false);
     });
@@ -39017,7 +39128,9 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
   }
   window.nuiRenderHome = renderHome;
   // ---------- ★ 2026/11/29：🏠 繁殖の状態（空胎の牛が一目でわかる）。設定 homeOpen（長島牧場は最初から出す） ----------
-  let HO_ALL = false; window.nuiHoAll = function () { HO_ALL = !HO_ALL; renderHome(); };
+  let HO_ALL = false; window.nuiHoAll = function () { if (HO_G !== 'open') { HO_G = 'open'; HO_ALL = false; } else HO_ALL = !HO_ALL; renderHome(); };
+  // ★ 2026/12/01：「妊鑑待ち」「妊娠中」を押すと、このカードの中でその牛の一覧に切りかえる（前はお産予定の画面に飛んでいた）
+  let HO_G = 'open'; window.nuiHoGrp = function (g) { HO_G = HO_G === g ? 'open' : g; HO_ALL = false; renderHome(); };
   // ★ 2026/11/29（後の指示を優先）：よく使うボタン「🐄 繁殖の状態」を押すと、ホームでこのカードが開く（もう一度押すと閉じる）
   //   ボタンに入れているときは、ふだんはカードを出さない（押したときだけ開く）。ボタンに入れていなければ設定 homeOpen のとおり
   let HO_SHOW = false; try { HO_SHOW = localStorage.getItem('_hoShow') === '1'; } catch (e) {}
@@ -39037,10 +39150,16 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     const total = G.open.length + G.wait.length + G.preg.length; if (!total) return '';
     const box = (n, l, js, on) => `<div class="nui-a" onclick="${js}" style="border:${on ? '2px solid #4ade80' : '1px solid #2a3050'};border-radius:10px;padding:6px 4px;text-align:center;"><div class="nui-mono" style="font-size:22px;font-weight:900;">${n}</div><div style="font-size:12px;color:#cbd5e1;">${l}</div></div>`;
     const L = HO_ALL || full ? G.open : G.open.slice(0, 3);
+    const lastIns = c => (c.events || []).filter(e => ['ai_done', 'et_done', 'estrus_ai'].includes(e.type) && !e.donorAI).map(e => ({ d: e.date, t: e.type === 'et_done' ? 'ET' : 'AI' })).sort((a, b) => a.d.localeCompare(b.d)).pop();
+    const row = (c, right) => `<div class="nui-a" onclick="showCowDetail('${jsq(c.id)}')" style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid rgba(255,255,255,.06);font-size:13px;"><span style="min-width:0;"><span class="nui-mono" style="font-weight:700;">${esc(c.id)}</span> <span style="color:#4ade80;">${esc(nm(c.id))}</span></span><span style="white-space:nowrap;color:#cbd5e1;">${right}</span></div>`;
+    const waitL = G.wait.map(c => ({ c, li: lastIns(c) })).sort((a, b) => ((a.li && a.li.d) || '').localeCompare((b.li && b.li.d) || ''));
+    const pregL = G.preg.slice().sort((a, b) => String(a.dueDate || '9').localeCompare(String(b.dueDate || '9')));
+    const grpHTML = HO_G === 'wait' ? `<div style="font-size:12px;color:#94a3b8;margin-bottom:2px;">${_nrOn() ? '再発待ち' : '妊鑑待ち'}の牛（授精・移植が早い順）</div>${waitL.map(o => row(o.c, o.li ? `${o.li.t} ${fmtDateShort(o.li.d)}・${diffDays(T, o.li.d)}日目` : '')).join('') || '<div style="font-size:13px;color:#94a3b8;">いません</div>'}`
+      : HO_G === 'preg' ? `<div style="font-size:12px;color:#94a3b8;margin-bottom:2px;">妊娠中の牛（分娩予定が早い順）</div>${pregL.map(c => row(c, c.dueDate ? `分娩予定 ${fmtDateShort(c.dueDate)}` : '')).join('') || '<div style="font-size:13px;color:#94a3b8;">いません</div>'}<div class="nui-a" onclick="switchTab('preg')" style="font-size:12px;color:#94a3b8;padding-top:6px;">お産予定の画面を開く ›</div>` : '';
     return `<section class="nui-card" id="nui-hostat" style="padding:12px 14px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><span style="font-size:14px;font-weight:700;">🐄 繁殖の状態　${total}頭</span>${inSc ? '<button class="nui-chip" style="font-size:11px;padding:3px 10px;" onclick="nuiRepro()">閉じる</button>' : ''}</div>
-      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:8px;">${box(G.open.length, '空胎', full ? '' : 'nuiHoAll()', true)}${box(G.wait.length, '妊鑑待ち', "switchTab('preg')")}${box(G.preg.length, '妊娠中', "switchTab('preg')")}</div>
-      ${G.open.length ? `<div style="font-size:12px;color:#94a3b8;margin-bottom:2px;">空胎の牛（分娩から長い順）</div>
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:8px;">${box(G.open.length, '空胎', full ? '' : 'nuiHoAll()', HO_G === 'open')}${box(G.wait.length, _nrOn() ? '再発待ち' : '妊鑑待ち', "nuiHoGrp('wait')", HO_G === 'wait')}${box(G.preg.length, '妊娠中', "nuiHoGrp('preg')", HO_G === 'preg')}</div>
+      ${grpHTML ? grpHTML : G.open.length ? `<div style="font-size:12px;color:#94a3b8;margin-bottom:2px;">空胎の牛（分娩から長い順）</div>
       ${L.map(o => `<div class="nui-a" onclick="showCowDetail('${jsq(o.c.id)}')" style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid rgba(255,255,255,.06);font-size:13px;">
         <span style="min-width:0;"><span class="nui-mono" style="font-weight:700;">${esc(o.c.id)}</span> <span style="color:#4ade80;">${esc(nm(o.c.id))}</span></span>
         <span style="white-space:nowrap;">${o.days != null ? `<span style="${o.days > LIM ? 'color:#fbbf24;font-weight:700;' : 'color:#cbd5e1;'}">分娩から ${o.days}日</span>・` : ''}<span style="color:${/ドナー|プログラム/.test(o.tag) ? '#93c5fd' : '#94a3b8'};">${esc(o.tag)}</span></span></div>`).join('')}
@@ -41637,7 +41756,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       certName: String(sg[2] || '').replace(/^氏[\s　]*名[\s　]*/, '').replace(/[\s　]*㊞[\s　]*$/, '') || f.vetNameSpaced || f.ownerSpaced || '',
       otherFarms: ft.extInsem !== false, carryIn: false, extAiPreg: !!c.extAiPreg,
       aiCertWhen: c.aiCertWhen || 'birth', etCert: ft.etCert !== false, etCertWhen: c.etCertWhen || 'birth',
-      pregAi: (pg.ai || [45])[0], pregEt: ((pg.et || [45])[0]) - 7, preg2: (pg.ai || []).length > 1 || (pg.et || []).length > 1,
+      pregNR: !!c.nonReturn, pregAi: (pg.ai || [45])[0], pregEt: ((pg.et || [45])[0]) - 7, preg2: (pg.ai || []).length > 1 || (pg.et || []).length > 1,
       preg2Ai: (pg.ai || [])[1] || '', preg2Et: (pg.et || [])[1] ? pg.et[1] - 7 : '',   // 空欄＝2回目はしない
       matBarns: Array.isArray(c.matBarns) ? c.matBarns.slice() : barns.filter(b => /産室|分娩室|分娩房/.test(b)), backBarn: c.backBarn || '',
       barns, calfBarn: Array.isArray(c.calfBarn) ? c.calfBarn.slice() : (c.calfBarn ? [c.calfBarn] : (barns.filter(b => /子牛/.test(b)).slice(0, 1))), colorSafe: !!c.colorSafe, homeOpen: _homeOpenOn(), homeOpenDays: +c.homeOpenDays || 60, vetLink: !!((window.farmTargets || {})._vetShareUrl),
@@ -41704,12 +41823,12 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       ${W.fattening && W.caBop ? num('caBop1', '1回目　', 'か月齢') + hint('2回目は1回目の4週間後に出します（ラベル：3〜4週間の間隔で2回。初発情を抑えるなら1回目4〜13か月齢・2回目5〜14か月齢）') + num('caBopEvery', '3回目からの追加　2回目から', 'か月ごと') + hint('追加しないなら空欄。追加は「発情を抑えたい日の2週間前に1mL」です。保留（繁殖候補）の雌には出しません') : ''}
       ${q('🏠 牛舎の移動')}${(W.caMoves || []).map(mr).join('')}<button type="button" class="fsw-add" onclick="_fsw.arrAdd('caMoves',{d:'',b:''})">＋ 移動を足す</button>`;
     }
-    if (P === 5) return `${q('ふだん妊娠鑑定をするのは？')}${num('pregAi', '人工授精のあと', '日目')}${num('pregEt', '移植のあと', '日目')}${hint('この日に「妊娠鑑定」のタスクが出ます')}
-      ${q('2回目の確認もしますか？')}${seg('preg2', 'する', 'しない')}${W.preg2 ? num('preg2Ai', '人工授精のあと', '日目') + num('preg2Et', '移植のあと', '日目') + hint('片方だけするときは、しない方を空欄にしてください') : ''}`;
+    if (P === 5) return `${q('妊娠はどうやって確かめますか？')}${seg('pregNR', '妊娠鑑定をする', 'ノンリターン法（妊鑑しない）', false, true)}${W.pregNR ? hint('妊娠鑑定のタスクは出しません。再発情の確認（授精の21日後・42日後、移植の14日後・35日後）は出します。<br>授精したあと発情が来なければ、いちばん最後の授精から分娩予定日を出して、分娩予定と産室移動のタスクを入れます。もう一度授精したら、新しい授精の日で予定を書きかえます。発情が来たときは、記録すれば予定を消します。') : `${q('ふだん妊娠鑑定をするのは？')}${num('pregAi', '人工授精のあと', '日目')}${num('pregEt', '移植のあと', '日目')}${hint('この日に「妊娠鑑定」のタスクが出ます')}
+      ${q('2回目の確認もしますか？')}${seg('preg2', 'する', 'しない')}${W.preg2 ? num('preg2Ai', '人工授精のあと', '日目') + num('preg2Et', '移植のあと', '日目') + hint('片方だけするときは、しない方を空欄にしてください') : ''}`}`;
     return `${q('牛舎の名前')}<div class="fsw-row">${(W.barns || []).map((b, i) => `<span class="fsw-barn">${E(b)} <button type="button" onclick="_fsw.barnDel(${i})">✕</button></span>`).join('')}<button type="button" class="fsw-add" onclick="_fsw.barnAdd()">＋ 足す</button></div>
       ${(W.barns || []).length ? `${q('子牛がいる牛舎（いくつでも）')}<div class="fsw-row">${W.barns.map(b => `<label class="fsw-chk"><input type="checkbox" ${(Array.isArray(W.calfBarn) ? W.calfBarn : [W.calfBarn]).includes(b) ? 'checked' : ''} onchange="_fsw.cbarn('${E(String(b).replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}',this.checked)"> ${E(b)}</label>`).join('')}</div>${hint('ここにえらんだ牛舎にいる子牛は「いま飼っている子」。ほかの牛舎へ移すと離乳（移動済み）になります')}` : ''}
       ${(W.barns || []).length ? `${q('🏠 産室（お産のときに入れる牛舎・いくつでも）')}<div class="fsw-row">${W.barns.map(b => `<label class="fsw-chk"><input type="checkbox" ${(W.matBarns || []).includes(b) ? 'checked' : ''} onchange="_fsw.mbarn('${E(String(b).replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}',this.checked)"> ${E(b)}</label>`).join('')}</div>${hint('「産室移動」の予定にチェックしたとき、ここで選んだ牛舎に入れます。2つ以上選ぶと、チェックしたときにどれに入れたか選べます')}
-      ${q('お産から10日たったら、親子をどこへ戻しますか？（最初に選ばれる牛舎）')}<div class="fsw-row">${W.barns.filter(b => !(W.matBarns || []).includes(b)).map(b => `<label class="fsw-chk"><input type="radio" name="fsw-back" ${W.backBarn === b ? 'checked' : ''} onchange="_fsw.val('backBarn','${E(String(b).replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}')"> ${E(b)}</label>`).join('')}</div>${hint('「繁殖舎へ戻す」の予定にチェックしたときに最初に選ばれます。そのときにほかの牛舎も選べます')}` : ''}
+      ${q('お産から10日たったら、親子をどこへ戻すことが多いですか？')}<div style="font-size:12px;color:var(--muted);margin:-2px 0 6px;">「繁殖舎へ戻す」にチェックすると、毎回どの牛舎に戻したか選べます。はじめは、その牛が産室に入る前にいた牛舎が選ばれています（前にいた牛舎の記録がない牛は、ここで選んだ牛舎）。</div>${''}<div class="fsw-row">${W.barns.filter(b => !(W.matBarns || []).includes(b)).map(b => `<label class="fsw-chk"><input type="radio" name="fsw-back" ${W.backBarn === b ? 'checked' : ''} onchange="_fsw.val('backBarn','${E(String(b).replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}')"> ${E(b)}</label>`).join('')}</div>${hint('「繁殖舎へ戻す」の予定にチェックしたときに最初に選ばれます。そのときにほかの牛舎も選べます')}` : ''}
       ${q('🏠 ホームに「繁殖の状態」（空胎の牛）を出しますか？')}${seg('homeOpen', '出す', '出さない')}${W.homeOpen ? num('homeOpenDays', '分娩から', '日を超えた空胎牛を目立たせる') : ''}${hint('空胎・妊鑑待ち・妊娠中の頭数と、空胎の牛を分娩から長い順に出します')}
       ${q('🎨 見分けやすい色づかい')}${seg('colorSafe', '使う', '使わない')}${hint('赤と緑、赤と青が見分けにくい人向けの色づかいです。「済み」「注意」などを色だけで分けず、記号や形でも分かるようにします。')}
       ${isObara() ? '' : q('🔗 かかりつけの獣医さんのツールとつなぎますか？') + seg('vetLink', 'つなぐ', 'あとで') + hint(W.vetLink ? '「設定して はじめる」のあと、つなぐ画面を開きます' : 'つなぐと、獣医さんがした授精・移植の記録が自動で届きます')}`;
