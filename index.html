@@ -12485,7 +12485,7 @@ const VF_DRUGS = {
   'チルモベット300注': { pro: true, dur: '打って数時間で効き始める（血液の中では約2時間で最も濃くなる）。1回打つと約3日間効く。48時間たっても良くならなければ、ほかの薬にかえる', ds: 'チルミコシン（マクロライドの仲間の長く効く抗生剤）。解熱剤は入っていない', unit: 'ml', k: 0.033, wd: 76, r: '皮下', u: '体重1kgあたりチルミコシン10mg（＝0.033mL/kg）を首の皮下に1回だけ', warn: true,
     good: ['1回打つだけで済む（何日も打たなくてよい）', 'パスツレラとマイコプラズマに効く（肺炎の原因になる菌）', '肺に薬が集まりやすく、長く効く'],
     notes: ['🩺 小原家畜診療所より：玄人向けの薬です', '説明書より：本剤は頸部皮下に1回のみ注射すること（2回以上は注射しないこと）。皮下注射以外の投与経路は使用しないこと。投与後48時間以内に症状の改善がみられない場合には他の薬剤の選択等治療方法を再検討すること', '説明書より：本剤は静脈内に投与しないこと。本剤は牛の静脈内に投与された場合、致死的な作用を示すことがある', '説明書に「ヒトには使用しないこと」「海外において本剤のヒトへの誤注射による死亡が報告されている」とあります。牛があばれて自分に刺さらないよう、牛をしっかり保定してから打つ', '注射器をポケットに入れたり、針にキャップをせず持ち歩いたりしない。万一自分に刺さったら、すぐ病院へ（この薬の名前を伝える）', '連続注射器（自動注射器）は使わない', '体重1kgあたりチルミコシン10mg（＝0.033mL/kg）', '生後15か月を超える牛には使わない', '1か所15mLまで'] },
-  'マルボロック10%': { dur: '約1日（毎日打つ）', ds: 'マルボフロキサシン。マイコプラズマにも効く抗生剤。毎日1回、3〜5日', unit: 'ml', k: 0.02, wd: 4, r: '筋肉', u: '1日1回 3〜5日・筋肉' },
+  'マルボロック10%': { lab: ['本剤の使用に当たっては、耐性菌の発現等を防ぐため、原則として感受性を確認し、適応症の治療上必要な最小限の投与に止めること。', '特に、牛の甚急性及び急性乳房炎に対して本剤を使用する場合は、可能な限り原因菌が有効菌種であることを確認した後に投与すること。'], dur: '約1日（毎日打つ）', ds: 'マルボフロキサシン。マイコプラズマにも効く抗生剤。毎日1回、3〜5日', unit: 'ml', k: 0.02, wd: 4, r: '筋肉', u: '1日1回 3〜5日・筋肉' },
   'メロキシカム2%注射液': { dur: '1回で約2〜3日', ds: 'メロキシカム。炎症止め・痛み止め・弱い解熱。肺炎・下痢などの症状をやわらげる', unit: 'ml', k: 0.025, wd: 18, r: '皮下', u: '1回・皮下・腎臓に負担がかかる（消炎鎮痛剤＝NSAIDの仲間に共通）ので、脱水している牛は水分（電解質）を先に。腎臓の値が悪い牛には使わない' },
   'アンピシリンゾル20%「KS」': { dur: '約1日（1日1回打つ・3日間続ける）', ds: 'ペニシリンの仲間の抗生剤（アンピシリン）。菌を殺すタイプ。牛の効能：肺炎・気管支炎・細菌性下痢症（大腸菌・サルモネラ・パスツレラ・ブドウ球菌・レンサ球菌など）', unit: 'ml', kr: [0.015, 0.05], k: 0.05, wd: 49, r: '皮下/筋肉', u: '1日1回・体重1kgあたり0.015〜0.05mL（3〜10mg）を筋肉か皮下・重症なら1日2回にするか、量を倍（0.1mL/kgまで）にできる（説明書）・生後6か月を超える牛には使えない（説明書）・OTCと一緒に使わない・静脈には打たない・よく振る' },
   '動物用CTC10%散KS': { ds: 'テトラサイクリンの仲間の抗生剤（クロルテトラサイクリン）の飲み薬', unit: '袋', wd: 10, r: '経口', u: 'えさに均一にまぜて飲ませる（体重1kgあたり5〜20mg）・マスクをする' },
@@ -12559,7 +12559,7 @@ const VF_DZ = [
 const VF_FARM = {
   ota: {
     drugs: {
-      'マルボシル10%': { ds: 'マルボフロキサシン（キノロンの仲間の抗生剤）。マイコプラズマにも効く大事な薬', dur: '約1日（毎日打つ・3日間）', unit: 'ml', k: 0.0222, wd: 4, u: '45kgに1mL' },
+      'マルボシル10%': { lab: ['本剤の使用に当たっては、耐性菌の発現等を防ぐため、原則として感受性を確認し、適応症の治療上必要な最小限の投与に止めること。', '特に、牛の甚急性及び急性乳房炎に対して本剤を使用する場合は、可能な限り原因菌が有効菌種であることを確認した後に投与すること。'], ds: 'マルボフロキサシン（キノロンの仲間の抗生剤）。マイコプラズマにも効く大事な薬', dur: '約1日（毎日打つ・3日間）', unit: 'ml', k: 0.0222, wd: 4, u: '45kgに1mL' },
       'マイシリン': { ds: 'マイシリン（ペニシリン＋ストレプトマイシン）。抗生剤', unit: 'ml', kr: [0.02, 0.05], wd: 90, r: '筋肉', u: '1日1回・筋肉（説明書：体重1kgあたり0.02〜0.05mL）・休薬90日と長い' },
     },
     dz: {
@@ -12941,11 +12941,14 @@ function _vfGeriDays() {   // この牛の下痢の治療が何日前から続�
   const L = Object.values(_vfData().treatments || {}).filter(t => t && String(t.cowId) === id && /下痢|腸炎/.test(t.complaint || '') && t.date <= td && diffDays(td, t.date) <= 10).map(t => t.date).sort();
   return L.length ? diffDays(td, L[0]) : 0;
 }
-function _vfEcoli() { return (_vfF || {}).dx === 'ecoli' && _vfEcSuspect(); }
+// ★ 2026/12/02：「可能性がある原因」のいちばん上が大腸菌なら、押さなくてもマルボにする（「アンピシリン か OTC に戻す」で戻せる＝dx 'no'）
+function _vfEcTop() { try { const rk = _vfGdxRank(); return !!(rk[0] && rk[0].x.id === 'ecoli'); } catch (e) { return false; } }
+function _vfEcAuto() { const dx = (_vfF || {}).dx || ''; return !dx && _vfEcSuspect() && _vfEcTop(); }
+function _vfEcoli() { const dx = (_vfF || {}).dx || ''; if (dx === 'no') return false; if (dx === 'ecoli') return _vfEcSuspect(); return _vfEcAuto(); }
 function _vfCocci() { return (_vfF || {}).dx === 'cocci' && _vfCoSuspect(); }
-function _vfDxReset() { const F = _vfF; if (!F) return; if (F.dx === 'ecoli' && !_vfEcSuspect()) F.dx = ''; if (F.dx === 'cocci' && !_vfCoSuspect()) F.dx = ''; }
+function _vfDxReset() { const F = _vfF; if (!F) return; if ((F.dx === 'ecoli' || F.dx === 'no') && !_vfEcSuspect()) F.dx = ''; if (F.dx === 'cocci' && !_vfCoSuspect()) F.dx = ''; }
 function vfEc(k) { _vfSnap(); const F = _vfF; F.ec = Object.assign({}, F.ec || {}); const nv = !F.ec[k]; if (nv) VF_ECG.concat(VF_SEV).forEach(g => { if ((g.one || g.one2) && g.k.some(([q]) => q === k)) g.k.forEach(([q]) => { F.ec[q] = false; }); }); F.ec[k] = nv; _vfDxReset(); F.sel = {}; _vfBuild(); renderFarmVet(); }
-function vfDx(v) { _vfSnap(); _vfF.dx = v || ''; { const z = VF_DZ.find(x => x.id === 'geri'); if (v && z && z.alt && _vfSrcFarm(z) && !_vfDxGroup(z, v, true)) _vfF.src = 'clinic'; } /* 農場のいつもの薬にないときは、小原家畜診療所の治療パターンにする */ _vfF.sel = {}; _vfBuild(); renderFarmVet(); }
+function vfDx(v) { _vfSnap(); _vfF.dx = v || ''; { const z = VF_DZ.find(x => x.id === 'geri'); if (v && v !== 'no' && z && z.alt && _vfSrcFarm(z) && !_vfDxGroup(z, v, true)) _vfF.src = 'clinic'; } /* 農場のいつもの薬にないときは、小原家畜診療所の治療パターンにする */ _vfF.sel = {}; _vfBuild(); renderFarmVet(); }
 function vfEcOk(v) { vfDx(v ? 'ecoli' : ''); }
 function _vfClinicG(z) { return z.pats ? z.pats.flatMap(p => p.g) : (z.g || []); }
 function _vfDxGroup(z, key, farm) { return ((farm ? z.alt.g : _vfClinicG(z)) || []).find(x => (x.t === 'pick' || x.t === 'one') && (x.when || []).some(w => w[0] === key && w[1] === 'y')); }
@@ -12956,7 +12959,10 @@ function _vfEcHTML() {
   const d = _vfAgeDays(), ab = _vfAgeBand();
   const chip = (on, js, t, red) => `<button type="button" onclick="${js}" style="padding:7px 10px;border-radius:14px;font-size:12px;cursor:pointer;border:1px solid ${on ? (red ? '#ef4444' : 'var(--accent)') : 'var(--border)'};background:${on ? (red ? '#3a0d0d' : '#0d2a1a') : 'var(--bg2)'};color:var(--text);">${on ? '✓ ' : ''}${E(t)}</button>`;
   const rec = (title, body, btn) => `<div style="border:1px solid #ef4444;border-radius:9px;padding:8px;margin-top:7px;background:#2a0e0e;"><div style="font-size:12px;color:#fca5a5;font-weight:800;">🩺 小原家畜診療所からの推奨：${title}</div>${body ? `<div style="font-size:11px;color:#fecaca;margin-top:3px;">${body}</div>` : ''}${btn || ''}</div>`;
-  const btn = (key, label) => F.dx === key ? `<div style="display:flex;gap:6px;align-items:center;margin-top:6px;font-size:12px;color:#fca5a5;">✓ ${E(label)}にしています<button type="button" class="st-act" onclick="vfDx('')">もとに戻す</button></div>` : `<button type="button" onclick="vfDx('${key}')" style="width:100%;margin-top:6px;padding:9px;border-radius:9px;border:1px solid #ef4444;background:transparent;color:#fca5a5;font-weight:800;font-size:13px;cursor:pointer;">${E(label)}にする</button>`;
+  const btn = (key, label) => key === 'ecoli' ? (_vfEcoli()
+      ? `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px;font-size:12px;color:#fca5a5;">✓ ${E(label)}にしています${_vfEcAuto() ? '（いちばん当てはまるのが大腸菌なので）' : ''}<button type="button" class="st-act" onclick="vfDx('no')">アンピシリン か OTC に戻す</button></div>`
+      : `<button type="button" onclick="vfDx('ecoli')" style="width:100%;margin-top:6px;padding:9px;border-radius:9px;border:1px solid #ef4444;background:transparent;color:#fca5a5;font-weight:800;font-size:13px;cursor:pointer;">${E(label)}にする</button>`)
+    : F.dx === key ? `<div style="display:flex;gap:6px;align-items:center;margin-top:6px;font-size:12px;color:#fca5a5;">✓ ${E(label)}にしています<button type="button" class="st-act" onclick="vfDx('')">もとに戻す</button></div>` : `<button type="button" onclick="vfDx('${key}')" style="width:100%;margin-top:6px;padding:9px;border-radius:9px;border:1px solid #ef4444;background:transparent;color:#fca5a5;font-weight:800;font-size:13px;cursor:pointer;">${E(label)}にする</button>`;
   let out = ''; const R = [];
   if (_vfEcSuspect()) { const dr = _vfEcDrugs(); R.push(['ecoli', rec(`大腸菌性の下痢が${_vfEcStrong() ? '強く' : ''}疑われます。${E(dr)}を推奨します。`, '', btn('ecoli', dr))]); }
   if (_vfCoSuspect()) { const dr = _vfDxDrugs('cocci') || 'コクシジウムの薬'; R.push(['cocci', rec(`コクシジウムが疑われます。${E(dr)}を推奨します。`, '合併症もあるので、抗生剤（アンピシリン か OTC）は外さずに使います。貧血で鉄剤を使うときは、OTCは使えないのでアンピシリンにします。', btn('cocci', dr))]); }
@@ -13001,8 +13007,9 @@ function _vfChipsHTML() {
   const F = _vfF, E = _stEsc;
   const chip = (on, js, t) => `<button type="button" onclick="${js}" style="padding:9px 12px;border-radius:18px;font-size:14px;cursor:pointer;border:1px solid ${on ? 'var(--accent)' : 'var(--border)'};background:${on ? '#0d2a1a' : 'var(--bg3)'};color:${on ? 'var(--accent)' : 'var(--text)'};font-weight:${on ? 800 : 500};">${t}</button>`;
   const L = _vfDzList(), MAIN = ['pneu', 'geri'], main = L.filter(x => MAIN.includes(x.id)), rest = L.filter(x => !MAIN.includes(x.id));
-  const big = x => { const on = F.dz === x.id; return `<button type="button" onclick="vfDz('${x.id}')" style="flex:1;padding:16px 8px;border-radius:12px;font-size:18px;font-weight:900;cursor:pointer;border:2px solid ${on ? 'var(--accent)' : 'var(--accent2, #16a34a)'};background:${on ? 'var(--accent)' : '#0d2a1a'};color:${on ? '#000' : 'var(--accent)'};">${x.id === 'pneu' ? '🫁 ' : '💧 '}${E(x.label)}</button>`; };
-  return `${main.length ? `<div style="display:flex;gap:8px;margin-bottom:8px;">${main.map(big).join('')}</div>` : ''}<div style="display:flex;flex-wrap:wrap;gap:6px;">${rest.map(x => chip(F.dz === x.id, `vfDz('${x.id}')`, E(x.label))).join('')}</div>`;
+  // ★ 2026/12/02：かぜ・肺炎と下痢は、ほかと同じ大きさで色だけ変えて目立たせる（農家さんの治療のほとんど）
+  const hi = x => { const on = F.dz === x.id; return `<button type="button" onclick="vfDz('${x.id}')" style="padding:9px 12px;border-radius:18px;font-size:14px;cursor:pointer;border:2px solid var(--accent);background:${on ? 'var(--accent)' : '#0d2a1a'};color:${on ? '#000' : 'var(--accent)'};font-weight:800;">${x.id === 'pneu' ? '🫁 ' : '💧 '}${E(x.label)}</button>`; };
+  return `<div style="display:flex;flex-wrap:wrap;gap:6px;">${main.map(hi).join('')}${rest.map(x => chip(F.dz === x.id, `vfDz('${x.id}')`, E(x.label))).join('')}</div>`;
 }
 function _vfPatHTML() {
   const F = _vfF, E = _stEsc, z = VF_DZ.find(x => x.id === F.dz); if (!z || !z.pats || _vfSrcFarm(z)) return '';
@@ -13038,6 +13045,7 @@ function _vfCard(o) {
     ${P.dur ? `<div style="font-size:12px;color:var(--info);margin:5px 0 0 32px;font-weight:700;">⏱ 効きの目安：${E(P.dur)}</div>` : ''}
     ${P.lt ? `<div style="font-size:11px;color:var(--info);margin:3px 0 0 32px;">💡 1回打てば済むロングタイプもあります：${E(P.lt)}</div>` : ''}
     ${P.good ? `<div style="font-size:11px;margin:5px 0 0 32px;line-height:1.55;"><b>この薬のよいところ</b><ul style="margin:2px 0 0 16px;padding:0;">${P.good.map(t => `<li>${E(t)}</li>`).join('')}</ul></div>` : ''}
+    ${P.lab ? `<div style="font-size:11px;margin:5px 0 0 32px;line-height:1.55;border:1px solid var(--border);border-radius:8px;padding:6px 8px;"><b>📄 説明書より</b><ul style="margin:2px 0 0 16px;padding:0;">${P.lab.map(t => `<li>${E(t)}</li>`).join('')}</ul></div>` : ''}
     ${P.notes ? `<div style="font-size:11px;color:var(--warn);margin:5px 0 0 32px;line-height:1.55;border:1px solid var(--warn);border-radius:8px;padding:6px 8px;"><b>⚠ 安全の注意</b><ul style="margin:2px 0 0 16px;padding:0;">${P.notes.map(t => `<li>${E(t)}</li>`).join('')}</ul></div>` : ''}
     <div style="font-size:11px;color:${P.warn ? 'var(--warn)' : 'var(--muted)'};margin:5px 0 0 32px;line-height:1.5;">${E(sub)}${sub ? '<br>' : ''}${wdT}</div>
   </div>`;
@@ -38978,7 +38986,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120180';
+const APP_BUILD = '2026120183';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
