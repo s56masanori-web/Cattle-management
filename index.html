@@ -12737,7 +12737,7 @@ function _vfCaution(names) {   // 選べるけれど注意
   const N = names.map(_vfTags);
   if (names.includes('アンピシリンゾル20%「KS」')) { const a = _vfAnimal((_vfF || {}).cow), dd = a && a.dob ? diffDays((_vfF || {}).date || today(), a.dob) : null; if (dd != null && dd > 183) return `アンピシリンゾル20%は、説明書で生後6か月を超える牛には使えないことになっています（この牛は生後${Math.floor(dd / 30.4)}か月）。ほかの抗生剤にしてください。`; }
   if (names.some(_vfIsEse)) { const r = _vfRecentEse(); if (r) return `この牛には ${fmtDate(r)} にイーエスイーを打っています（${diffDays((_vfF || {}).date || today(), r)}日前）。セレンは打ちすぎると中毒になるので、続けて打つかは獣医さんに確かめてください。`; }
-  if (N.some(t => t.includes('nsaid')) && _vfS('down') && !names.includes('硫酸カナマイシン注射液250')) return '消炎鎮痛剤（NSAID）は腎臓に負担がかかります。急激な脱水がある牛は、先に水分（電解質）をしっかり。腎臓の値が悪い牛には使わないでください。';
+  if (N.some(t => t.includes('nsaid')) && (_vfS('dehyd') || _vfS('down')) && !names.includes('硫酸カナマイシン注射液250')) return '消炎鎮痛剤（NSAID）は腎臓に負担がかかります。脱水している牛・立てない牛は、先に水分（電解質）をしっかり。腎臓の値が悪い牛には使わないでください。';
   if (names.includes('硫酸カナマイシン注射液250') && N.some(t => t.includes('nsaid'))) return 'カナマイシンと消炎鎮痛剤は、どちらも腎臓に負担がかかります。脱水している子牛は、先に水分（電解質）をしっかり。腎臓の値が悪い牛には使わないでください。';
   if (N.some(t => t.includes('quino')) && N.some(t => t.includes('nsaid'))) return 'キノロンの仲間（マルボ・バイトリル）と消炎鎮痛剤（NSAID）を一緒に使うと、まれにけいれんが出たという報告があります。';
   return '';
@@ -12843,9 +12843,9 @@ const VF_ECG = [
   { l: '便の性状', one: true, k: [['stool', '水様性（灰白色〜黄色・酸臭）'], ['ystool', '黄色〜緑の水様性（においは強くない・粘液まじり）'], ['soft', '泥状・軟便（水っぽくはない）'], ['blood', '血便・粘血便'], ['foul', 'ひどい悪臭・白い膜（偽膜）まじり']] },
   { l: '排便のようす', k: [['strain', 'しぶり（何度もいきむ）']] },
   { l: '元気・食欲', one2: true, k: [['bright', '元気があり、ミルクを飲む'], ['anorex', 'ミルク・えさを飲まない・食べない']] },
-  { l: '全身のようす', k: [['down', '急激な脱水・起立不能'], ['eye', '目の充血・白濁'], ['anemia', '貧血（目や口の粘膜が白い）'], ['bloat', 'お腹が張る・痛がる']] },
-  { l: 'これまでの経過', k: [['abxfail', '抗生剤を3日使っても治らない'], ['herd', 'ほかの子牛にも続けて出ている'], ['milk', 'ミルク・代用乳の量や種類を変えた'], ['group', '群飼い・離乳・移動のあと']] },
-  { l: '生まれてから', k: [['colo', '初乳の摂取不足'], ['sys', '関節の腫脹・臍帯炎・けいれん']] },
+  { l: '全身のようす', k: [['dehyd', '急激な脱水（目がくぼむ・やせる）'], ['down', '起立不能（立てない）'], ['eye', '目の充血・白濁'], ['anemia', '貧血（目や口の粘膜が白い）'], ['bloat', 'お腹が張る・痛がる']] },
+  { l: 'これまでの経過', more: true, k: [['abxfail', '抗生剤を3日使っても治らない'], ['herd', 'ほかの子牛にも続けて出ている'], ['milk', 'ミルク・代用乳の量や種類を変えた'], ['group', '群飼い・離乳・移動のあと']] },
+  { l: '生まれてから', more: true, k: [['colo', '初乳の摂取不足'], ['sys', '関節の腫脹・臍帯炎・けいれん']] },
 ];
 // ★ 2026/12/02：重症度（脱水・アシドーシス）。原因ではなく「点滴がいるか」を見る
 const VF_SEV = [
@@ -12855,8 +12855,8 @@ const VF_SEV = [
   { l: '首の皮をつまんで戻るまで', one: true, k: [['skin1', 'すぐ戻る（2秒未満）'], ['skin2', '2〜5秒'], ['skin3', '5秒以上']] },
 ];
 function _vfSevRes() {
-  const any = VF_SEV.some(g => g.k.some(([k]) => _vfS(k))); if (!any && !_vfS('down')) return null;
-  const dh = (_vfS('eye2') || _vfS('skin3')) ? 3 : (_vfS('eye1') || _vfS('skin2')) ? 2 : 1;
+  const any = VF_SEV.some(g => g.k.some(([k]) => _vfS(k))); if (!any && !_vfS('down') && !_vfS('dehyd')) return null;
+  const dh = (_vfS('eye2') || _vfS('skin3')) ? 3 : (_vfS('eye1') || _vfS('skin2') || _vfS('dehyd')) ? 2 : 1;
   const ac = (_vfS('suck_none') || _vfS('mouth_cold') || _vfS('down')) ? 3 : _vfS('suck_weak') ? 2 : 1;
   const low = _vfTb() === 'low';
   const lv = Math.max(dh, ac, low && (ac >= 2 || _vfS('mouth_cold')) ? 3 : 1);
@@ -12877,25 +12877,25 @@ const VF_GERI_AGE = [
 ];
 const VF_AGE_HINT = { d5: '大腸菌（毒素原性大腸菌）', w2: 'ロタ・コロナウイルス、クリプトスポリジウム', w4: 'クリプトスポリジウム、コクシジウム', m1: 'コクシジウム' };
 function _vfS(k) { return !!(((_vfF || {}).ec) || {})[k]; }
-function _vfEcCount() { return (_vfTb() === 'high' ? 1 : 0) + ['eye', 'stool', 'blood', 'down', 'colo', 'sys'].filter(_vfS).length; }
+function _vfEcCount() { return (_vfTb() === 'high' ? 1 : 0) + ['eye', 'stool', 'blood', 'dehyd', 'down', 'colo', 'sys'].filter(_vfS).length; }
 function _vfEcStrong() { return _vfAgeBand() === 'd5' && _vfTb() === 'high'; }   // 生後5日以内で高熱 → 強く疑う
 function _vfEcSuspect() { return _vfAgeBand() === 'd5' && (_vfEcStrong() || _vfEcCount() >= 2); }
 function _vfCoSuspect() { const a = _vfAgeBand(); return (a === 'm1' || a === 'w4') && (_vfS('blood') || _vfS('strain') || (_vfS('anemia') && _vfS('group'))) && _vfTb() !== 'high' && !_vfS('foul'); }   // コクシジウム：3週齢くらいから・血便／しぶり・熱は高くない
 function _vfCrSuspect() { const a = _vfAgeBand(); return (a === 'w2' || a === 'w4') && (_vfS('ystool') || (_vfS('stool') && _vfS('abxfail'))) && !_vfS('blood') && _vfTb() !== 'high' && !_vfNuSuspect(); }   // クリプト：1〜4週・黄色の水様便・熱は高くない
 function _vfViSuspect() { const a = _vfAgeBand(); return (a === 'd5' || a === 'w2') && _vfS('ystool') && !_vfS('blood') && _vfTb() !== 'high' && !_vfEcSuspect(); }
 // ★ 2026/12/02：ミルクの与え方による下痢（栄養性）・サルモネラ・クロストリジウムも見分ける
-function _vfNuSuspect() { return _vfS('soft') && _vfS('bright') && !_vfS('down') && _vfTb() !== 'high' && !_vfS('blood'); }
+function _vfNuSuspect() { return _vfS('soft') && _vfS('bright') && !_vfS('down') && !_vfS('dehyd') && _vfTb() !== 'high' && !_vfS('blood'); }
 function _vfSaSuspect() { return (_vfS('foul') || (_vfS('blood') && _vfTb() === 'high')) && (_vfTb() === 'high' || _vfS('anorex') || _vfS('down')); }
 function _vfClSuspect() { return _vfS('bloat') && (_vfS('down') || _vfS('blood') || _vfS('anorex')); }
 // 原因ごとの「当てはまりぐあい」（日齢＋症状＋体温）。高いものから並べて出す
 const VF_GDX = [
-  { id: 'ecoli', n: '大腸菌（毒素原性大腸菌）', age: { d5: 3, w2: 1 }, s: { stool: 2, down: 2, colo: 1, sys: 1, eye: 1 }, tb: { high: 2 }, ng: { blood: -2, soft: -2, bright: -1 } },
+  { id: 'ecoli', n: '大腸菌（毒素原性大腸菌）', age: { d5: 3, w2: 1 }, s: { stool: 2, dehyd: 2, down: 1, colo: 1, sys: 1, eye: 1 }, tb: { high: 2 }, ng: { blood: -2, soft: -2, bright: -1 } },
   { id: 'virus', n: 'ロタ・コロナウイルス', age: { d5: 1, w2: 3, w4: 1 }, s: { ystool: 3, herd: 1, anorex: 1, abxfail: 1 }, tb: { mild: 1, none: 1 }, ng: { blood: -2, soft: -2 } },
   { id: 'crypto', n: 'クリプトスポリジウム', age: { w2: 3, w4: 2 }, s: { ystool: 2, stool: 1, abxfail: 2, herd: 1, anorex: 1 }, tb: { none: 1, mild: 1, high: -2 }, ng: { blood: -2, soft: -2 } },
   { id: 'cocci', n: 'コクシジウム', age: { w4: 1, m1: 3 }, s: { blood: 3, strain: 3, anemia: 2, group: 2 }, tb: { high: -1 }, ng: { foul: -1 } },
-  { id: 'salmo', n: 'サルモネラ', age: { w2: 1, w4: 2, m1: 1 }, s: { foul: 3, blood: 1, anorex: 1, down: 1 }, tb: { high: 2 }, ng: { bright: -2 } },
+  { id: 'salmo', n: 'サルモネラ', age: { w2: 1, w4: 2, m1: 1 }, s: { foul: 3, blood: 1, anorex: 1, down: 1, dehyd: 1 }, tb: { high: 2 }, ng: { bright: -2 } },
   { id: 'clos', n: 'クロストリジウム（腸性中毒症）', age: { w2: 1, w4: 1, m1: 1 }, s: { bloat: 3, blood: 1, down: 2, anorex: 1 }, tb: {}, ng: { bright: -2 } },
-  { id: 'nutri', n: 'ミルクの与え方による下痢（栄養性）', age: { w2: 1, w4: 1, m1: 1 }, s: { soft: 3, bright: 2, milk: 3 }, tb: { high: -3, mild: -1 }, ng: { down: -2, blood: -3, anorex: -2 } },
+  { id: 'nutri', n: 'ミルクの与え方による下痢（栄養性）', age: { w2: 1, w4: 1, m1: 1 }, s: { soft: 3, bright: 2, milk: 3 }, tb: { high: -3, mild: -1 }, ng: { down: -2, dehyd: -2, blood: -3, anorex: -2 } },
 ];
 const VF_GDX_TIP = {
   ecoli: '急に脱水しやすいので、水分（電解質）をすぐに。',
@@ -12942,28 +12942,31 @@ function _vfEcHTML() {
   if (_vfSaSuspect()) out += rec('サルモネラが疑われます。すぐ獣医さんに連絡してください。', '高熱・悪臭・ぐったりは命にかかわります。人にもうつるので、さわったら手を洗い、ほかの牛から離してください。');
   if (_vfClSuspect()) out += rec('クロストリジウム（腸性中毒症）が疑われます。すぐ獣医さんに連絡してください。', 'お腹が張って急にぐったりするときは、急死することがあります。');
   const rk = _vfGdxRank();
-  const rankH = rk.length ? `<div style="border:1px solid var(--border);border-radius:8px;padding:7px 9px;margin-top:8px;background:var(--bg2);"><div style="font-size:12px;font-weight:800;margin-bottom:4px;">いま当てはまりが多い原因</div>${rk.map((r, n) => { const lv = r.sc >= 6 ? '高い' : r.sc >= 4 ? 'やや高い' : 'あり'; return `<div style="padding:4px 0;${n ? 'border-top:1px dashed var(--border);' : ''}"><div style="display:flex;gap:8px;align-items:baseline;"><b style="font-size:13px;">${n + 1}. ${E(r.x.n)}</b><span style="font-size:11px;color:${r.sc >= 6 ? 'var(--accent)' : 'var(--muted)'};font-weight:700;">当てはまり：${lv}</span></div><div style="font-size:11px;color:var(--muted);margin-top:1px;">${E(VF_GDX_TIP[r.x.id] || '')}</div></div>`; }).join('')}<div style="font-size:10px;color:var(--muted);margin-top:4px;">日齢・体温・押した症状から出しています。確かめるには便の検査（獣医さん）が必要です。</div></div>` : '';
+  const rankH = rk.length ? `<div style="border:1px solid var(--border);border-radius:8px;padding:7px 9px;margin-top:8px;background:var(--bg2);"><div style="font-size:12px;font-weight:800;margin-bottom:4px;">可能性がある原因（当てはまりが多い順・確定ではありません）</div>${rk.map((r, n) => { const lv = r.sc >= 6 ? '高い' : r.sc >= 4 ? 'やや高い' : 'あり'; return `<div style="padding:4px 0;${n ? 'border-top:1px dashed var(--border);' : ''}"><div style="display:flex;gap:8px;align-items:baseline;"><b style="font-size:13px;">${n + 1}. ${E(r.x.n)}</b><span style="font-size:11px;color:${r.sc >= 6 ? 'var(--accent)' : 'var(--muted)'};font-weight:700;">当てはまり：${lv}</span></div><div style="font-size:11px;color:var(--muted);margin-top:1px;">${E(VF_GDX_TIP[r.x.id] || '')}</div></div>`; }).join('')}<div style="font-size:10px;color:var(--muted);margin-top:4px;">日齢・体温・押した症状から出しています。確かめるには便の検査（獣医さん）が必要です。</div></div>` : '';
   const tb = _vfTb(), tbl = tb ? _vfTbLabel(tb) : '';
   const badge = (t, on) => `<span style="display:inline-block;padding:3px 9px;border-radius:10px;font-size:12px;font-weight:800;border:1px solid ${on ? 'var(--accent)' : 'var(--border)'};color:${on ? 'var(--accent)' : 'var(--muted)'};">${t}</span>`;
-  const sc = (on, k, t) => `<button type="button" onclick="vfEc('${k}')" style="padding:8px 11px;border-radius:9px;font-size:13px;cursor:pointer;text-align:left;border:1px solid ${on ? 'var(--accent)' : 'var(--border)'};background:${on ? '#0d2a1a' : 'var(--bg2)'};color:${on ? 'var(--accent)' : 'var(--text)'};font-weight:${on ? 800 : 500};">${on ? '✓ ' : ''}${E(t)}</button>`;
-  const rows = VF_ECG.map(g => `<div style="display:grid;grid-template-columns:92px 1fr;gap:6px;align-items:start;padding:6px 0;border-top:1px solid var(--border);">
+  const sc = (on, k, t) => `<button type="button" onclick="vfEc('${k}')" style="padding:6px 9px;border-radius:8px;font-size:12.5px;cursor:pointer;text-align:left;border:1px solid ${on ? 'var(--accent)' : 'var(--border)'};background:${on ? '#0d2a1a' : 'var(--bg2)'};color:${on ? 'var(--accent)' : 'var(--text)'};font-weight:${on ? 800 : 500};">${on ? '✓ ' : ''}${E(t)}</button>`;
+  const row1 = g => `<div style="display:grid;grid-template-columns:92px 1fr;gap:6px;align-items:start;padding:6px 0;border-top:1px solid var(--border);">
       <div style="font-size:11px;color:var(--muted);font-weight:700;padding-top:8px;">${E(g.l)}${g.one || g.one2 ? '<br><span style="font-weight:400;">1つ選ぶ</span>' : ''}</div>
-      <div style="display:flex;flex-wrap:wrap;gap:5px;">${g.k.map(([k, t]) => sc(_vfS(k), k, t)).join('')}</div></div>`).join('');
+      <div style="display:flex;flex-wrap:wrap;gap:5px;">${g.k.map(([k, t]) => sc(_vfS(k), k, t)).join('')}</div></div>`;
+  const moreOn = VF_ECG.some(g => g.more && g.k.some(([k]) => _vfS(k))), sevOn = VF_SEV.some(g => g.k.some(([k]) => _vfS(k)));
+  const rows = VF_ECG.filter(g => !g.more).map(row1).join('') + `<details${moreOn ? ' open' : ''} style="border-top:1px solid var(--border);padding:6px 0 0;"><summary style="font-size:12px;color:var(--info);cursor:pointer;padding:2px 0;">＋ もっと詳しく（これまでの経過・生まれてから）</summary>${VF_ECG.filter(g => g.more).map(row1).join('')}</details>`;
   return `<div style="border:1px solid ${out ? '#ef4444' : 'var(--border)'};border-radius:10px;padding:10px;margin-bottom:8px;background:var(--bg3);">
     <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:6px;"><b style="font-size:13px;margin-right:4px;">下痢の原因をしぼる</b>
       ${d != null ? badge(`生後${d}日`, true) : ''}${badge(tbl ? `体温：${E(tbl)}` : '体温：まだ（上で選ぶ）', !!tbl)}</div>
     ${d == null ? `<div style="font-size:11px;color:var(--muted);margin-bottom:4px;">生年月日がわからないので、日齢を選んでください</div><div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px;">${VF_AGE.map(([k, t]) => chip(ab === k, `vfAge('${k}')`, t)).join('')}</div>` : ''}
+    <div style="font-size:11px;color:var(--warn);margin-bottom:6px;">※ ここで出るのは「可能性がある原因」です。確定ではありません。確定には獣医さんの診察・便の検査が必要です。</div>
     ${ab && VF_AGE_HINT[ab] ? `<div style="font-size:11px;color:var(--info);margin-bottom:6px;">💡 この日齢で多い原因：${E(VF_AGE_HINT[ab])}</div>` : ''}
     <details style="margin-bottom:6px;"><summary style="font-size:11px;color:var(--muted);cursor:pointer;padding:2px 0;">下痢の原因ごとの、起こりやすい日齢（目安）</summary>
       <div style="margin-top:4px;border:1px solid var(--border);border-radius:8px;overflow:hidden;">${VF_GERI_AGE.map(([n, a, lo, hi, f]) => { const bd = { d5: [0, 5], w2: [6, 14], w4: [15, 28], m1: [29, 9999] }[ab]; const hit = d != null ? (d >= lo && d <= hi) : bd ? (bd[0] <= hi && bd[1] >= lo) : false;
         return `<div style="padding:6px 8px;font-size:12px;border-top:1px solid var(--border);${hit ? 'background:#0d2a1a;' : ''}"><div style="display:flex;flex-wrap:wrap;gap:2px 10px;"><b style="color:${hit ? 'var(--accent)' : 'var(--text)'};">${hit ? '▶ ' : ''}${E(n)}</b><span>${E(a)}</span></div><div style="font-size:11px;color:var(--muted);margin-top:1px;">${E(f)}</div></div>`; }).join('')}</div>
       <div style="font-size:10px;color:var(--muted);margin-top:3px;">▶ がこの子牛の日齢に当てはまるもの。日齢はあくまで目安で、重なることもあります。</div></details>
     ${rows}
-    <div style="margin-top:8px;border-top:2px solid var(--border);padding-top:6px;"><b style="font-size:12px;">重症度（点滴がいるか）</b><span style="font-size:11px;color:var(--muted);margin-left:6px;">原因とは別に、脱水とアシドーシスの重さを見ます</span></div>
+    <details${sevOn || _vfS('down') || _vfS('dehyd') ? ' open' : ''} style="margin-top:6px;border-top:2px solid var(--border);padding-top:6px;"><summary style="font-size:12px;cursor:pointer;padding:2px 0;"><b>＋ 重症度（点滴がいるか）</b><span style="font-size:11px;color:var(--muted);margin-left:6px;">吸乳反射・口の中・目のくぼみ・皮膚</span></summary>
     ${VF_SEV.map(g => `<div style="display:grid;grid-template-columns:92px 1fr;gap:6px;align-items:start;padding:6px 0;border-top:1px solid var(--border);"><div style="font-size:11px;color:var(--muted);font-weight:700;padding-top:8px;">${E(g.l)}</div><div style="display:flex;flex-wrap:wrap;gap:5px;">${g.k.map(([k, t]) => sc(_vfS(k), k, t)).join('')}</div></div>`).join('')}
     ${(() => { const r = _vfSevRes(); if (!r) return ''; const DH = ['', '軽い（5%くらいまで）', '中くらい（6〜8%）', '重い（8%以上）'][r.dh], AC = ['', 'ほとんどない', '中くらい', '重い'][r.ac];
       const msg = r.lv >= 3 ? '🚨 口から飲ませる電解質では足りないことが多いです。すぐ獣医さんに連絡してください（点滴）。' + (r.low ? '体温が低いので、保温もすぐに。' : '') : r.lv === 2 ? '電解質を飲ませてください（ミルクとは時間をずらす）。半日たっても吸う力が戻らない・立てないときは獣医さんへ。' : '電解質を飲ませながら、ミルクは続けてください。';
-      return `<div style="border:1px solid ${r.lv >= 3 ? '#ef4444' : 'var(--border)'};border-radius:8px;padding:7px 9px;margin-top:6px;background:${r.lv >= 3 ? '#2a0e0e' : 'var(--bg2)'};"><div style="font-size:12px;font-weight:800;${r.lv >= 3 ? 'color:#fca5a5;' : ''}">脱水：${DH}　アシドーシス：${AC}</div><div style="font-size:11px;margin-top:3px;${r.lv >= 3 ? 'color:#fecaca;' : 'color:var(--muted);'}">${msg}</div><div style="font-size:10px;color:var(--muted);margin-top:3px;">目のくぼみ・皮膚の戻りで脱水、吸乳反射・口の中の温度・起立で酸の強さ（アシドーシス）を見る目安です。</div></div>`; })()}
+      return `<div style="border:1px solid ${r.lv >= 3 ? '#ef4444' : 'var(--border)'};border-radius:8px;padding:7px 9px;margin-top:6px;background:${r.lv >= 3 ? '#2a0e0e' : 'var(--bg2)'};"><div style="font-size:12px;font-weight:800;${r.lv >= 3 ? 'color:#fca5a5;' : ''}">脱水：${DH}　アシドーシス：${AC}</div><div style="font-size:11px;margin-top:3px;${r.lv >= 3 ? 'color:#fecaca;' : 'color:var(--muted);'}">${msg}</div><div style="font-size:10px;color:var(--muted);margin-top:3px;">目のくぼみ・皮膚の戻りで脱水、吸乳反射・口の中の温度・起立で酸の強さ（アシドーシス）を見る目安です。</div></div>`; })()}</details>
     ${rankH}${out || (rankH ? '' : `<div style="font-size:11px;color:var(--muted);margin-top:6px;">当てはまる症状を押すと、疑われる原因と推奨の薬が出ます。</div>`)}
   </div>`;
 }
@@ -12971,7 +12974,9 @@ function _vfEcHTML() {
 function _vfChipsHTML() {
   const F = _vfF, E = _stEsc;
   const chip = (on, js, t) => `<button type="button" onclick="${js}" style="padding:9px 12px;border-radius:18px;font-size:14px;cursor:pointer;border:1px solid ${on ? 'var(--accent)' : 'var(--border)'};background:${on ? '#0d2a1a' : 'var(--bg3)'};color:${on ? 'var(--accent)' : 'var(--text)'};font-weight:${on ? 800 : 500};">${t}</button>`;
-  return `<div style="display:flex;flex-wrap:wrap;gap:6px;">${_vfDzList().map(x => chip(F.dz === x.id, `vfDz('${x.id}')`, E(x.label))).join('')}</div>`;
+  const L = _vfDzList(), MAIN = ['pneu', 'geri'], main = L.filter(x => MAIN.includes(x.id)), rest = L.filter(x => !MAIN.includes(x.id));
+  const big = x => { const on = F.dz === x.id; return `<button type="button" onclick="vfDz('${x.id}')" style="flex:1;padding:16px 8px;border-radius:12px;font-size:18px;font-weight:900;cursor:pointer;border:2px solid ${on ? 'var(--accent)' : 'var(--accent2, #16a34a)'};background:${on ? 'var(--accent)' : '#0d2a1a'};color:${on ? '#000' : 'var(--accent)'};">${x.id === 'pneu' ? '🫁 ' : '💧 '}${E(x.label)}</button>`; };
+  return `${main.length ? `<div style="display:flex;gap:8px;margin-bottom:8px;">${main.map(big).join('')}</div>` : ''}<div style="display:flex;flex-wrap:wrap;gap:6px;">${rest.map(x => chip(F.dz === x.id, `vfDz('${x.id}')`, E(x.label))).join('')}</div>`;
 }
 function _vfPatHTML() {
   const F = _vfF, E = _stEsc, z = VF_DZ.find(x => x.id === F.dz); if (!z || !z.pats || _vfSrcFarm(z)) return '';
@@ -38933,7 +38938,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120171';
+const APP_BUILD = '2026120173';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
