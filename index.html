@@ -12840,7 +12840,8 @@ function vfAge(b) { _vfSnap(); _vfF.ageb = _vfF.ageb === b ? '' : b; _vfDxReset(
 const VF_EC = [['eye', '目の充血・白濁'], ['stool', '水様性下痢（灰白色〜黄色・酸臭）'], ['ystool', '黄色の水様性下痢（においは強くない）'], ['blood', '血便・粘血便'], ['strain', 'しぶり（何度もいきむ）'], ['down', '急激な脱水・起立不能'], ['colo', '初乳の摂取不足'], ['sys', '関節の腫脹・臍帯炎・けいれん']];
 // ★ 2026/12/01：症状を項目ごとに分ける。便の性状は1つだけ選ぶ
 const VF_ECG = [
-  { l: '便の性状', one: true, k: [['stool', '水様性（灰白色〜黄色・酸臭）'], ['ystool', '黄色〜緑の水様性（においは強くない・粘液まじり）'], ['soft', '泥状・軟便（水っぽくはない）'], ['blood', '血便・粘血便'], ['foul', 'ひどい悪臭・白い膜（偽膜）まじり']] },
+  { l: '便の性状', one: true, k: [['stool', '水様性（灰白色〜黄色）'], ['ystool', '黄色〜緑の水様性（粘液まじり）'], ['soft', '泥状・軟便（水っぽくはない）'], ['blood', '血便・粘血便'], ['foul', '白い膜（偽膜）・線維素のかたまりまじり']] },
+  { l: '便のにおい', one: true, k: [['o_sour', '酸っぱいにおい（酸臭）'], ['o_weak', 'においは強くない'], ['o_putrid', '腐敗臭（くさった強いにおい）'], ['o_blood', '生臭い（血のにおい）']] },
   { l: '排便のようす', k: [['strain', 'しぶり（何度もいきむ）']] },
   { l: '元気・食欲', one2: true, k: [['bright', '元気があり、ミルクを飲む'], ['anorex', 'ミルク・えさを飲まない・食べない']] },
   { l: '全身のようす', k: [['dehyd', '急激な脱水（目がくぼむ・やせる）'], ['down', '起立不能（立てない）'], ['eye', '目の充血・白濁'], ['anemia', '貧血（目や口の粘膜が白い）'], ['bloat', 'お腹が張る・痛がる']] },
@@ -12871,7 +12872,7 @@ const VF_GERI_AGE = [
   ['コロナウイルス', '生後5日〜3週', 5, 21, '黄色の水様便。抗生剤は効かない'],
   ['クリプトスポリジウム', '生後1〜4週（2週ごろに多い）', 7, 28, '黄色の水様便・熱は高くない。うつりやすい'],
   ['コクシジウム', '生後3週〜（1か月以上に多い）', 21, 9999, '血便・粘血便・しぶり・貧血。群飼い・離乳のあとに多い'],
-  ['サルモネラ', 'どの日齢でも（2〜6週に多い）', 7, 42, '高熱・ひどい悪臭・偽膜・血便。ぐったり。人にもうつる'],
+  ['サルモネラ', 'どの日齢でも（2〜6週に多い）', 7, 42, '高熱・腐敗臭・偽膜・血便。ぐったり。人にもうつる'],
   ['クロストリジウム', 'どの日齢でも', 0, 9999, 'お腹が張る・急にぐったり・血便。急死することがある'],
   ['ミルクの与え方（栄養性）', 'どの日齢でも', 0, 9999, '泥状〜軟便。元気でミルクを飲む。量・濃さ・温度を変えたあと'],
 ];
@@ -12885,24 +12886,24 @@ function _vfCrSuspect() { const a = _vfAgeBand(); return (a === 'w2' || a === 'w
 function _vfViSuspect() { const a = _vfAgeBand(); return (a === 'd5' || a === 'w2') && _vfS('ystool') && !_vfS('blood') && _vfTb() !== 'high' && !_vfEcSuspect(); }
 // ★ 2026/12/02：ミルクの与え方による下痢（栄養性）・サルモネラ・クロストリジウムも見分ける
 function _vfNuSuspect() { return _vfS('soft') && _vfS('bright') && !_vfS('down') && !_vfS('dehyd') && _vfTb() !== 'high' && !_vfS('blood'); }
-function _vfSaSuspect() { return (_vfS('foul') || (_vfS('blood') && _vfTb() === 'high')) && (_vfTb() === 'high' || _vfS('anorex') || _vfS('down')); }
+function _vfSaSuspect() { return (_vfS('foul') || _vfS('o_putrid') || (_vfS('blood') && _vfTb() === 'high')) && (_vfTb() === 'high' || _vfS('anorex') || _vfS('down')); }
 function _vfClSuspect() { return _vfS('bloat') && (_vfS('down') || _vfS('blood') || _vfS('anorex')); }
 // 原因ごとの「当てはまりぐあい」（日齢＋症状＋体温）。高いものから並べて出す
 const VF_GDX = [
-  { id: 'ecoli', n: '大腸菌（毒素原性大腸菌）', age: { d5: 3, w2: 1 }, s: { stool: 2, dehyd: 2, down: 1, colo: 1, sys: 1, eye: 1 }, tb: { high: 2 }, ng: { blood: -2, soft: -2, bright: -1 } },
-  { id: 'virus', n: 'ロタ・コロナウイルス', age: { d5: 1, w2: 3, w4: 1 }, s: { ystool: 3, herd: 1, anorex: 1, abxfail: 1 }, tb: { mild: 1, none: 1 }, ng: { blood: -2, soft: -2 } },
-  { id: 'crypto', n: 'クリプトスポリジウム', age: { w2: 3, w4: 2 }, s: { ystool: 2, stool: 1, abxfail: 2, herd: 1, anorex: 1 }, tb: { none: 1, mild: 1, high: -2 }, ng: { blood: -2, soft: -2 } },
-  { id: 'cocci', n: 'コクシジウム', age: { w4: 1, m1: 3 }, s: { blood: 3, strain: 3, anemia: 2, group: 2 }, tb: { high: -1 }, ng: { foul: -1 } },
-  { id: 'salmo', n: 'サルモネラ', age: { w2: 1, w4: 2, m1: 1 }, s: { foul: 3, blood: 1, anorex: 1, down: 1, dehyd: 1 }, tb: { high: 2 }, ng: { bright: -2 } },
-  { id: 'clos', n: 'クロストリジウム（腸性中毒症）', age: { w2: 1, w4: 1, m1: 1 }, s: { bloat: 3, blood: 1, down: 2, anorex: 1 }, tb: {}, ng: { bright: -2 } },
-  { id: 'nutri', n: 'ミルクの与え方による下痢（栄養性）', age: { w2: 1, w4: 1, m1: 1 }, s: { soft: 3, bright: 2, milk: 3 }, tb: { high: -3, mild: -1 }, ng: { down: -2, dehyd: -2, blood: -3, anorex: -2 } },
+  { id: 'ecoli', n: '大腸菌（毒素原性大腸菌）', age: { d5: 3, w2: 1 }, s: { stool: 2, o_sour: 1, dehyd: 2, down: 1, colo: 1, sys: 1, eye: 1 }, tb: { high: 2 }, ng: { blood: -2, soft: -2, bright: -1 } },
+  { id: 'virus', n: 'ロタ・コロナウイルス', age: { d5: 1, w2: 3, w4: 1 }, s: { ystool: 3, o_weak: 1, herd: 1, anorex: 1, abxfail: 1 }, tb: { mild: 1, none: 1 }, ng: { blood: -2, soft: -2 } },
+  { id: 'crypto', n: 'クリプトスポリジウム', age: { w2: 3, w4: 2 }, s: { ystool: 2, stool: 1, o_weak: 1, abxfail: 2, herd: 1, anorex: 1 }, tb: { none: 1, mild: 1, high: -2 }, ng: { blood: -2, soft: -2 } },
+  { id: 'cocci', n: 'コクシジウム', age: { w4: 1, m1: 3 }, s: { blood: 3, o_blood: 1, strain: 3, anemia: 2, group: 2 }, tb: { high: -1 }, ng: { foul: -1, o_putrid: -1 } },
+  { id: 'salmo', n: 'サルモネラ', age: { w2: 1, w4: 2, m1: 1 }, s: { foul: 2, o_putrid: 3, blood: 1, anorex: 1, down: 1, dehyd: 1 }, tb: { high: 2 }, ng: { bright: -2 } },
+  { id: 'clos', n: 'クロストリジウム（腸性中毒症）', age: { w2: 1, w4: 1, m1: 1 }, s: { bloat: 3, blood: 1, o_putrid: 2, o_blood: 1, down: 2, anorex: 1 }, tb: {}, ng: { bright: -2 } },
+  { id: 'nutri', n: 'ミルクの与え方による下痢（栄養性）', age: { w2: 1, w4: 1, m1: 1 }, s: { soft: 3, o_sour: 1, bright: 2, milk: 3 }, tb: { high: -3, mild: -1 }, ng: { down: -2, dehyd: -2, blood: -3, anorex: -2 } },
 ];
 const VF_GDX_TIP = {
   ecoli: '急に脱水しやすいので、水分（電解質）をすぐに。',
   virus: '抗生剤は効きません。水分（電解質）と保温。ほかの子牛にうつるので離す。',
   crypto: '抗生剤は効きません。水分（電解質）と保温。うつりやすく、ふつうの消毒薬が効きにくいので器具はよく洗う。',
   cocci: '血便・しぶりが続く、貧血があるときは要注意。群れのほかの牛も見る。',
-  salmo: '🚨 すぐ獣医さんへ。高熱・悪臭・ぐったりは命にかかわります。人にもうつるので、さわったら手を洗う。',
+  salmo: '🚨 すぐ獣医さんへ。高熱・腐敗臭・ぐったりは命にかかわります。人にもうつるので、さわったら手を洗う。',
   clos: '🚨 すぐ獣医さんへ。急にぐったりして死ぬことがあります。',
   nutri: '元気でミルクを飲めているなら、ミルクの量・濃さ・温度・時間を見直す。抗生剤はいらないことが多い。',
 };
@@ -12939,7 +12940,7 @@ function _vfEcHTML() {
   if (_vfCrSuspect()) out += rec('クリプトスポリジウムが疑われます。', '抗生剤は効きません。水分（電解質）と保温が大事です。ほかの子牛にうつりやすいので離して、器具はよく洗ってください（ふつうの消毒薬が効きにくい）。ぐったりしたら獣医さんへ。');
   if (_vfViSuspect()) out += rec('ウイルス（ロタ・コロナ）が疑われます。', '抗生剤は効きません。水分（電解質）と保温が大事です。ほかの子牛にうつりやすいので離してください。');
   if (_vfNuSuspect()) out += rec('ミルクの与え方による下痢（栄養性）が疑われます。', '元気でミルクを飲めているなら、まずミルクの量・濃さ・温度・時間を見直してください。抗生剤ははじめから入れていません（必要なら押して入れられます）。');
-  if (_vfSaSuspect()) out += rec('サルモネラが疑われます。すぐ獣医さんに連絡してください。', '高熱・悪臭・ぐったりは命にかかわります。人にもうつるので、さわったら手を洗い、ほかの牛から離してください。');
+  if (_vfSaSuspect()) out += rec('サルモネラが疑われます。すぐ獣医さんに連絡してください。', '高熱・腐敗臭・偽膜・ぐったりは命にかかわります。人にもうつるので、さわったら手を洗い、ほかの牛から離してください。');
   if (_vfClSuspect()) out += rec('クロストリジウム（腸性中毒症）が疑われます。すぐ獣医さんに連絡してください。', 'お腹が張って急にぐったりするときは、急死することがあります。');
   const rk = _vfGdxRank();
   const rankH = rk.length ? `<div style="border:1px solid var(--border);border-radius:8px;padding:7px 9px;margin-top:8px;background:var(--bg2);"><div style="font-size:12px;font-weight:800;margin-bottom:4px;">可能性がある原因（当てはまりが多い順・確定ではありません）</div>${rk.map((r, n) => { const lv = r.sc >= 6 ? '高い' : r.sc >= 4 ? 'やや高い' : 'あり'; return `<div style="padding:4px 0;${n ? 'border-top:1px dashed var(--border);' : ''}"><div style="display:flex;gap:8px;align-items:baseline;"><b style="font-size:13px;">${n + 1}. ${E(r.x.n)}</b><span style="font-size:11px;color:${r.sc >= 6 ? 'var(--accent)' : 'var(--muted)'};font-weight:700;">当てはまり：${lv}</span></div><div style="font-size:11px;color:var(--muted);margin-top:1px;">${E(VF_GDX_TIP[r.x.id] || '')}</div></div>`; }).join('')}<div style="font-size:10px;color:var(--muted);margin-top:4px;">日齢・体温・押した症状から出しています。確かめるには便の検査（獣医さん）が必要です。</div></div>` : '';
@@ -38938,7 +38939,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120174';
+const APP_BUILD = '2026120175';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
