@@ -12845,7 +12845,9 @@ function _vfApplyFP() {
   (fp.extraDz || []).forEach(z0 => { const z = Object.assign({}, z0, { alt: { g: z0.g, note: z0.note }, g: [], note: '' }); const i = VF_DZ.findIndex(x => x.id === (z0.k === '繁殖治療' ? 'etc_r' : 'etc')); VF_DZ.splice(i >= 0 ? i : VF_DZ.length, 0, z); });
 }
 function _vfSeedList() { return VF_DRUGS; }   // 小原家畜診療所の薬＋農場のいつもの薬（_vfApplyFP で足したもの）
-function _vfSrcFarm(z) { return !!(z && z.alt && (_vfF || {}).src !== 'clinic'); }
+function _vfSrcDef() { return ((_vfData().meta || {}).srcDef) === 'farm' ? 'farm' : 'clinic'; }   // ★ 12/02：最初に開くのは小原家畜診療所の治療パターン（農場で「いつもの薬」に変えられる）
+function _vfSrcFarm(z) { return !!(z && z.alt && ((_vfF || {}).src || _vfSrcDef()) !== 'clinic'); }
+function vfSrcDef(v) { _vfSnap(); const d = _vfData(); d.meta = d.meta || {}; _vfWrite({ 'meta/srcDef': v }); renderFarmVet(); }
 function _vfFarmLabel() { const n = ((window.FARM_CONFIG || {}).farm || {}).name || (window.FARM_CFG && FARM_CFG.farmName) || 'この農場'; return n + 'のいつもの薬'; }
 function vfSrc(v) { _vfSnap(); const F = _vfF; F.src = v; F.sel = {}; F.pat = 0; const z = VF_DZ.find(x => x.id === F.dz); if (v === 'clinic' && z && z.id === 'pneu' && (_vfTb() === 'high' || _vfTb() === 'mild')) F.pat = 1; if (v === 'clinic' && z && z.id === 'geri' && _vfGeriDays() >= 3) F.pat = 1; F.items = (F.items || []).filter(x => x.man); _vfBuild(); renderFarmVet(); }
 // ★ はじめから入っている薬は、いまの説明（VF_DRUGS）を優先する。農家さんが自分で足した薬は、入れた説明を使う
@@ -12883,7 +12885,7 @@ function _vfSeedDrugs() {
   if (Object.keys(up).length || !(d.meta && d.meta.seeded && Object.keys(d.meta.seeded).length >= Object.keys(_vfSeedList()).length)) { up['meta/seeded'] = done; _vfWrite(up); }
 }
 function _vfDrugIdByName(name) { const D = Object.entries(_vfData().drugs || {}); let e = D.find(([, v]) => v && v.name === name);
-  if (!e) { const q = _vfEqOf(name); if (q) e = D.find(([, v]) => v && q.names.includes(v.name) && !v.hidden); }   // 同じ成分の薬があれば、それを使う
+  if (!e || e[1].hidden) { const q = _vfEqOf(name); const e2 = q ? D.find(([, v]) => v && q.names.includes(v.name) && !v.hidden) : null; if (e2) e = e2; }   // ★ 12/02：かくしてあっても、同じ成分の薬が出ていればそれを使う   // 同じ成分の薬があれば、それを使う
   return e ? e[0] : ''; }
 // ★ 2026/12/01：用量に幅がある薬（kr）は「下限〜上限」。量の欄には下限を入れる
 function _vfRange(name, kr) { const x = VF_DRUGS[name] || {}; if (kr) return kr; const dd = (_vfData().drugs || {})[_vfDrugIdByName(name)] || {}; if (+dd.doseMinKg > 0 && +dd.doseMaxKg > +dd.doseMinKg) return [+dd.doseMinKg, +dd.doseMaxKg]; return x.kr || null; }
@@ -13209,6 +13211,8 @@ function vfEcOk(v) { vfDx(v ? 'ecoli' : ''); }
 function _vfClinicG(z) { return z.pats ? z.pats.flatMap(p => p.g) : (z.g || []); }
 function _vfDxGroup(z, key, farm) { return ((farm ? z.alt.g : _vfClinicG(z)) || []).find(x => (x.t === 'pick' || x.t === 'one') && (x.when || []).some(w => w[0] === key && w[1] === 'y')); }
 function _vfDxDrugs(key) { const z = VF_DZ.find(x => x.id === 'geri'); if (!z) return ''; const g = (z.alt && _vfSrcFarm(z) && _vfDxGroup(z, key, true) ? z.alt.g : _vfClinicG(z)).find(x => (x.t === 'pick' || x.t === 'one') && (x.when || []).some(w => w[0] === key && w[1] === 'y')); if (!g) return ''; const o = (g.o || [g.n]).filter(n => !_vfHiddenG(n)); return o.map(_vfDisp).join(' または '); }
+function _vfMarboHid() { return _vfHiddenG('マルボロック10%') && _vfHiddenG('マルボシル10%'); }
+function vfUnhideEq(name) { const q = _vfEqOf(name), names = q ? q.names : [name], D = _vfData().drugs || {}, up = {}; Object.entries(D).forEach(([id, x]) => { if (x && names.includes(x.name) && x.hidden) up['drugs/' + id + '/hidden'] = false; }); if (!Object.keys(up).length) return; _vfSnap(); if (_vfWrite(up)) { _vfF.sel = {}; _vfBuild(); renderFarmVet(); } }
 function _vfEcDrugs() { return _vfDxDrugs('ecoli') || '大腸菌性の下痢の薬'; }
 function _vfEcHTML() {
   _vfEcNorm();
@@ -13216,7 +13220,9 @@ function _vfEcHTML() {
   const d = _vfAgeDays(), ab = _vfAgeBand();
   const chip = (on, js, t, red) => `<button type="button" onclick="${js}" style="padding:7px 10px;border-radius:14px;font-size:12px;cursor:pointer;border:1px solid ${on ? (red ? '#ef4444' : 'var(--accent)') : 'var(--border)'};background:${on ? (red ? '#3a0d0d' : '#0d2a1a') : 'var(--bg2)'};color:var(--text);">${on ? '✓ ' : ''}${E(t)}</button>`;
   const rec = (title, body, btn) => `<div style="border:1px solid #ef4444;border-radius:9px;padding:8px;margin-top:7px;background:#2a0e0e;"><div style="font-size:12px;color:#fca5a5;font-weight:800;">🩺 小原家畜診療所からの推奨：${title}</div>${body ? `<div style="font-size:11px;color:#fecaca;margin-top:3px;">${body}</div>` : ''}${btn || ''}</div>`;
-  const btn = (key, label) => key === 'ecoli' ? (_vfEcoli()
+  const btn = (key, label) => key === 'ecoli' ? (_vfEcoli() && _vfMarboHid()
+      ? `<div style="margin-top:6px;font-size:12px;color:var(--warn);font-weight:700;">⚠ マルボ（マルボシル・マルボロック）が薬品のリストで「かくす」になっているので、下の薬に出せません。<button type="button" class="st-act" style="margin-left:6px;" onclick="vfUnhideEq('マルボシル10%')">マルボを出す</button></div>`
+      : _vfEcoli()
       ? `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px;font-size:12px;color:#fca5a5;">✓ ${E(label)}にしています${_vfEcAuto() ? '（大腸菌性が疑われるので自動で切りかえました）' : ''}<button type="button" class="st-act" onclick="vfDx('no')">アンピシリン か OTC に戻す</button></div>`
       : `<button type="button" onclick="vfDx('ecoli')" style="width:100%;margin-top:6px;padding:9px;border-radius:9px;border:1px solid #ef4444;background:transparent;color:#fca5a5;font-weight:800;font-size:13px;cursor:pointer;">${E(label)}にする</button>`)
     : F.dx === key ? `<div style="display:flex;gap:6px;align-items:center;margin-top:6px;font-size:12px;color:#fca5a5;">✓ ${E(label)}にしています<button type="button" class="st-act" onclick="vfDx('')">もとに戻す</button></div>` : `<button type="button" onclick="vfDx('${key}')" style="width:100%;margin-top:6px;padding:9px;border-radius:9px;border:1px solid #ef4444;background:transparent;color:#fca5a5;font-weight:800;font-size:13px;cursor:pointer;">${E(label)}にする</button>`;
@@ -13349,7 +13355,8 @@ function _vfMedsHTML() {
   let h = '';
   if (z && z.alt) {
     const on = _vfSrcFarm(z), b = (act, js, t) => `<button type="button" onclick="${js}" style="flex:1;padding:9px 4px;font-size:12px;font-weight:800;border-radius:9px;cursor:pointer;border:1px solid ${act ? 'var(--accent)' : 'var(--border)'};background:${act ? '#0d2a1a' : 'var(--bg3)'};color:${act ? 'var(--accent)' : 'var(--text)'};">${t}</button>`;
-    h += `<div style="display:flex;gap:6px;margin-bottom:8px;">${b(on, "vfSrc('farm')", '🏠 ' + E(_vfFarmLabel()))}${b(!on, "vfSrc('clinic')", '🩺 小原家畜診療所の治療パターン')}</div>`;
+    h += `<div style="display:flex;gap:6px;margin-bottom:4px;">${b(on, "vfSrc('farm')", '🏠 ' + E(_vfFarmLabel()))}${b(!on, "vfSrc('clinic')", '🩺 小原家畜診療所の治療パターン')}</div>`;
+    { const cur = on ? 'farm' : 'clinic', df = _vfSrcDef(); h += `<div style="font-size:11px;color:var(--muted);margin-bottom:8px;">${cur === df ? `★ いつもはこちらを最初に開きます` : `<button type="button" class="st-act" style="font-size:11px;" onclick="vfSrcDef('${cur}')">★ いつもこちらを最初に開く</button>`}</div>`; }
   } else if (z && (z.g.length || z.pats)) h += `<div style="font-size:11px;color:var(--muted);margin-bottom:6px;">🩺 小原家畜診療所の治療パターン</div>`;
   if (z && z.id === 'geri') { const G0 = _vfGroups(z, F), S0 = F.sel || {}; G0.forEach(g => { if (g.t === 'note' && g.top && _vfWhen(G0, g, S0)) h += `<div style="font-size:12px;color:var(--warn);border:1px solid var(--warn);border-radius:9px;padding:8px 10px;margin:4px 0 8px;">${E(g.text)}</div>`; }); h += _vfEcHTML(); if (G0.some(g => g.t === 'opt' && _vfIsPowder(g.n))) { const pw = _vfPowOn(); h += `<div onclick="vfPow()" style="display:flex;align-items:center;gap:8px;cursor:pointer;border:1px solid ${pw ? 'var(--accent)' : 'var(--border)'};border-radius:10px;padding:9px 10px;margin:4px 0 8px;background:${pw ? '#0d2a1a' : 'var(--bg3)'};"><span style="flex:0 0 22px;height:22px;border-radius:6px;border:2px solid ${pw ? 'var(--accent)' : 'var(--border)'};background:${pw ? 'var(--accent)' : 'transparent'};color:#000;font-weight:900;text-align:center;line-height:18px;">${pw ? '✓' : ''}</span><div><b style="font-size:14px;">粉薬（下痢止め・整腸剤）も使う</b><div style="font-size:11px;color:var(--muted);">ビオエンチ・ビスキノン末・ビーオースリー・ネッカリッチなど。押すと下に出ます</div></div></div>`; } }
   if (z) {
@@ -39266,7 +39273,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120201';
+const APP_BUILD = '2026120203';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
