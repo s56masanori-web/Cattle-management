@@ -12429,16 +12429,17 @@ function _vfBoardHTML() {
 const VF_ORS_SRC = [
   ['足りない水分 ＝ 体重 × 脱水％（ミルクとは別に飲ませる量）', 'Penn State Extension「Electrolytes for Dairy Calves」', 'https://extension.psu.edu/electrolytes-for-dairy-calves'],
   ['体重30kgで脱水10％なら3L（体重 × 脱水％の例）', '子牛の下痢の輸液療法についての論文（PubMed Central PMC7115579）', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC7115579'],
-  ['脱水％ ≒ 目のくぼみ（mm）× 1.6', '子牛・牛の輸液療法についての論文（PubMed Central PMC7873366）', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC7873366'],
+  ['下痢だけで吸う力が強い ＝ 5〜6％。目がくぼみ、少し元気がないが吸う ＝ 6〜8％。立てず足が冷たい ＝ 10〜14％', 'アイオワ州立大学「Recognizing the Signs of Calf Dehydration」', 'https://ccfruitandnuts.ucanr.edu/sites/default/files/2020-12/341001.pdf'],
+  ['目のくぼみ：軽い ＝ 6〜8％（口から飲ませる）、中くらい ＝ 8〜10％（点滴）', 'ウィスコンシン大学 普及資料（G.W. Smith 2009 と M.A. Wattiaux 2005 の表）', 'https://fyi.extension.wisc.edu/heifermgmt/files/2016/02/Heifer-Blueprint-Best-Practices-for-Health-Management-and-Fluid-Therapy-Mandarin.pdf'],
   ['目がくぼみ、皮のつまみが3〜5秒で戻る ＝ 6〜7％。立てなくて8％を超えたら点滴。ミルクの2〜3時間あとに飲ませる', 'ケンタッキー大学「Diarrhea in Dairy Calves: Role of Supportive Therapy」（McGuirk・Ruegg の表）', 'https://afs.ca.uky.edu/sites/afs.ca.uky.edu/files/diarrhea_in_dairy_calves%20role%20of%20supportive%20therapy%202024.pdf'],
   ['エレクトロプラスA：1回1袋（46.74g）を微温湯2Lに溶かし、1日2回、1〜3日間', '共立製薬 エレクトロプラスA 添付文書（2022年7月改訂 第9版）', 'https://www.kyoritsuseiyaku.co.jp/products/detail/l7oaqs000000134o-att/20137_t.pdf'],
 ];
 function _vfDehydPct() {   // 押したボタンから脱水％の幅を出す [下, 上, 理由]
   const R = [];
-  if (_vfS('eye2')) R.push([8, 10, '目のくぼみ5mm以上（× 1.6 ＝ 8％以上）']);
+  if (_vfS('eye2')) R.push([8, 10, '目がはっきりくぼんでいる']);
   if (_vfS('skin3')) R.push([8, 10, '皮のつまみが5秒以上']);
   if (_vfS('skin2')) R.push([6, 7, '皮のつまみが2〜5秒']);
-  if (_vfS('eye1')) R.push([3, 6, '目のくぼみ2〜4mm（× 1.6 ＝ 3〜6％）']);
+  if (_vfS('eye1')) R.push([6, 8, '目が少しくぼんでいる']);
   if (_vfS('dehyd')) R.push([6, 8, '急激な脱水']);
   if (!R.length && (_vfS('eye0') || _vfS('skin1'))) R.push([0, 5, '目のくぼみ・皮のつまみは正常（5％未満）']);
   if (!R.length) return null;
@@ -13115,7 +13116,7 @@ const VF_ECG = [
 const VF_SEV = [
   { l: '吸乳反射（口に指を入れて吸うか）', one: true, k: [['suck_ok', '強く吸う'], ['suck_weak', '弱い'], ['suck_none', '吸わない']] },
   { l: '口の中', one: true, k: [['mouth_warm', '温かい'], ['mouth_cold', '冷たい']] },
-  { l: '目のくぼみ', one: true, k: [['eye0', 'くぼんでいない'], ['eye1', '少しくぼむ（すき間2〜4mm）'], ['eye2', '大きくくぼむ（5mm以上）']] },
+  { l: '目のくぼみ', one: true, k: [['eye0', 'くぼんでいない'], ['eye1', '少しくぼんでいる（よく見るとわかる）'], ['eye2', 'はっきりくぼんでいる（ひと目でわかる・目が奥に引っこむ）']] },
   { l: '首の皮をつまんで戻るまで', one: true, k: [['skin1', 'すぐ戻る（2秒未満）'], ['skin2', '2〜5秒'], ['skin3', '5秒以上']] },
 ];
 function _vfSevRes() {
@@ -13261,7 +13262,7 @@ function _vfEcHTML() {
       <div style="font-size:10px;color:var(--muted);margin-top:3px;">▶ がこの子牛の日齢に当てはまるもの。日齢はあくまで目安で、重なることもあります。</div></details>
     ${rows}
     <div style="margin-top:6px;border-top:2px solid var(--border);padding-top:6px;"><div style="font-size:12px;padding:2px 0;"><b>重症度（点滴がいるか）</b><span style="font-size:11px;color:var(--muted);margin-left:6px;">原因とは別に、脱水とアシドーシスの重さを見ます</span></div>
-    ${VF_SEV.map(g => `<div style="display:grid;grid-template-columns:92px 1fr;gap:6px;align-items:start;padding:6px 0;border-top:1px solid var(--border);"><div style="font-size:11px;color:var(--muted);font-weight:700;padding-top:8px;">${E(g.l)}</div><div style="display:flex;flex-wrap:wrap;gap:5px;">${g.k.map(([k, t]) => sc(_vfS(k), k, t)).join('')}</div></div>`).join('')}
+    ${VF_SEV.map(g => `<div style="display:grid;grid-template-columns:92px 1fr;gap:6px;align-items:start;padding:6px 0;border-top:1px solid var(--border);"><div style="font-size:11px;color:var(--muted);font-weight:700;padding-top:8px;">${E(g.l)}</div><div>${g.help ? `<div style="font-size:11px;color:var(--muted);margin-bottom:4px;">${E(g.help)}</div>` : ''}<div style="display:flex;flex-wrap:wrap;gap:5px;">${g.k.map(([k, t]) => sc(_vfS(k), k, t)).join('')}</div></div></div>`).join('')}
     ${(() => { const r = _vfSevRes(); if (!r) return ''; const DH = ['', '軽い（5%くらいまで）', '中くらい（6〜8%）', '重い（8%以上）'][r.dh], AC = ['', 'ほとんどない', '中くらい', '重い'][r.ac];
       const msg = r.lv >= 3 ? '🚨 口から飲ませる電解質では足りないことが多いです。すぐ獣医さんに連絡してください（点滴）。' + (r.low ? '体温が低いので、保温もすぐに。' : '') : r.lv === 2 ? '電解質を飲ませてください（ミルクとは時間をずらす）。半日たっても吸う力が戻らない・立てないときは獣医さんへ。' : '電解質を飲ませながら、ミルクは続けてください。';
       return `<div style="border:1px solid ${r.lv >= 3 ? '#ef4444' : 'var(--border)'};border-radius:8px;padding:7px 9px;margin-top:6px;background:${r.lv >= 3 ? '#2a0e0e' : 'var(--bg2)'};"><div style="font-size:12px;font-weight:800;${r.lv >= 3 ? 'color:#fca5a5;' : ''}">脱水：${DH}　アシドーシス：${AC}</div><div style="font-size:11px;margin-top:3px;${r.lv >= 3 ? 'color:#fecaca;' : 'color:var(--muted);'}">${msg}</div><div style="font-size:10px;color:var(--muted);margin-top:3px;">目のくぼみ・皮膚の戻りで脱水、吸乳反射・口の中の温度・起立で酸の強さ（アシドーシス）を見る目安です。</div></div>`; })()}</div>
@@ -39265,7 +39266,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120199';
+const APP_BUILD = '2026120201';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
