@@ -12366,9 +12366,9 @@ function _vfDueHTML(td) {
   const E = _stEsc, b = (lab, js, main) => `<button type="button" class="btn ${main ? 'btn-primary' : 'btn-secondary'}" style="margin:0;font-size:12px;padding:7px 10px;flex:1 1 auto;" onclick="${js}">${lab}</button>`;
   return `<div class="tw-box" style="margin-bottom:12px;"><div class="tw-head"><span>💉 治療の続き　${L.length}件</span></div>
     ${L.map(x => { const what = E(x.t.complaint || '治療'), who = E(_vfWho2(x.cid));
-      if (x.kind === 'dose') return `<div style="padding:8px 2px;border-top:1px solid var(--border);"><div style="font-size:13px;font-weight:800;">💉 ${what}の注射 ${x.k}日目／${x.n}日${x.k === x.n ? '（最後）' : ''}${x.dt < td ? ` <span style="color:var(--warn);font-size:11px;">${fmtDateShort(x.dt)}の分</span>` : ''}　<span class="nui-mono">${who}</span></div>
+      if (x.kind === 'dose') return `<div style="padding:8px 2px;border-top:1px solid var(--border);"><div style="font-size:13px;font-weight:800;">💉 ${what}の薬 ${x.k}日目／${x.n}日${x.k === x.n ? '（最後）' : ''}${x.dt < td ? ` <span style="color:var(--warn);font-size:11px;">${fmtDateShort(x.dt)}の分</span>` : ''}　<span class="nui-mono">${who}</span></div>
         <div style="font-size:12px;color:var(--muted);margin:2px 0 6px;">${E(_vfDrugTxt(x.t))}</div>
-        <div style="display:flex;flex-wrap:wrap;gap:6px;">${b('同じ薬を打った', `vfDoseDone('${E(x.id)}','${x.dt}')`, true)}${b('薬を変える・足す', `vfDoseChange('${E(x.id)}')`)}${b('治った・やめる', `vfOutcome('${E(x.id)}','cured')`)}</div></div>`;
+        <div style="display:flex;flex-wrap:wrap;gap:6px;">${b((() => { const D = _vfData().drugs || {}; const L = (x.t.drugs || []).filter(g => (+g.days || 1) >= x.k).map(g => (VF_DRUGS[(D[g.drugId] || {}).name] || {}).r); return L.length && L.every(r => r === '経口') ? '同じ薬を飲ませた' : L.some(r => r === '経口') ? '同じ薬をあげた' : '同じ薬を打った'; })(), `vfDoseDone('${E(x.id)}','${x.dt}')`, true)}${b('薬を変える・足す', `vfDoseChange('${E(x.id)}')`)}${b('治った・やめる', `vfOutcome('${E(x.id)}','cured')`)}</div></div>`;
       if (x.kind === 'rx') return `<div style="padding:8px 2px;border-top:1px solid var(--border);"><div style="font-size:13px;font-weight:800;">💊 処方の薬 ${x.k}日目／${x.n}日${x.k === x.n ? '（最後）' : ''}${x.dt < td ? ` <span style="color:var(--warn);font-size:11px;">${fmtDateShort(x.dt)}の分</span>` : ''}　<span class="nui-mono">${who}</span></div>
         <div style="font-size:12px;color:var(--muted);margin:2px 0 6px;">${E(_vfRxTxt(x.t, x.k))}${x.t.vetName ? `（${E(x.t.vetName)}）` : ''}</div>
         <div style="display:flex;flex-wrap:wrap;gap:6px;">${b('飲ませた・打った', `vfRxDone('${E(x.id)}','${x.dt}')`, true)}${b('薬を変える・足す', `vfDoseChange('${E(x.id)}')`)}${b('治った・やめる', `vfOutcome('${E(x.id)}','cured')`)}</div></div>`;
@@ -12425,13 +12425,45 @@ function _vfBoardHTML() {
   return due + tx + wd;
 }
 // 電解質の目安（重症度の欄の下）。体重 × 脱水％（ミルクとは別）
-function _vfOrsHTML(r) {
-  const wt = +(_vfF || {}).wt || 0; if (!r || r.lv >= 3 || r.dh < 1 || !(wt > 0)) return '';
-  const f = v => (Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, '');
-  const amt = r.dh >= 2 ? `約${f(wt * 0.06)}〜${f(wt * 0.08)}L（体重${wt}kg × 6〜8%）` : `約${f(wt * 0.05)}Lまで（体重${wt}kg × 5%まで）`;
-  return `<div style="border:1px solid var(--border);border-radius:8px;padding:7px 9px;margin-top:6px;background:var(--bg2);font-size:12px;"><b>💧 電解質の目安</b>
-    <div style="margin-top:3px;line-height:1.6;">・ミルクはいつもどおり続ける（電解質はミルクの量に数えない）<br>・足りない分：<b>${amt}</b>を、ミルクの2〜3時間あとに2回くらいに分けて<br>・下痢が続くあいだは、1日1〜2回（1回2Lくらい）足す</div>
-    <div style="font-size:10px;color:var(--muted);margin-top:3px;">粉の溶かし方は、電解質の製品の説明書どおりに。飲まない・立てないときは獣医さんへ（点滴）。</div></div>`;
+// ★ 2026/12/02：電解質（エレクトロプラスA）の量を、脱水の程度と体重から出す。引用元も出す
+const VF_ORS_SRC = [
+  ['足りない水分 ＝ 体重 × 脱水％（ミルクとは別に飲ませる量）', 'Penn State Extension「Electrolytes for Dairy Calves」', 'https://extension.psu.edu/electrolytes-for-dairy-calves'],
+  ['体重30kgで脱水10％なら3L（体重 × 脱水％の例）', '子牛の下痢の輸液療法についての論文（PubMed Central PMC7115579）', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC7115579'],
+  ['脱水％ ≒ 目のくぼみ（mm）× 1.6', '子牛・牛の輸液療法についての論文（PubMed Central PMC7873366）', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC7873366'],
+  ['目がくぼみ、皮のつまみが3〜5秒で戻る ＝ 6〜7％。立てなくて8％を超えたら点滴。ミルクの2〜3時間あとに飲ませる', 'ケンタッキー大学「Diarrhea in Dairy Calves: Role of Supportive Therapy」（McGuirk・Ruegg の表）', 'https://afs.ca.uky.edu/sites/afs.ca.uky.edu/files/diarrhea_in_dairy_calves%20role%20of%20supportive%20therapy%202024.pdf'],
+  ['エレクトロプラスA：1回1袋（46.74g）を微温湯2Lに溶かし、1日2回、1〜3日間', '共立製薬 エレクトロプラスA 添付文書（2022年7月改訂 第9版）', 'https://www.kyoritsuseiyaku.co.jp/products/detail/l7oaqs000000134o-att/20137_t.pdf'],
+];
+function _vfDehydPct() {   // 押したボタンから脱水％の幅を出す [下, 上, 理由]
+  const R = [];
+  if (_vfS('eye2')) R.push([8, 10, '目のくぼみ5mm以上（× 1.6 ＝ 8％以上）']);
+  if (_vfS('skin3')) R.push([8, 10, '皮のつまみが5秒以上']);
+  if (_vfS('skin2')) R.push([6, 7, '皮のつまみが2〜5秒']);
+  if (_vfS('eye1')) R.push([3, 6, '目のくぼみ2〜4mm（× 1.6 ＝ 3〜6％）']);
+  if (_vfS('dehyd')) R.push([6, 8, '急激な脱水']);
+  if (!R.length && (_vfS('eye0') || _vfS('skin1'))) R.push([0, 5, '目のくぼみ・皮のつまみは正常（5％未満）']);
+  if (!R.length) return null;
+  const hi = R.reduce((a, b) => (b[0] > a[0] || (b[0] === a[0] && b[1] > a[1]) ? b : a));
+  return { lo: hi[0], hi: hi[1], why: R.map(x => x[2]) };
+}
+function _vfOrsCalc() {
+  const P = _vfDehydPct(), wt = +(_vfF || {}).wt || 0; if (!P) return null;
+  const L = [wt * P.lo / 100, wt * P.hi / 100], iv = P.lo >= 8 || _vfS('down') || _vfS('suck_none');
+  const bags = P.hi * wt / 100 > 4 ? Math.ceil(P.hi * wt / 100 / 2) : 2;
+  return { P, wt, L, iv, bags, over: bags > 2 };
+}
+function _vfOrsNeed() { const c = _vfOrsCalc(); return !!(c && !c.iv && c.P.hi >= 6); }
+function _vfOrsHTML() {
+  const c = _vfOrsCalc(); if (!c) return '';
+  const f = v => (Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, ''), E = _stEsc;
+  const amt = c.wt > 0 ? (c.P.lo > 0 ? `約${f(c.L[0])}〜${f(c.L[1])}L（体重${c.wt}kg × ${c.P.lo}〜${c.P.hi}％）` : `約${f(c.L[1])}Lまで（体重${c.wt}kg × 5％まで）`) : '（体重を入れると出ます）';
+  const plan = c.iv ? '<b style="color:var(--warn);">🚨 脱水が8％を超えているか、立てない・吸わないので、口から飲ませるだけでは足りません。すぐ獣医さんへ（点滴）。</b>'
+    : c.P.hi < 6 ? 'まだ脱水は軽いので、ミルクを続けながら様子を見ます。下痢が続くなら、エレクトロプラスAを1日2回。'
+    : c.over ? `足りない分が説明書の量（1日2袋＝4L）より多いので、1日2回では足りないかもしれません。<b>獣医さんに相談</b>してください（点滴も考える）。`
+    : `<b>エレクトロプラスA 1袋をぬるま湯2Lに溶かして、1日2回（1日4L）</b>で足りない分をまかなえます。1〜3日間。`;
+  return `<div style="border:1px solid ${c.iv ? '#ef4444' : 'var(--border)'};border-radius:8px;padding:7px 9px;margin-top:6px;background:var(--bg2);font-size:12px;"><b>💧 電解質（エレクトロプラスA）の量</b>
+    <div style="margin-top:3px;line-height:1.6;">・脱水の程度：<b>${c.P.lo > 0 ? c.P.lo + '〜' + c.P.hi + '％' : '5％未満'}</b><span style="color:var(--muted);">（${E(c.P.why.join('・'))}）</span><br>・足りない水分：<b>${amt}</b><br>・${plan}<br>・ミルクはいつもどおり続ける（電解質はミルクの量に数えない）。電解質はミルクに混ぜず、ミルクの2〜3時間あとに</div>
+    <details style="margin-top:4px;"><summary style="font-size:11px;color:var(--info);cursor:pointer;">計算のしかたと引用元</summary>
+      <div style="font-size:11px;line-height:1.6;margin-top:3px;">${VF_ORS_SRC.map(([w, src, url]) => `・${E(w)}<br><span style="color:var(--muted);">　出典：<a href="${E(url)}" target="_blank" rel="noopener" style="color:var(--info);">${E(src)}</a></span>`).join('<br>')}</div></details></div>`;
 }
 // くり返し・続発（治療の画面で牛と病気を選んだとき）
 function _vfRepeatHTML() {
@@ -12689,6 +12721,8 @@ const VF_DRUGS = {
   'ビオペア': { ds: '消化を助ける薬（塩酸ベタイン・ペプシン・消化酵素・糖化菌）。消化不良・食欲不振・単純性下痢に', unit: 'g', bd: [[100, 2.5, 12.5], [300, 5, 25], [Infinity, 10, 50]], wd: 0, r: '経口', u: '1日2〜3回（1包30g）' },
   'ビオエンチ': { ds: '下痢止め（タンニン酸アルブミン・次硝酸ビスマス・アクリノール・オウバク末・天然ケイ酸アルミニウム）', unit: 'g', bd: [[100, 25, 50], [300, 50, 100], [Infinity, 100, 200]], wd: 7, r: '経口', u: '1日3回（1包100g）' },
   'ビスキノン末': { ds: '下痢止め（次硝酸ビスマス・ゲンノショウコ末・アクリノール・ベルベリン）', unit: 'g', bd: [[100, 25, 32.5], [300, 50, 65], [Infinity, 100, 130]], wd: 7, r: '経口', u: '1日1〜3回' },
+  'エレクトロプラスA': { ds: '飲ませる電解質（ブドウ糖・グリシン・塩分・カリウム）。下痢の脱水に', dur: '飲ませてすぐ（1〜2日で脱水が戻ることが多い）', unit: '袋', r: '経口', wd: 0, u: '1回1袋（46.74g）をぬるま湯2Lに溶かす・1日2回・1〜3日間（説明書）・ミルクに混ぜない',
+    lab: ['子牛1頭当たり1回量として46.74gを2Lの微温湯に溶解し、1日2回、1～3日間経口投与する。（用法及び用量）', '効能又は効果：子牛の下痢時の脱水症の改善及び電解質の補給'] },
   '新中森獣医散': { ds: '17種の生薬の漢方薬。消化器の病気・食欲不振・下痢・胃炎・便秘に', unit: 'g', bd: [[100, 3.75, 15], [300, 7.5, 30], [Infinity, 15, 60]], wd: 0, r: '経口', u: '1日1〜3回（1包15g）・休薬なし' },
   'ビーオースリー': { ds: '動物用ビオスリー：3種の生菌（乳酸菌・酪酸菌・糖化菌）。単純性下痢の予防・治療', unit: 'g', bd: [[300, 20, 50], [Infinity, 50, 200]], wd: 0, r: '経口', u: '1日3〜4回。説明書では抗生剤と一緒に使うのは避けるとされている' },
   'ネッカリッチ': { ds: '木酢液を吸わせた炭（スーパーネッカリッチ）。腸の調子を整える', unit: 'g', bd: [[Infinity, 15, 30]], bdDay: true, wd: 0, r: '経口', u: '子牛は1日15〜30g（ミルクやえさにまぜる）' },
@@ -12886,6 +12920,7 @@ function _vfGroups(z, F, raw) {
     if (_vfHidden(g.n)) return; out.push(g);
   });
   const have = new Set(); out.forEach(g => (g.t === 'pair' ? [g.a, g.b] : g.t === 'pick' ? g.o : [g.n]).forEach(n => have.add(n)));
+  if (z.id === 'geri' && !have.has('エレクトロプラスA') && !_vfHidden('エレクトロプラスA')) { const oc = (() => { try { return _vfOrsCalc(); } catch (e) { return null; } })(); out.push({ t: 'opt', n: 'エレクトロプラスA', l: '電解質（脱水のとき）', ors: true, d: 3, q: '2' }); /* 量は説明書どおり1日2袋。足りないときは獣医さんへ */ have.add('エレクトロプラスA'); }   // ★ 12/02：電解質は全農場エレクトロプラスA
   Object.values(_vfData().drugs || {}).forEach(x => { if (x && !x.hidden && !HID.has(x.name) && !have.has(x.name) && ((!x.preset && Array.isArray(x.dz) && x.dz.includes(z.id)) || C.add.includes(x.name))) { have.add(x.name); out.push({ t: 'opt', n: x.name, l: '自分で足した薬', mine: true }); } });
   if (raw) return out;
   // 自分で決めた「いつも入れる」「どれか1つ」
@@ -12988,7 +13023,7 @@ function _vfBuild() {
     else if (g.t === 'one') { if (!_vfWhen(G, g, F.sel)) return; if (v === false) return; out.push({ n: g.n, d: g.d, q: g.q , gi: i }); }
     else if (g.t === 'note') return;
     else if (g.t === 'pick') { if (!_vfWhen(G, g, F.sel)) return; const pv = v == null ? g.def : v; if (pv == null || pv === 'x') return; out.push({ n: g.o[pv], d: (g.od || {})[g.o[pv]], gi: i }); }
-    else if (g.t === 'opt') { if (_vfIsPowder(g.n) && !_vfPowOn()) return; const on = v == null ? (!!g.on && !(_vfIsEse(g.n) && _vfRecentEse())) : !!v; if ((g.whenB != null && !_vfIsB(G, g.whenB, F.sel)) || !_vfWhen(G, g, F.sel)) return; if (on) out.push({ n: g.n, d: g.d, q: g.q, kr: g.kr , gi: i }); }
+    else if (g.t === 'opt') { if (_vfIsPowder(g.n) && !_vfPowOn()) return; const on = v == null ? (g.ors ? _vfOrsNeed() : (!!g.on && !(_vfIsEse(g.n) && _vfRecentEse()))) : !!v; if ((g.whenB != null && !_vfIsB(G, g.whenB, F.sel)) || !_vfWhen(G, g, F.sel)) return; if (on) out.push({ n: g.n, d: g.d, q: g.q, kr: g.kr , gi: i }); }
   });
   const wt = +F.wt || 0, prev = F.items || [];
   const built = out.map(o => { const r = o.q ? null : _vfRange(o.n, o.kr); const id = _vfDrugIdByName(o.n); const pv = prev.find(x => !x.man && x.drugId === id && !x.auto && x.qty);
@@ -13001,7 +13036,7 @@ function vfDz(id) { _vfSnap(); const F = _vfF; F.dzEdit = false; F.dx = ''; if (
   if (z && !F.what) F.what = z.what; if (z && F.what && VF_DZ.some(x => x.what === F.what)) F.what = z.what;
   _vfBuild(); renderFarmVet(); }
 // ★ 2026/12/02：下痢の粉薬（下痢止め・整腸剤）は「粉薬も使う」を選んだときだけ出す（② 3日以上続く は最初から使う）
-function _vfIsPowder(n) { const P = VF_DRUGS[n] || {}; return P.r === '経口' && !/ダイメトン/.test(n || ''); }
+function _vfIsPowder(n) { const P = VF_DRUGS[n] || {}; return P.r === '経口' && !/ダイメトン|エレクトロプラス/.test(n || ''); }
 function _vfPowOn() { const F = _vfF || {}; if (F.dz !== 'geri') return true; if (F.pow != null) return !!F.pow; const z = VF_DZ.find(x => x.id === 'geri'); return !!(z && z.pats && !_vfSrcFarm(z) && (F.pat || 0) === 1); }
 function vfPow() { _vfSnap(); _vfF.pow = !_vfPowOn(); _vfBuild(); renderFarmVet(); }
 function vfPat(i) { _vfSnap(); _vfF.pat = i; _vfF.pow = null; _vfF.sel = {}; _vfBuild(); renderFarmVet(); }
@@ -13230,7 +13265,7 @@ function _vfEcHTML() {
     ${(() => { const r = _vfSevRes(); if (!r) return ''; const DH = ['', '軽い（5%くらいまで）', '中くらい（6〜8%）', '重い（8%以上）'][r.dh], AC = ['', 'ほとんどない', '中くらい', '重い'][r.ac];
       const msg = r.lv >= 3 ? '🚨 口から飲ませる電解質では足りないことが多いです。すぐ獣医さんに連絡してください（点滴）。' + (r.low ? '体温が低いので、保温もすぐに。' : '') : r.lv === 2 ? '電解質を飲ませてください（ミルクとは時間をずらす）。半日たっても吸う力が戻らない・立てないときは獣医さんへ。' : '電解質を飲ませながら、ミルクは続けてください。';
       return `<div style="border:1px solid ${r.lv >= 3 ? '#ef4444' : 'var(--border)'};border-radius:8px;padding:7px 9px;margin-top:6px;background:${r.lv >= 3 ? '#2a0e0e' : 'var(--bg2)'};"><div style="font-size:12px;font-weight:800;${r.lv >= 3 ? 'color:#fca5a5;' : ''}">脱水：${DH}　アシドーシス：${AC}</div><div style="font-size:11px;margin-top:3px;${r.lv >= 3 ? 'color:#fecaca;' : 'color:var(--muted);'}">${msg}</div><div style="font-size:10px;color:var(--muted);margin-top:3px;">目のくぼみ・皮膚の戻りで脱水、吸乳反射・口の中の温度・起立で酸の強さ（アシドーシス）を見る目安です。</div></div>`; })()}</div>
-    ${_vfOrsHTML(_vfSevRes())}
+    ${_vfOrsHTML()}
     ${rankH}${out || (rankH ? '' : `<div style="font-size:11px;color:var(--muted);margin-top:6px;">当てはまる症状を押すと、疑われる原因と推奨の薬が出ます。</div>`)}
   </div>`;
 }
@@ -39230,7 +39265,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120197';
+const APP_BUILD = '2026120199';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
