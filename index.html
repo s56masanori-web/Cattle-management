@@ -8683,6 +8683,7 @@ function showCowStory(cowId) {
     ${(() => { const w = (typeof getVetWithdrawalMap === 'function') ? getVetWithdrawalMap()[cowId] : null;
       return w ? `<div style="background:#3d2800;border:1px solid var(--warn);border-radius:8px;padding:7px 10px;margin-bottom:10px;font-size:12px;cursor:pointer;" onclick="_stMode='med';showCowDetail('${esc(cowId)}')">⚠️ <b style="color:var(--warn);">休薬期間中</b>：${fmtDate(w)}まで出荷不可（治療歴を見る）</div>` : ''; })()}
     ${(() => { try { return _vfTxBannerHTML(cowId); } catch (e) { return ''; } })()}
+    ${(() => { try { return _saleDamHTML(cowId); } catch (e) { return ''; } })()}
     ${(cow.sire || cow.maternalSire) ? `
       <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">🐄 血統 <span style="color:var(--text);font-weight:500;">${esc([cow.sire, cow.maternalSire, cow.maternalGrandSire].filter(Boolean).join(' × '))}</span>${cow.dam ? `　母 <span style="color:var(--text);">${esc(cow.dam)}</span>` : ''}</div>` : ''}
     ${isRet ? ((cow.tags || []).length ? `<div style="margin-bottom:10px;">${cow.tags.map(t => `<span class="herd-tag">${esc(t)}</span>`).join('')}</div>` : '') + (cow.memo ? `<div class="tl-memo" style="margin-bottom:10px;">📌 ${esc(cow.memo)}</div>` : '') : `
@@ -12406,6 +12407,11 @@ function vfDoseChange(id) {
 }
 // 治療中・休薬中の牛 { 牛ID: {...} }
 function _vfActiveMap(td) { td = td || today(); const M = _vfIdMap(), out = {}, SUP = _vfSupSet(); _vfTx().forEach(({ id, t }) => { if (!_vfActive(t, td, SUP, id)) return; const cid = M[String(t.cowId)] || String(t.cowId); if (!out[cid] || t.date > out[cid].t.date) out[cid] = { id, t, day: diffDays(td, t.date) + 1, n: _vfCourse(t) }; }); return out; }
+// ★ 12/02：子牛市場（設定で「子牛を市場に出す」と答えた農場だけ）
+function _mktOn() { return !!(window.FARM_CFG && FARM_CFG.market === true); }
+function _saleCalfHTML(c) { if (!c || !c.sale) return ''; const s = c.sale, E = _stEsc; return `<div style="border:1px solid var(--border);border-radius:8px;padding:7px 10px;margin-bottom:10px;font-size:12px;">🏪 <b>${E(String(s.date).replace(/-/g, '/'))} ${E(s.market || '市場')}</b>　${s.price ? `<b>${Number(s.price).toLocaleString()}千円</b>` : '<span style="color:var(--warn);">売値まだ</span>'}${s.weight ? `・${s.weight}kg` : ''}${s.weight && c.dob ? `・DG ${(s.weight / diffDays(s.date, c.dob)).toFixed(2)}` : ''}${_mktOn() ? ` <button class="st-act" onclick="closeModal('modal-cow');nuiSales()">販売実績</button>` : ''}</div>`; }
+function _saleDamHTML(cowId) { if (!_mktOn()) return ''; const L = (calves || []).filter(c => c.damId === cowId && c.sale && c.sale.price).sort((a, b) => a.sale.date.localeCompare(b.sale.date)); if (!L.length) return ''; const av = Math.round(L.reduce((t, c) => t + Number(c.sale.price), 0) / L.length);
+  return `<div style="border:1px solid var(--border);border-radius:8px;padding:7px 10px;margin-bottom:10px;font-size:12px;">💴 <b>子牛の売値</b>（${L.length}頭・平均 <b>${av.toLocaleString()}千円</b>）：${L.map(c => `${String(c.sale.date).slice(2, 7).replace('-', '/')} ${Number(c.sale.price).toLocaleString()}`).join('／')}</div>`; }
 function _vfTxBadge(cid) { if (!_vfOn() || !_vetData) return ''; const a = _vfActiveMap()[cid]; if (!a) return ''; return `💉治療中 ${_vfDzCat(a.t.complaint) === 'etc' ? _vfTxName(a.t) : VF_DZCAT_LB[_vfDzCat(a.t.complaint)]}${a.day <= a.n && a.n > 1 ? ` ${a.day}/${a.n}日目` : ''}`; }
 function _vfTxBannerHTML(cid) {
   if (!_vfOn() || !_vetData) return ''; const a = _vfActiveMap()[cid]; if (!a) return ''; const E = _stEsc;
@@ -13618,7 +13624,8 @@ function renderFarmVet(cowId) {
     <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:12px;">
       <details${_vfDrugListOpen ? ' open' : ''} ontoggle="_vfDrugListOpen=this.open"><summary style="font-size:14px;font-weight:800;cursor:pointer;padding:2px 0;">💊 薬品のリスト<span style="font-size:11px;font-weight:400;color:var(--muted);margin-left:6px;">押すと開きます</span></summary>
       <div style="font-size:11px;color:var(--muted);margin:4px 0 6px;">使わない薬は「かくす」で、病名の薬や薬品を選ぶところに出なくなります（これまでの記録はそのまま）。</div>
-      ${_vfDrugListHTML(drugs)}
+      <div style="display:flex;gap:6px;margin-bottom:8px;">${[['zukan', '📖 図鑑で見る'], ['list', '📋 一覧で見る']].map(([v, l]) => `<button type="button" class="st-act" style="${_vfZView === v ? 'font-weight:800;border-color:var(--text);' : ''}" onclick="_vfZView='${v}';_vfSnap();renderFarmVet()">${l}</button>`).join('')}</div>
+      ${_vfZView === 'zukan' ? _vfZukanHTML(drugs) : _vfDrugListHTML(drugs)}
       <div style="border:1px dashed var(--border);border-radius:9px;padding:10px;margin-top:10px;">
         <div style="font-size:13px;font-weight:800;margin-bottom:6px;">＋ 自分の薬を足す</div>
         <input id="vf-dname" placeholder="薬品の名前" style="width:100%;font-size:16px;margin-bottom:6px;">
@@ -13673,6 +13680,50 @@ function addFarmDrug() {
 }
 // ★ 2026/12/01：薬品のリスト（使う薬・かくした薬）。はじめから入っている薬は「かくす」、自分で足した薬は「かくす」「消す」
 let _vfShowHidden = false, _vfDrugListOpen = false;
+// ★ 2026/12/02：薬の図鑑（ゲームのアイテムの説明のような見せ方）。数字がある項目だけバーにする。色は使わない
+let _vfZView = 'zukan', _vfZCat = '', _vfZOpen = '';
+const VF_LONG = ['フロルガン', 'レスフロール', 'ドラクシン', 'ドラクシンKP', 'チルモベット300注'];
+function _vfBar(v, max, n) { n = n || 10; const k = Math.max(0, Math.min(n, Math.round(v / max * n))); return '█'.repeat(k) + '░'.repeat(n - k); }
+function _vfDurDays(t) { t = String(t || ''); const m = t.match(/(?:1回で(?:肺に)?|打つと)約?(\d+(?:\.\d+)?)(週間|日(半)?)/); if (!m) return null; return m[2] === '週間' ? +m[1] * 7 : +m[1] + (m[3] ? 0.5 : 0); }   /* 「1回で約○週間／○日」と書いてあるときだけ（書き方がちがうものは文字だけで出す） */
+function _vfUseDz() { const M = {}; VF_DZ.forEach(z => { const add = g => (g.t === 'pair' ? [g.a, g.b] : g.t === 'pick' ? g.o : [g.n]).forEach(n => { if (!n) return; (M[n] = M[n] || new Set()).add(z.label); }); (z.g || []).forEach(add); (z.pats || []).forEach(p => (p.g || []).forEach(add)); if (z.alt) (z.alt.g || []).forEach(add); }); return M; }
+function _vfZukanHTML(drugs0) {
+  const seen = {}, drugs = [];
+  drugs0.forEach(d => { const e = _vfEqOf(d[1].name); if (!e) { drugs.push({ d, ids: [d[0]] }); return; } const k = e.show + (d[1].hidden ? '#h' : ''); if (seen[k]) { seen[k].ids.push(d[0]); if (e.names.indexOf(d[1].name) < e.names.indexOf(seen[k].d[1].name)) seen[k].d = [seen[k].d[0], d[1]]; return; } const g = { d: [d[0], d[1]], ids: [d[0]] }; seen[k] = g; drugs.push(g); });
+  const E = _stEsc, U = _vfUseDz(), DZI = { 'かぜ・肺炎': '🫁', '下痢': '💧' };
+  const maxWd = Math.max(30, ...drugs.map(g => +g.d[1].wdMeat || 0));
+  const cats = [...new Set(drugs.map(g => _vfCat(g.d[1])))].sort((a, b) => VF_CAT_ORDER.indexOf(a) - VF_CAT_ORDER.indexOf(b));
+  const ordC = c => { const i = VF_CAT_ORDER.indexOf(c); return i < 0 ? 99 : i; };
+  const vis = drugs.filter(g => !g.d[1].hidden && (!_vfZCat || _vfCat(g.d[1]) === _vfZCat)).sort((a, b) => ordC(_vfCat(a.d[1])) - ordC(_vfCat(b.d[1])) || _vfDisp(a.d[1].name).localeCompare(_vfDisp(b.d[1].name), 'ja')), hid = drugs.filter(g => g.d[1].hidden);
+  const once = (x, P) => /1回だけ|1回のみ|くり返さない|単回|1症例1回/.test([P.u, P.ds, x.usage].join(' ')) ? '1回だけ' : /1日1回|毎日/.test([P.u, P.ds, P.dur, x.usage].join(' ')) ? '毎日（1日1回）' : '';
+  const card = g => { const x = g.d[1], P = VF_DRUGS[x.name] || {}, id = g.ids.join(','), cat = _vfCat(x), open = _vfZOpen === id;
+    const wd = x.wdUnknown ? null : +x.wdMeat || 0, dd = _vfDurDays(P.dur), oc = once(x, P), use = [...(U[x.name] || U[_vfDisp(x.name)] || [])];
+    const feats = [VF_LONG.includes(x.name) ? '⏱ ロングタイプ（1回で長く効く）' : '', _vfTags(x.name).includes('nsaid') && cat === '抗生剤' ? '🌡 消炎鎮痛剤入り' : '', VF_PKPD[x.name] === 'c' ? '濃度依存性' : VF_PKPD[x.name] === 't' ? '時間依存性' : '', P.pro ? '玄人向け' : '', _vfEqOf(x.name) ? '先発品と後発品をまとめています' : ''].filter(Boolean);
+    const warn = _vfSplitWarn([P.u, x.usage].filter(Boolean).join('・')).warn;
+    const tag = VF_CAT_BADGE[cat] ? VF_CAT_BADGE[cat].split(' ')[0] : '💊';
+    if (!open) return `<div class="nui-a" onclick="_vfZOpen='${E(id)}';_vfSnap();renderFarmVet()" style="border:1px solid var(--border);border-radius:10px;padding:8px 9px;background:var(--bg3);cursor:pointer;min-width:0;">
+      <div style="font-size:13px;font-weight:800;line-height:1.3;">${tag} ${E(_vfDisp(x.name))}</div>
+      <div style="font-size:11px;color:var(--muted);margin-top:3px;line-height:1.4;">${E([oc, dd ? '効く長さ ' + (dd >= 7 ? '約' + Math.round(dd / 7) + '週間' : '約' + (Math.round(dd * 10) / 10) + '日') : ''].filter(Boolean).join('・'))}</div>
+      <div style="font-size:11px;margin-top:2px;">休薬 ${wd == null ? '？' : wd + '日'}</div></div>`;
+    const line = (k, v) => v ? `<div style="display:grid;grid-template-columns:72px 1fr;gap:6px;font-size:12px;padding:3px 0;"><span style="color:var(--muted);">${k}</span><span>${v}</span></div>` : '';
+    return `<div style="grid-column:1/-1;border:2px solid var(--text);border-radius:12px;padding:10px 12px;background:var(--bg2);">
+      <div style="display:flex;align-items:flex-start;gap:8px;"><div style="flex:1;min-width:0;"><div style="font-size:16px;font-weight:900;">${tag} ${E(_vfDisp(x.name))}</div><div style="font-size:11px;margin-top:2px;"><span style="border:1px solid var(--text);border-radius:6px;padding:0 6px;font-weight:800;">${E(cat)}</span></div></div><button class="st-act" onclick="_vfZOpen='';_vfSnap();renderFarmVet()">とじる</button></div>
+      ${VF_DIFF[x.name] || P.ds ? `<div style="font-size:13px;font-weight:700;margin:8px 0 6px;line-height:1.5;">「${E(VF_DIFF[x.name] || P.ds)}」</div>` : ''}
+      <div style="border-top:1px solid var(--border);padding-top:6px;">
+        ${line('打つ回数', oc ? E(oc) : '')}
+        ${line('効く長さ', dd ? `<span class="nui-mono">${_vfBar(dd, 14)}</span> ${dd >= 7 ? '約' + Math.round(dd / 7) + '週間' : '約' + (Math.round(dd * 10) / 10) + '日'}` : P.dur ? E(P.dur) : '')}
+        ${line('休薬', wd == null ? '？（わからない）' : `<span class="nui-mono">${_vfBar(wd, maxWd)}</span> ${wd}日${wd === 0 ? '（なし）' : wd <= 30 ? '（短い）' : wd >= 60 ? '（長い）' : ''}`)}
+        ${line('打ち方', E(x.route || P.r || ''))}
+        ${line('こうか', use.length ? use.map(u => `${DZI[u] || '•'} ${E(u)}`).join('　') : '')}
+        ${line('とくちょう', feats.map(E).join('　／　'))}
+        ${line('効き目', P.dur && dd ? E(P.dur) : '')}
+      </div>
+      ${warn.length ? `<div style="font-size:12px;font-weight:800;color:var(--warn);margin-top:6px;border-left:3px solid var(--warn);padding-left:7px;line-height:1.5;">${warn.map(w => '⚠ ' + E(w)).join('<br>')}</div>` : ''}
+      <details style="font-size:11px;margin-top:6px;"><summary style="cursor:pointer;color:var(--info);">くわしく（説明・よいところ・説明書）</summary><div style="color:var(--muted);line-height:1.55;margin-top:4px;">${E([P.ds, _vfUsage(x)].filter(Boolean).join('・'))}</div>${P.good ? `<ul style="margin:4px 0 0 16px;padding:0;">${P.good.map(t => `<li>${E(t)}</li>`).join('')}</ul>` : ''}${P.lab ? `<div style="margin-top:4px;"><b>📄 説明書より</b><ul style="margin:2px 0 0 16px;padding:0;">${P.lab.map(t => `<li>${E(t)}</li>`).join('')}</ul></div>` : ''}</details>
+      <div style="display:flex;gap:6px;margin-top:8px;"><button class="st-act" onclick="vfDrugHide('${E(id)}',true)">かくす</button>${x.preset ? '' : `<button class="st-act" onclick="deleteFarmDrug('${E(g.d[0])}')">消す</button>`}</div></div>`; };
+  const tabs = `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px;">${[['', 'すべて']].concat(cats.map(c => [c, VF_CAT_BADGE[c] || c])).map(([c, l]) => `<button type="button" onclick="_vfZCat='${E(c)}';_vfZOpen='';_vfSnap();renderFarmVet()" style="padding:5px 9px;border-radius:12px;font-size:12px;cursor:pointer;border:1px solid ${_vfZCat === c ? 'var(--text)' : 'var(--border)'};background:${_vfZCat === c ? 'var(--bg2)' : 'transparent'};color:var(--text);font-weight:${_vfZCat === c ? 800 : 500};">${E(l)}</button>`).join('')}</div>`;
+  return tabs + `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px;">${vis.map(card).join('')}</div>`
+    + (hid.length ? `<div class="nui-a" onclick="_vfShowHidden=!_vfShowHidden;_vfSnap();renderFarmVet()" style="font-size:12px;color:var(--muted);padding:8px 0;cursor:pointer;">${_vfShowHidden ? '▲' : '▼'} かくしている薬 ${hid.length}品</div>${_vfShowHidden ? hid.map(g => `<div style="display:flex;gap:8px;align-items:center;padding:5px 0;font-size:13px;opacity:.7;"><span style="flex:1;">${E(_vfDisp(g.d[1].name))}</span><button class="st-act" onclick="vfDrugHide('${E(g.ids.join(','))}',false)">出す</button></div>`).join('') : ''}` : '');
+}
 function _vfDrugListHTML(drugs0) {
   // ★ 2026/12/02：先発品と後発品（マルボシル＝マルボロックなど）は1行にまとめる。かくす・出すは両方いっしょに
   const seen = {}, drugs = [];
@@ -31684,6 +31735,7 @@ function showCalfStory(calfId) {
       ${asCow ? `<button onclick="showCowDetail('${esc(asCow.id)}')">➡<span>親牛へ</span></button>` : ''}
     </div>
     ${(() => { try { return calf.earTagId ? _vfTxBannerHTML(calf.earTagId) : ''; } catch (e) { return ''; } })()}
+    ${(() => { try { return _saleCalfHTML(calf); } catch (e) { return ''; } })()}
     ${(calf.nationalId || [calf.sire, calf.maternalSire].some(Boolean)) ? `<div style="font-size:12px;color:var(--muted);margin-bottom:10px;line-height:1.7;">
       ${calf.nationalId ? `個体識別番号 <span style="color:var(--text);font-family:'JetBrains Mono',monospace;">${esc(calf.nationalId)}</span><br>` : ''}
       ${[calf.sire, calf.maternalSire, calf.maternalGrandSire].filter(Boolean).length ? `🐄 血統 <span style="color:var(--text);font-weight:500;">${esc([calf.sire, calf.maternalSire, calf.maternalGrandSire].filter(Boolean).join(' × '))}</span>` : ''}
@@ -39380,7 +39432,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120219';
+const APP_BUILD = '2026120221';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -40784,8 +40836,8 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     // ★ 2026/11/19：月齢の高い牛（生まれた日の古い順）から。廃用肥育は廃用日の古い順
     return out.sort((a, b) => (a.dob || '9999').localeCompare(b.dob || '9999') || _tagCmpAsc(a, b));
   }
-  window.nuiShip = function (pre) { SH = { q: '', sel: new Set(), day: 0, date: today(), memo: '', all: false }; (pre || []).forEach(k => { if (!shipWd(k)) SH.sel.add(k); }); vShip(); };
-  window.nuiShipSet = function (k, v) { SH[k] = v; if (k === 'day') SH.date = v === 0 ? today() : v === 1 ? addDays(today(), -1) : SH.date; if (k === 'q') return shipList();
+  window.nuiShip = function (pre) { SH = { q: '', sel: new Set(), day: 0, date: today(), memo: '', all: false, dest: 'fat', px: {}, wt: {} }; (pre || []).forEach(k => { if (!shipWd(k)) SH.sel.add(k); }); vShip(); };
+  window.nuiShipSet = function (k, v) { SH[k] = v; if (k === 'dest') { SH.all = v === 'market'; SH.sel.clear(); } if (k === 'day') SH.date = v === 0 ? today() : v === 1 ? addDays(today(), -1) : SH.date; if (k === 'q') return shipList();
     if (k === 'day' || k === 'date') [...SH.sel].forEach(x => { if (shipWd(x)) SH.sel.delete(x); });   // 日付を変えて休薬にかかった牛は外す
     vShip(); };
   // 休薬（食肉）がまだ終わっていない牛は出荷にできない。出荷日 ≦ 休薬が終わる日 なら止める
@@ -40801,7 +40853,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
   }
   window.nuiShipTog = function (k) {
     if (!SH.sel.has(k)) { const w = shipWd(k); if (w) { appAlert(`⚠ この牛は休薬期間中です。\n${fmtDate(w)} まで出荷できません。\n\n治療の記録がまちがっているときは、その牛の治療記録を直してください。`); return; } }
-    SH.sel.has(k) ? SH.sel.delete(k) : SH.sel.add(k); shipList(); shipFoot();
+    SH.sel.has(k) ? SH.sel.delete(k) : SH.sel.add(k); shipList(); shipFoot();   // 市場のときは、選んだ子牛の売値の欄も shipList で出し直す
   };
   function shipList() {
     const box = $('nui-shiplist'); if (!box) return;
@@ -40812,36 +40864,44 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     const row = o => { const on = SH.sel.has(o.k), wd = shipWd(o.k); return `<div class="nui-a" onclick="nuiShipTog('${jsq(o.k)}')" style="${wd ? 'opacity:.75;' : ''}display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid rgba(255,255,255,.06);${on ? 'background:rgba(34,197,94,.08);' : ''}">
         <span class="nui-ck ${on ? 'on' : ''}" style="flex-shrink:0;">${on ? '✓' : ''}</span>
         <span style="flex:1;min-width:0;"><span class="nui-mono" style="font-weight:700;font-size:15px;">${esc(o.tag || '耳標なし')}</span>${o.nat ? ` <span class="nui-nid">${esc(String(o.nat).slice(-5, -1) + '-' + String(o.nat).slice(-1))}</span>` : ''} <span style="color:#4ade80;font-weight:700;">${esc(o.name)}</span><br><span style="font-size:12px;color:#94a3b8;">${esc(o.sub)}</span>${wd ? `<br><span style="font-size:12px;font-weight:700;color:#f59e0b;">⚠ 休薬中 ${esc(md(wd))}まで出荷できません</span>` : ''}</span></div>`; };
+    if (SH.dest === 'market') L = L.filter(o => o.kind === 'calf');
     const A = L.filter(o => o.kind === 'calf'), R = L.filter(o => o.kind === 'ret');
     box.innerHTML = (A.length ? `<div style="font-size:13px;font-weight:700;color:#f59e0b;margin:4px 0 6px;">🥩 肥育牛（${A.length}頭）</div><div class="nui-card" style="padding:0 10px;">${A.map(row).join('')}</div>` : '')
       + (R.length ? `<div style="font-size:13px;font-weight:700;color:#f59e0b;margin:14px 0 6px;">🐄 廃用肥育の親牛（${R.length}頭）</div><div class="nui-card" style="padding:0 10px;">${R.map(row).join('')}</div>` : '')
       + (!L.length ? `<div style="text-align:center;color:#94a3b8;padding:30px 0;">${q ? '「' + esc(q) + '」に当てはまる牛はいません' : '出荷できる牛がいません'}</div>` : '')
       + (!q && !SH.all ? `<div style="text-align:center;margin-top:12px;"><button class="nui-chip" onclick="nuiShipSet('all',true)">肥育以外の子牛も出す（子牛の販売など）</button></div>` : '');
+    const pb = $('nui-shipprice'); if (pb) { const S = [...SH.sel].filter(k => k.startsWith('calf:'));
+      pb.innerHTML = SH.dest === 'market' && S.length ? `<div style="font-size:12px;font-weight:700;color:#94a3b8;margin:14px 0 6px;">売値と体重（わからなければ空でよい。あとで「💴 販売実績」から入れられる）</div><div class="nui-card" style="padding:4px 12px;">${S.map(k => { const c = calves.find(x => 'calf:' + x.id === k); if (!c) return ''; const days = c.dob ? diffDays(SH.date, c.dob) : null, w = +SH.wt[k] || 0;
+        return `<div style="padding:8px 0;border-bottom:1px solid rgba(255,255,255,.06);"><div style="font-size:14px;"><span class="nui-mono" style="font-weight:800;">${esc(c.earTagId || '耳標なし')}</span> <span style="color:#94a3b8;font-size:12px;">${days != null ? `${(days / 30.4).toFixed(1)}か月（${days}日）` : ''}${c.sire ? '・' + esc(c.sire) : ''}${c.damId ? ' × ' + esc(nm(c.damId) || c.damId) : ''}</span></div>
+          <div style="display:flex;gap:6px;align-items:center;margin-top:6px;font-size:13px;">売値<input type="number" inputmode="numeric" value="${esc(SH.px[k] || '')}" oninput="SH_px('${jsq(k)}',this.value)" style="width:96px;height:40px;font-size:16px;margin:0;">千円　体重<input type="number" inputmode="numeric" value="${esc(SH.wt[k] || '')}" oninput="SH_wt('${jsq(k)}',this.value,${days || 0})" style="width:80px;height:40px;font-size:16px;margin:0;">kg <span id="dg-${esc(c.id)}" style="color:#94a3b8;">${w && days ? 'DG ' + (w / days).toFixed(2) : ''}</span></div></div>`; }).join('')}</div>` : ''; }
   }
   function shipFoot() {
     const b = $('nui-shipgo'); if (!b) return;
     const n = SH.sel.size; b.disabled = !n; b.style.opacity = n ? 1 : .45;
-    b.textContent = n ? `🚚 ${n}頭を ${md(SH.date)} に出荷する` : '牛を選んでください';
+    b.textContent = n ? (SH.dest === 'market' ? `🏪 ${n}頭を ${md(SH.date)} に市場に出す` : `🚚 ${n}頭を ${md(SH.date)} に出荷する`) : '牛を選んでください';
   }
   function vShip() {
     const T = today();
     const days = [['今日 ' + md(T), 0], ['昨日 ' + md(addDays(T, -1)), 1], ['📅 ' + (SH.day === 2 ? md(SH.date) : '日付'), 2]];
     scrShow(`${backBtn('nuiRec(null,null)')}<span style="font-size:17px;font-weight:900;">🚚 出荷を記録</span>`,
       `<div style="padding:12px 14px 30px;">
-        <div style="font-size:12px;font-weight:700;color:#94a3b8;margin-bottom:6px;">出荷した日</div>
+        ${_mktOn() ? `<div style="font-size:12px;font-weight:700;color:#94a3b8;margin-bottom:6px;">どこへ？</div><div style="display:flex;gap:6px;margin-bottom:14px;">${[['fat', '🥩 肥育・と畜'], ['market', '🏪 子牛市場に出す']].map(([v, l]) => `<button class="nui-ch${SH.dest === v ? ' on' : ''}" style="flex:1;" onclick="nuiShipSet('dest','${v}')">${l}</button>`).join('')}</div>` : ''}
+        <div style="font-size:12px;font-weight:700;color:#94a3b8;margin-bottom:6px;">${SH.dest === 'market' ? '販売日' : '出荷した日'}</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">${days.map(([l, v]) => `<button class="nui-ch${SH.day === v ? ' on' : ''}" onclick="nuiShipSet('day',${v})">${l}</button>`).join('')}</div>
         ${SH.day === 2 ? `<input type="date" value="${SH.date}" max="${T}" onchange="nuiShipSet('date',this.value||'${T}')" style="margin-top:8px;height:44px;font-size:16px;">` : ''}
-        <div style="font-size:12px;font-weight:700;color:#94a3b8;margin:14px 0 6px;">メモ（出荷先など・なくてもよい）</div>
-        <input type="text" value="${esc(SH.memo)}" placeholder="例：帯広市場" oninput="SH_memo(this.value)" style="width:100%;box-sizing:border-box;height:44px;font-size:15px;margin:0;">
+        <div style="font-size:12px;font-weight:700;color:#94a3b8;margin:14px 0 6px;">${SH.dest === 'market' ? '市場の名前' : 'メモ（出荷先など・なくてもよい）'}</div>
+        <input type="text" list="nui-mktlist" value="${esc(SH.memo)}" placeholder="${SH.dest === 'market' ? '例：十勝家畜市場' : '例：帯広市場'}" oninput="SH_memo(this.value)" style="width:100%;box-sizing:border-box;height:44px;font-size:15px;margin:0;"><datalist id="nui-mktlist">${[...new Set((calves || []).map(c => c.sale && c.sale.market).filter(Boolean))].map(m => `<option value="${esc(m)}">`).join('')}</datalist>
         <div style="font-size:12px;font-weight:700;color:#94a3b8;margin:14px 0 6px;">出荷する牛（タップで選ぶ・何頭でも）</div>
         <input type="search" autocomplete="off" value="${esc(SH.q)}" placeholder="🔍 耳標・名前・個体識別の4けた・牛舎" oninput="nuiShipSet('q',this.value)" style="width:100%;box-sizing:border-box;height:46px;font-size:16px;padding:0 12px;border-radius:10px;border:1.5px solid #22c55e;background:#171b26;color:#e2e8f0;margin:0 0 10px;">
-        <div id="nui-shiplist"></div>
+        <div id="nui-shiplist"></div><div id="nui-shipprice"></div>
         <div style="font-size:11px;color:#64748b;margin-top:12px;">出荷にした牛は牛群リストの「出荷」に入り、ふだんの一覧から消えます。繁殖牛を出荷するときは、先に「廃用」にしてください。枝肉成績は「肥育成績」に登録した分が成績に使われます。</div>
       </div>`,
       `<button id="nui-shipgo" class="nui-primary" onclick="nuiShipSave()" style="width:100%;height:54px;border-radius:12px;border:none;background:#22c55e;color:#000;font-size:17px;font-weight:900;"></button>`);
     shipList(); shipFoot();
   }
   window.SH_memo = v => { if (SH) SH.memo = v; };
+  window.SH_px = (k, v) => { if (SH) SH.px[k] = v; };
+  window.SH_wt = (k, v, days) => { if (!SH) return; SH.wt[k] = v; const e = document.getElementById('dg-' + k.slice(5)); if (e) e.textContent = +v && days ? 'DG ' + (+v / days).toFixed(2) : ''; };
   window.nuiShipSave = function () {
     if (!SH || !SH.sel.size) return;
     const bad = [...SH.sel].filter(k => shipWd(k));
@@ -40851,17 +40911,96 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       const id = k.slice(k.indexOf(':') + 1);
       if (k.startsWith('calf:')) {
         const c = calves.find(x => x.id === id); if (!c || c.shipDate) return;
-        c.moves = c.moves || []; c.moves.push({ date: d, to: '出荷', memo: '出荷' + (memo ? '：' + memo : '') });
+        if (SH.dest === 'market') { const pr = Math.round(+String(SH.px[k] || '').replace(/[^\d.]/g, '')) || 0, wt = Math.round(+String(SH.wt[k] || '').replace(/[^\d.]/g, '')) || 0;
+          c.sale = { date: d, market: memo, ...(pr ? { price: pr } : {}), ...(wt ? { weight: wt } : {}) }; c.shipDest = 'market'; }
+        c.moves = c.moves || []; c.moves.push({ date: d, to: '出荷', memo: SH.dest === 'market' ? _saleMemo(c) : '出荷' + (memo ? '：' + memo : '') });
         c.shipDate = d; if (memo) c.shipMemo = memo; n++;
       } else {
         const rc = retiredCows.find(x => x.id === id); if (!rc || rc.shipDate) return;
         rc.shipDate = d; if (memo) rc.shipMemo = memo; n++;
       }
     });
-    save(); scrClose(); SH = null;
+    const wasMkt0 = SH.dest === 'market'; save(); scrClose(); SH = null;
     try { renderAll(); } catch (e) {}
-    appAlert(`🚚 ${n}頭を ${fmtDate(d)} の出荷として記録しました\n\n格付明細が届いたら「その他 → 🚚 出荷した牛」から枝肉成績を入れられます。`);
+    const wasMkt = wasMkt0;
+    appAlert(wasMkt ? `🏪 ${n}頭を ${fmtDate(d)} に市場に出した記録をしました\n\n売値は「その他 → 💴 販売実績」から、あとで入れたり直したりできます。` : `🚚 ${n}頭を ${fmtDate(d)} の出荷として記録しました\n\n格付明細が届いたら「その他 → 🚚 出荷した牛」から枝肉成績を入れられます。`);
   };
+
+  // ---------- 💴 販売実績（子牛市場）★ 2026/12/02：設定で「子牛を市場に出す」と答えた農場だけ ----------
+  let SA = null;
+  function saleRows() {
+    return (typeof calves !== 'undefined' ? calves : []).filter(c => c.sale && c.sale.date).map(c => {
+      const s = c.sale, days = c.dob ? diffDays(s.date, c.dob) : null, wt = +s.weight || 0, pr = +s.price || 0;
+      const sx = c.sex === '雄' ? (c.castrated === false ? '♂' : '去勢') : c.sex === '雌' ? '♀' : '';
+      return { c, id: c.id, tag: c.earTagId || '', name: c.name || '', date: s.date, market: s.market || '', price: pr, weight: wt, days, mon: days != null ? Math.round(days / 30.4 * 10) / 10 : null,
+        dg: wt && days ? Math.round(wt / days * 100) / 100 : null, sex: sx, sire: c.sire || '', dam: c.damId ? (nm(c.damId) || c.damId) : '', damId: c.damId || '' };
+    });
+  }
+  const yenK = v => v == null || v === '' ? '—' : Math.round(v).toLocaleString();
+  const avg = L => L.length ? L.reduce((s, x) => s + x, 0) / L.length : null;
+  window.nuiSales = function () { const y = today().slice(0, 4); SA = SA || { from: y + '-01-01', to: today(), sort: 'date', f: '' }; vSales(); };
+  window.nuiSalesSet = function (k, v) { if (!SA) return; if (k === 'yr') { const y = String(v); SA.from = y + '-01-01'; SA.to = y === today().slice(0, 4) ? today() : y + '-12-31'; } else if (k === 'all') { SA.from = '2000-01-01'; SA.to = today(); } else SA[k] = v; vSales(); };
+  function vSales() {
+    const A = saleRows(), inR = (r, f, t) => r.date >= f && r.date <= t;
+    const shiftY = d => (+d.slice(0, 4) - 1) + d.slice(4);
+    let L = A.filter(r => inR(r, SA.from, SA.to)); const P = A.filter(r => inR(r, shiftY(SA.from), shiftY(SA.to)) && r.price);
+    const priced = L.filter(r => r.price), todo = L.filter(r => !r.price);
+    const sum = priced.reduce((s, r) => s + r.price, 0), av = avg(priced.map(r => r.price)), pav = avg(P.map(r => r.price)), psum = P.reduce((s, r) => s + r.price, 0);
+    const grp = (key) => { const m = {}; priced.forEach(r => { const k = r[key] || '（不明）'; (m[k] = m[k] || []).push(r); }); return Object.entries(m).sort((a, b) => b[1].length - a[1].length || avg(b[1].map(r => r.price)) - avg(a[1].map(r => r.price))); };
+    const fL = SA.f ? L.filter(r => r.sire === SA.f || r.dam === SA.f) : L;
+    const sorter = { date: (a, b) => b.date.localeCompare(a.date), price: (a, b) => b.price - a.price, sire: (a, b) => a.sire.localeCompare(b.sire, 'ja') || b.price - a.price, dam: (a, b) => a.dam.localeCompare(b.dam, 'ja') || b.price - a.price }[SA.sort];
+    const box = (t, v, s) => `<div class="nui-card" style="padding:10px 12px;flex:1;min-width:0;"><div style="font-size:11px;color:#94a3b8;">${t}</div><div class="nui-mono" style="font-size:20px;font-weight:900;">${v}</div>${s ? `<div style="font-size:11px;color:#94a3b8;">${s}</div>` : ''}</div>`;
+    const diff = av != null && pav != null ? Math.round(av - pav) : null;
+    const yr = today().slice(0, 4);
+    const chip = (l, js, on) => `<button class="nui-ch${on ? ' on' : ''}" onclick="${js}">${l}</button>`;
+    const sexL = ['去勢', '♂', '♀'].map(k => { const G = priced.filter(r => r.sex === k); return G.length ? `${k} <b>${yenK(avg(G.map(r => r.price)))}</b>千円（${G.length}頭）` : ''; }).filter(Boolean).join('　／　');
+    const grpHTML = (title, key, note) => { const G = grp(key); if (!G.length) return ''; return `<div style="font-size:13px;font-weight:800;margin:16px 0 6px;">${title}<span style="font-size:11px;font-weight:400;color:#94a3b8;margin-left:6px;">${note}</span></div><div class="nui-card" style="padding:2px 12px;">${G.map(([k, R]) => `<div class="nui-a" onclick="nuiSalesSet('f','${jsq(SA.f === k ? '' : k)}')" style="display:flex;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06);${SA.f === k ? 'color:#4ade80;' : ''}"><span style="flex:1;min-width:0;font-weight:700;">${esc(k)}</span><span class="nui-mono" style="font-weight:800;">${yenK(avg(R.map(r => r.price)))}千円</span><span style="font-size:12px;color:#94a3b8;width:120px;text-align:right;">${R.length}頭${key === 'sire' ? `・${(avg(R.filter(r => r.mon != null).map(r => r.mon)) || 0).toFixed(1)}か月` : `・${R.map(r => yenK(r.price)).join('／')}`}</span></div>`).join('')}</div>`; };
+    const row = r => `<div class="nui-a" onclick="nuiSaleEdit('${jsq(r.id)}')" style="padding:10px 2px;border-bottom:1px solid rgba(255,255,255,.06);">
+        <div style="display:flex;gap:8px;align-items:baseline;"><span style="font-size:12px;color:#94a3b8;width:76px;flex-shrink:0;">${esc(r.date.replace(/-/g, '/'))}</span><span class="nui-mono" style="font-weight:800;flex:1;min-width:0;">${esc(r.tag || r.name || '耳標なし')} <span style="font-weight:400;">${esc(r.sex)}</span></span><span class="nui-mono" style="font-size:17px;font-weight:900;${r.price ? '' : 'color:#f59e0b;'}">${r.price ? yenK(r.price) + '<span style="font-size:11px;">千円</span>' : '売値まだ'}</span></div>
+        <div style="font-size:12px;color:#94a3b8;margin-left:84px;">${esc([r.sire, r.dam].filter(Boolean).join(' × '))}${r.days != null ? `・${r.days}日（${r.mon}か月）` : ''}${r.weight ? `・${r.weight}kg` : ''}${r.dg != null ? `・DG ${r.dg}` : ''}${r.market ? `・${esc(r.market)}` : ''}</div></div>`;
+    scrShow(`${backBtn('nuiClose()', '閉じる')}<span style="font-size:17px;font-weight:900;">💴 販売実績（子牛市場）</span>`,
+      `<div style="padding:12px 14px 30px;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">${chip('今年', `nuiSalesSet('yr',${yr})`, SA.from === yr + '-01-01')}${chip('去年', `nuiSalesSet('yr',${+yr - 1})`, SA.from === (+yr - 1) + '-01-01')}${chip('全部', "nuiSalesSet('all')", SA.from === '2000-01-01')}</div>
+        <div style="display:flex;gap:6px;align-items:center;margin-top:8px;"><input type="date" value="${SA.from}" onchange="nuiSalesSet('from',this.value)" style="flex:1;height:40px;font-size:15px;margin:0;">〜<input type="date" value="${SA.to}" onchange="nuiSalesSet('to',this.value)" style="flex:1;height:40px;font-size:15px;margin:0;"></div>
+        <div style="display:flex;gap:8px;margin-top:12px;">${box('期間合計', yenK(sum) + '<span style="font-size:12px;">千円</span>', priced.length + '頭')}${box('1頭平均', yenK(av) + '<span style="font-size:12px;">千円</span>', '')}${SA.from === '2000-01-01' ? box('前年の同じ期間と', '—', '「全部」のときは出しません') : box('前年の同じ期間と', diff == null ? '—' : (diff >= 0 ? '+' : '') + diff.toLocaleString() + '<span style="font-size:12px;">千円</span>', P.length ? `前年 ${yenK(psum)}千円・${P.length}頭` : '前年の記録なし')}</div>
+        ${sexL ? `<div style="font-size:13px;margin-top:12px;">性別ごとの平均：${sexL}</div>` : ''}
+        ${todo.length ? `<div style="margin-top:12px;padding:9px 12px;border:1px solid #b45309;border-radius:10px;color:#fbbf24;font-size:13px;">💴 売値がまだの子牛が ${todo.length}頭います（下の一覧の「売値まだ」を押して入れる）</div>` : ''}
+        ${grpHTML('父牛ごと（平均）', 'sire', '押すとその子牛だけの一覧になる')}
+        ${grpHTML('母牛ごと（この母牛の子の売値）', 'dam', '自家保留・更新の判断に')}
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:16px 0 6px;"><span style="font-size:13px;font-weight:800;">明細 ${fL.length}頭${SA.f ? `（${esc(SA.f)}だけ <button class="nui-chip" style="font-size:11px;padding:2px 8px;" onclick="nuiSalesSet('f','')">✕ 全部に戻す</button>）` : ''}</span><span style="flex:1;"></span>
+          ${[['date', '販売日'], ['price', '価格'], ['sire', '父牛'], ['dam', '母牛']].map(([k, l]) => chip(l, `nuiSalesSet('sort','${k}')`, SA.sort === k)).join('')}</div>
+        <div class="nui-card" style="padding:0 10px;">${fL.slice().sort(sorter).map(row).join('') || '<div style="padding:20px 0;text-align:center;color:#94a3b8;">この期間の販売はありません。<br>「記録 → 🚚 出荷を記録 → 🏪 子牛市場に出す」で入れると、ここに出ます。</div>'}</div>
+        ${fL.length ? `<div style="text-align:center;margin-top:12px;"><button class="nui-chip" onclick="nuiSalesCsv()">📄 CSVで書き出す</button></div>` : ''}
+        <div style="font-size:11px;color:#64748b;margin-top:10px;">DGは「販売時の体重 ÷ 日齢」です（TAFと同じ計算）。金額は千円です。</div>
+      </div>`);
+  }
+  window.nuiSalesCsv = function () {
+    const L = saleRows().filter(r => r.date >= SA.from && r.date <= SA.to), q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const rows = [['販売日', '市場', '耳標', '個体識別番号', '生年月日', '性別', '父牛', '母牛', '価格(千円)', '日齢', '月齢', '体重', 'DG'], ...L.map(r => [r.date, r.market, r.tag, r.c.nationalId || '', r.c.dob || '', r.sex, r.sire, r.dam, r.price || '', r.days ?? '', r.mon ?? '', r.weight || '', r.dg ?? ''])];
+    const blob = new Blob(['﻿' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `販売実績_${SA.from}_${SA.to}.csv`; document.body.appendChild(a); a.click(); a.remove();
+  };
+  window.nuiSaleEdit = function (id) {
+    const c = calves.find(x => x.id === id); if (!c || !c.sale) return; const s = c.sale;
+    scrShow(`${backBtn('vSalesBack()', '戻る')}<span style="font-size:17px;font-weight:900;">💴 売値・体重を直す</span>`,
+      `<div style="padding:12px 14px 30px;"><div class="nui-card" style="padding:12px 14px;margin-bottom:10px;"><span class="nui-mono" style="font-size:16px;font-weight:700;">${esc(c.earTagId || '')}</span> ${esc(c.name || '')}<div style="font-size:12px;color:#94a3b8;">${esc([c.sire, c.damId ? nm(c.damId) || c.damId : ''].filter(Boolean).join(' × '))}${c.dob ? '・' + esc(c.dob.replace(/-/g, '/')) + '生まれ' : ''}</div></div>
+        <label style="font-size:12px;color:#94a3b8;">販売日<input id="sl-date" type="date" value="${esc(s.date)}" style="width:100%;height:44px;font-size:16px;margin:2px 0 10px;"></label>
+        <label style="font-size:12px;color:#94a3b8;">市場の名前<input id="sl-mkt" type="text" value="${esc(s.market || '')}" style="width:100%;height:44px;font-size:16px;margin:2px 0 10px;"></label>
+        <label style="font-size:12px;color:#94a3b8;">売値（千円）<input id="sl-price" type="number" inputmode="numeric" value="${esc(s.price || '')}" placeholder="例：1452" style="width:100%;height:44px;font-size:18px;font-weight:800;margin:2px 0 10px;"></label>
+        <label style="font-size:12px;color:#94a3b8;">販売時の体重（kg）<input id="sl-wt" type="number" inputmode="numeric" value="${esc(s.weight || '')}" style="width:100%;height:44px;font-size:16px;margin:2px 0 10px;"></label>
+        <button class="nui-chip" style="width:100%;height:42px;" onclick="nuiClose();showCalfStory('${jsq(c.id)}')">📖 この子牛のストーリーを見る</button></div>`,
+      `<button class="nui-primary" onclick="nuiSaleSave('${jsq(c.id)}')" style="width:100%;height:54px;border-radius:12px;border:none;background:#22c55e;color:#000;font-size:17px;font-weight:900;">保存</button>`);
+  };
+  window.vSalesBack = function () { vSales(); };
+  window.nuiSaleSave = function (id) {
+    const c = calves.find(x => x.id === id); if (!c || !c.sale) return; const g = k => (document.getElementById(k) || {}).value || '';
+    const pr = Math.round(+String(g('sl-price')).replace(/[^\d.]/g, '')) || 0, wt = Math.round(+String(g('sl-wt')).replace(/[^\d.]/g, '')) || 0, d = g('sl-date') || c.sale.date, mk = g('sl-mkt').trim();
+    c.sale = Object.assign({}, c.sale, { date: d, market: mk, price: pr || null, weight: wt || null }); if (!pr) delete c.sale.price; if (!wt) delete c.sale.weight;
+    c.shipDate = d; if (mk) c.shipMemo = mk;
+    const mv = (c.moves || []).filter(m => m.to === '出荷').slice(-1)[0]; if (mv) { mv.date = d; mv.memo = _saleMemo(c); }
+    save(); vSales();
+  };
+  window._saleMemo = function (c) { const s = c.sale || {}; return '市場に出荷' + (s.market ? '：' + s.market : '') + (s.price ? ` ${Number(s.price).toLocaleString()}千円` : '') + (s.weight ? `・${s.weight}kg` : ''); };
 
   // ---------- 🐮 年度別出生 ★ 2026/11/29：子牛の一覧の「年度で見る」に統合（別画面はやめた） ----------
   window.nuiBirths = function () { try { nuiClose(); } catch (e) {} if (typeof setCalfMode === 'function') setCalfMode(true); try { switchTab('calves'); } catch (e) {} };
@@ -42746,7 +42885,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       <div class="sec">📅 予定</div><div class="g3">
         ${tile('nui-p', '🍼', 'お産予定', "switchTab('preg')")}${tile('nui-y', '🗓', 'カレンダー', "switchTab('calendar')")}${tile('nui-o', '🔔', '要確認', "switchTab('check')", chk, '#f59e0b')}</div>
       <div class="sec">📊 成績</div><div class="g3">
-        ${tile('nui-o', '📊', '牧場の成績', "_annTab='sum';switchTab('annual')")}${tile('nui-o', '🥩', '肥育成績', "switchTab('fattening')", '', '', 'fattening')}${tile('nui-r', '🚫', '廃用・死亡', "switchTab('retired')")}${tile('nui-y', '🚚', '出荷した牛', 'nuiShipList()', (window.nuiShipTodo && nuiShipTodo()) || '', '#f59e0b')}</div>
+        ${tile('nui-o', '📊', '牧場の成績', "_annTab='sum';switchTab('annual')")}${tile('nui-o', '🥩', '肥育成績', "switchTab('fattening')", '', '', 'fattening')}${tile('nui-r', '🚫', '廃用・死亡', "switchTab('retired')")}${tile('nui-y', '🚚', '出荷した牛', 'nuiShipList()', (window.nuiShipTodo && nuiShipTodo()) || '', '#f59e0b')}${_mktOn() ? tile('nui-g', '💴', '販売実績', 'nuiSales()', (calves || []).filter(c => c.sale && !c.sale.price).length || '', '#f59e0b') : ''}</div>
       <div class="sec">📚 記録簿・在庫</div><div class="g3">
         ${tile('nui-y', '📋', '授精簿', "switchTab('insembook')")}${tile('nui-p', '🌱', '採卵記録', "switchTab('collection')", '', '', 'collection')}${tile('nui-o', '🥚', '種・胚在庫', "switchTab('semen')", sem, '#ef4444')}${tile('nui-b', '💊', '薬品・治療簿', "switchTab('vet')")}</div>
       <div class="sec">🖨 書類・印刷</div><div class="lst">
