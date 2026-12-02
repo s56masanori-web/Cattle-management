@@ -12810,9 +12810,6 @@ const VF_DZ = [
     { label: '③ マイコの症状', g: [{ t: 'note', text: '🩺 小原家畜診療所より：片耳が下がる・頭が傾くなど、マイコプラズマにはっきりした症状があるときだけのパターンです。1次・2次の薬を順に使っている間に悪くなるので、はじめからマルボ＋ドラクシンで治療します。いつもの使い方ではありません。この症状がないときは ①・② から選んでください。' }, { t: 'one', n: 'マルボロック10%', d: 3, l: '主な抗生剤' }, { t: 'pick', k: 'sub', l: '一緒に使う抗生剤：どれか1つ', o: ['ドラクシン', 'ドラクシンKP', 'チルモベット300注'], def: 0 }, { t: 'opt', n: 'メロキシカム2%注射液', l: '症状をやわらげる', when: [['sub', '!ドラクシンKP']] }, { t: 'note', text: 'ドラクシンKPに解熱剤（ケトプロフェン）が入っているので、解熱剤は足しません。', when: [['sub', 'ドラクシンKP']] }] },
     { label: '④ 効かないとき（ペニシリン＋カナマイシン）', g: [{ t: 'note', full: true, text: '最初の抗生剤を3日使っても効かないとき。ペニシリンとカナマイシンを一緒に使います。④と⑤のどちらを先に使うかは決まっていません。牛のようすで選んでください。' }, { t: 'one', n: '懸濁性プロカインペニシリンG', d: 3, l: 'ペニシリン' }, { t: 'one', n: '硫酸カナマイシン注射液250', d: 3, l: 'カナマイシン（一緒に使う）' }, { t: 'opt', n: 'メロキシカム2%注射液', l: '症状をやわらげる' }] },
     { label: '⑤ 効かないとき（エクセネル・バイトリル）', g: [{ t: 'note', full: true, text: '最初の抗生剤を3日使っても効かないとき。エクセネル・バイトリルは、説明書で「第一次選択薬が無効の症例に限り使用」とされている薬です。④と⑤のどちらを先に使うかは決まっていません。牛のようすで選んでください。' }, { t: 'pick', l: 'どれか1つ', o: ['バイトリル10%注射液', 'エクセネルRTU EZ'], od: { 'バイトリル10%注射液': 3, 'エクセネルRTU EZ': 3 }, def: 0 }, { t: 'opt', n: 'メロキシカム2%注射液', l: '症状をやわらげる' }] } ,
-    { label: '⑥ ドラクシンで', g: [{ t: 'note', full: true, plan: true, text: '' }, { t: 'pick', k: 'sub', l: '抗生剤（1回）：熱あり→ドラクシンKP／熱なし→ドラクシン', o: ['ドラクシンKP', 'ドラクシン'], def: 0 },
-      { t: 'opt', n: 'メロキシカム2%注射液', l: '症状をやわらげる（KPを使わないとき）', when: [['sub', '!ドラクシンKP']] },
-      { t: 'note', text: 'ドラクシンKPに消炎鎮痛剤（ケトプロフェン）が入っているので、消炎鎮痛剤は足しません。', when: [['sub', 'ドラクシンKP']] }] },
   ] },
   { id: 'geri', label: '下痢', what: '腸炎（下痢）', pats: [
     { label: '① はじめ（〜3日）', g: [
@@ -12983,7 +12980,7 @@ function vfDzEdit() { _vfSnap(); _vfF.dzEdit = !_vfF.dzEdit; renderFarmVet(); }
 function _vfGroups(z, F, raw) {
   const C = _vfDzC(z.id), HID = new Set(C.hide);
   const _vfHidden = name => _vfHiddenG(name) || HID.has(name);
-  const base = _vfSrcFarm(z) ? z.alt.g : z.pats ? z.pats[F.pat || 0].g : z.g, out = [];
+  const base = _vfSrcFarm(z) ? z.alt.g : z.pats ? (z.pats[F.pat || 0] || z.pats[0]).g : z.g, out = [];
   const _vfExists = n => { const D = _vfData().drugs || {}; return Object.keys(D).some(k => D[k] && D[k].name === n); };
   const core = !_vfSrcFarm(z) && z.id === 'pneu';   /* ★ 12/02：かぜの作戦の主な薬は、かくしてあっても出す（リストにあれば） */
   base.forEach(g => {
@@ -13000,11 +12997,12 @@ function _vfGroups(z, F, raw) {
     for (let k = out.length - 1; k >= 0; k--) { const g = out[k];
       if (g.t === 'pick' && g.o.includes(AMP)) { const o = g.o.filter(x => x !== AMP); if (o.length) out[k] = Object.assign({}, g, { o, l: (g.l || '') + why }); else out.splice(k, 1); }
       else if ((g.t === 'one' || g.t === 'opt') && g.n === AMP) out.splice(k, 1); } });
-  if (z.id === 'pneu' && !_vfSrcFarm(z) && [0, 1, 2, 5].includes(F.pat || 0)) {   /* ★ 12/02：かぜの新しい牛は消炎鎮痛剤と一緒に。抗生剤に消炎成分がなければメタカムをはじめから入れる */
+  if (z.id === 'pneu' && !_vfSrcFarm(z) && [0, 1, 2].includes(F.pat || 0)) {   /* ★ 12/02：かぜの新しい牛は消炎鎮痛剤と一緒に。抗生剤に消炎成分がなければメタカムをはじめから入れる */
     for (let q = out.length - 1; q >= 0; q--) if (out[q].t === 'opt' && /メロキシカム|メタカム/.test(out[q].n)) out.splice(q, 1);
     if (!_vfHiddenG('メロキシカム2%注射液') || !_vfHiddenG('メタカム2%注射液')) out.push({ t: 'opt', n: _vfHiddenG('メロキシカム2%注射液') ? 'メタカム2%注射液' : 'メロキシカム2%注射液', on: true, l: '消炎鎮痛剤（選んだ抗生剤に消炎成分が入っていないので、はじめから入れています）', when: [['nonsaid', 'y']] });
   }
-  if (z.id === 'pneu' && !_vfSrcFarm(z) && !F.patUser && (F.pat || 0) <= 1) { const st = _vfPneuState(); if (st && st.noTu) { const k = out.findIndex(g => g.t === 'pick' && g.k === 'sub'); if (k >= 0) { out.splice(k, 1, { t: 'note', full: true, text: '🩺 ' + st.why.split('ので')[0] + 'ので、一緒に使う抗生剤（ドラクシン・ドラクシンKP・チルモベット）は今回は使いません。' }); for (let q = out.length - 1; q >= 0; q--) if (out[q].when && out[q].when.some(w => w[0] === 'sub')) out.splice(q, 1); } } }
+  if (z.id === 'pneu' && !_vfSrcFarm(z) && !F.patUser && (F.pat || 0) <= 1) { const st = _vfPneuState(); if (st && st.noPh && (F.pat || 0) === 0) { const k = out.findIndex(g => g.t === 'one' && /ニューフロール/.test(g.n)); if (k >= 0) out.splice(k, 1, { t: 'note', full: true, text: '🩺 ' + st.why + '。' }); }
+    if (st && st.noTu) { const k = out.findIndex(g => g.t === 'pick' && g.k === 'sub'); if (k >= 0) { out.splice(k, 1, { t: 'note', full: true, text: '🩺 ' + st.why.split('ので')[0] + 'ので、一緒に使う抗生剤（ドラクシン・ドラクシンKP・チルモベット）は今回は使いません。' }); for (let q = out.length - 1; q >= 0; q--) if (out[q].when && out[q].when.some(w => w[0] === 'sub')) out.splice(q, 1); } } }
   { const nd = _vfRecentNsaid(); if (nd) for (let q = out.length - 1; q >= 0; q--) if (out[q].t === 'opt' && /メロキシカム|メタカム/.test(out[q].n)) out.splice(q, 1, { t: 'note', text: `この牛には ${fmtDate(nd)} に消炎鎮痛剤を使っているので、メタカムは出していません（${VF_NSAID_DAYS}日あける）。`, when: out[q].when }); }
   { const w = _vfNoNsaidWhy(); if (w) { let said = false; for (let q = out.length - 1; q >= 0; q--) { const g = out[q];
       if (g.t === 'opt' && _vfTags(g.n).includes('nsaid')) { out.splice(q, 1, { t: 'note', full: true, text: `⛔ ${w}なので、${_vfDisp(g.n)}（消炎鎮痛剤）は使いません（腎臓に負担がかかるため）。` }); said = true; }
@@ -13104,27 +13102,27 @@ function _vfSimClash(i, v) {
 // ★ 2026/12/02：下痢の抗生剤（アンピシリン か OTC）は、子牛のようすからどちらをすすめるか出す
 // ★ 12/02：かぜの作戦。はじめはニューフロール＋ドラクシン/KP。14日以内にほかのかぜ牛がニューフロールで治っていたら、ロングタイプ（フロルガン／レスフロール）に
 const VF_PNEU_WIN = 14;
-const VF_PNEU_PLAN = '🩺 小原家畜診療所のかぜの作戦\n① はじめのかぜ牛：ニューフロール（3日）＋熱あり→ドラクシンKP／熱なし→ドラクシン（休薬を短くしたいならKP）。3日目の「効いた？」で、ニューフロールが効いたか確かめます。\n② 続けて出た（14日以内に、ほかのかぜ牛がニューフロールで治った）：熱なし→フロルガン／熱あり→レスフロール（どちらも1回）＋ドラクシン（休薬を短くしたいならKP）。\nニューフロール＋ドラクシンが効かなかった：④か⑤へ（どちらを先にするかは牛のようすで）。\n⑥ ドラクシンで（熱あり→KP／熱なし→ドラクシン＋メタカム）：ニューフロールだけで効かなかったとき、またはドラクシンだけで効いたとき。ドラクシンも効かなければ④⑤。\nドラクシンだけで効かなかった→ドラクシンは使わずニューフロールへ（ニューフロールが効いていれば熱あり→レスフロール／熱なし→フロルガン、効かなければ④⑤）。\n③ マイコの症状がはっきりしているときは③。\nタブは記録から自動で選びます。押せば自分で変えられます。\n💊 ニューフロール・フロルガン・レスフロールは、中身の抗生剤はみんな同じ（フロルフェニコール）。ドラクシンとドラクシンKPも、中身の抗生剤は同じ（ツラスロマイシン）。';
+const VF_PNEU_PLAN = '🩺 小原家畜診療所のかぜの作戦\n① はじめのかぜ牛：ニューフロール（3日）＋熱あり→ドラクシンKP／熱なし→ドラクシン（休薬を短くしたいならKP）。3日目の「効いた？」で、ニューフロールが効いたか確かめます。\n② 続けて出た（14日以内に、ほかのかぜ牛がニューフロールで治った）：熱なし→フロルガン／熱あり→レスフロール（どちらも1回）＋ドラクシン（休薬を短くしたいならKP）。\nニューフロール＋ドラクシンが効かなかった：④か⑤へ（どちらを先にするかは牛のようすで）。\nニューフロールだけで効かなかった、またはドラクシンだけで治ったとき：①の中でニューフロールを外して、ドラクシンだけ（熱あり→KP／熱なし→ドラクシン＋メタカム）。ドラクシンも効かなければ④⑤。\nドラクシンだけで効かなかった→ドラクシンは使わずニューフロールへ（ニューフロールが効いていれば熱あり→レスフロール／熱なし→フロルガン、効かなければ④⑤）。\n③ マイコの症状がはっきりしているときは③。\nタブは記録から自動で選びます。押せば自分で変えられます。\n💊 ニューフロール・フロルガン・レスフロールは、中身の抗生剤はみんな同じ（フロルフェニコール）。ドラクシンとドラクシンKPも、中身の抗生剤は同じ（ツラスロマイシン）。';
 const VF_PNEU_WHY = '💡 なぜ組み合わせるの？ ニューフロールは毎日打つ薬で、3日でやめると効き目が切れます。ドラクシンは1回で約2週間効くので、そのあとの再発を防ぎます。また、ちがう仲間の抗生剤を2つ使うので、片方が効きにくい菌がいても、もう片方でカバーできます。';
 const VF_PNEU_GUIDE = '【レスフロールとドラクシンKPの使い分け】\nどちらも抗生剤＋消炎鎮痛剤が1本に入った、1回で済む熱ありのかぜの薬。ちがいは中の抗生剤と休薬。\n・レスフロール（フロルフェニコール・休薬45日）→ その農場でニューフロールが効いている牛に\n・ドラクシンKP（ツラスロマイシン・休薬24日）→ 出荷が近い牛、マイコプラズマも気になる牛に\n【ドラクシンKPとドラクシンの使い分け】中の抗生剤は同じ\n・熱がある・元気がない → ドラクシンKP（熱が早く下がる・休薬24日）\n・熱がない → ドラクシン（休薬を短くしたいならKP）\n・低体温 → ドラクシン（熱を下げる成分を入れない）\n・レスフロールと一緒 → ドラクシン（休薬を短くしたいならKP。レスフロールとKPは一緒に使ってよい）\n・脱水がひどい・腎臓が心配 → ドラクシン（水分を先に）';
 function _vfSubPick(G, g, S) {   // ★ 12/02：一緒に使う抗生剤（ドラクシンKP／ドラクシン）を、牛のようすと主な抗生剤から選ぶ
   if (!g || g.k !== 'sub') return null; const jKP = g.o.indexOf('ドラクシンKP'), jD = g.o.indexOf('ドラクシン'); if (jKP < 0 || jD < 0) return null;
   const mi = G.findIndex(x => x.t === 'pair'), m = G[mi]; let mn = null;
   if (m && _vfWhen(G, m, S)) { let v = S[mi]; if (v == null) { const pk = _vfAbxPick(m); v = pk && pk.n === m.b ? 'b' : 'a'; } mn = v === 'x' ? null : v === 'b' ? m.b : m.a; }
-  const KPok = '。休薬を短くしたいならドラクシンKP（休薬24日）を選んでもよい';
-  if (mn && _vfTags(mn).includes('nsaid')) return { j: jD, why: `${_vfDisp(mn)}に消炎鎮痛剤が入っているので、ドラクシンにしています` + KPok };
+  const KPok = '', alt = jKP != null ? '休薬を短くしたいなら、ドラクシンKP（休薬24日。ドラクシンは53日）を押して変えてもOK' : '';
+  if (mn && _vfTags(mn).includes('nsaid')) return { j: jD, alt, why: `${_vfDisp(mn)}に消炎鎮痛剤が入っているので、ドラクシンにチェックしています` + KPok };
   if (_vfNoNsaidWhy()) return { j: jD, why: `${_vfNoNsaidWhy()}なので、消炎鎮痛剤の入っていないドラクシンにしています（腎臓に負担がかかるため）` };
   if (_vfS('dehyd') || _vfS('down')) return { j: jD, why: '脱水している・立てないので、腎臓に負担がかかる消炎鎮痛剤の入っていないドラクシンにしています。水分を先に' };
   const tb = _vfTb(); if (tb === 'high' || tb === 'mild') return { j: jKP, why: '熱があるので、消炎鎮痛剤入りのドラクシンKP（熱が早く下がる・休薬24日）' };
   if (tb === 'low') return { j: jD, why: '低体温なので、熱を下げる成分の入っていないドラクシンにしています' };
-  if (tb === 'none') return { j: jD, why: '熱がないので、ドラクシンにしています' + KPok };
+  if (tb === 'none') return { j: jD, alt, why: '熱がない（微熱は熱ありに入ります）ので、ドラクシンにチェックしています' + KPok };
   return { j: jKP, why: '体温を選ぶと、熱あり→ドラクシンKP／熱なし→ドラクシンに自動で切りかえます' };   /* ★ 12/02：小原家畜診療所の決め方 */
 }
 function _vfPneuAutoPat() { const st = _vfPneuState(); return st ? st.pat : 0; }
 function _vfPneuAutoWhy() { const st = _vfPneuState(); return st ? st.why : `直近${VF_PNEU_WIN}日に、ほかにかぜで治療した牛の結果がないので「① はじめのかぜ牛」`; }
 /* ★ 12/02：小原家畜診療所のかぜの作戦（直近14日の、ほかのかぜ牛の結果から）
    ニューフロール＋ドラクシン 効いた→②／効かない→④⑤
-   ニューフロールだけ 効いた→②／効かない→⑥ドラクシンへ（ドラクシンも効かなければ④⑤）
+   ニューフロールだけ 効いた→②／効かない→①の中でニューフロールを外してドラクシンだけ（ドラクシンも効かなければ④⑤）
    ドラクシンだけ 効いた→②／効かない→ニューフロールへ（ドラクシンは使わない。ニューフロールが効けば熱ありレスフロール・熱なしフロルガン、効かなければ④⑤） */
 function _vfPneuState() {
   const F = _vfF || {}, td = F.date || today(), M = _vfIdMap(), cid = String(F.cow || '').split(/\s/)[0], D = _vfData().drugs || {};
@@ -13135,10 +13133,10 @@ function _vfPneuState() {
   const last = {}; L.forEach(({ t }) => { const k = kind(t); if (!last[k]) last[k] = { r: res(t), d: t.date, who: `${fmtDateShort(t.date)}の${M[String(t.cowId)] || t.cowId}` }; });
   const B = last.both, P = last.ph, T = last.tu, W = x => x ? x.who : '';
   if ((B && B.r === 'ng') || (P && P.r === 'ng' && T && T.r === 'ng')) return { pat: 3, why: `${W(B && B.r === 'ng' ? B : T)}でニューフロールもドラクシンも効かなかったので「④ 効かないとき」（⑤でもよい）` };
-  if (P && P.r === 'ng') return { pat: 5, why: `${W(P)}はニューフロールだけで効かなかったので「⑥ ドラクシンで」（ドラクシンも効かなければ④⑤）` };
+  if (P && P.r === 'ng') return { pat: 0, noPh: true, why: `${W(P)}はニューフロールだけで効かなかったので、ニューフロールは使わずにドラクシンだけ（ドラクシンも効かなければ④⑤）` };
   if (T && T.r === 'ng') { const phOK = (P && P.r === 'ok') || (B && B.r === 'ok'); return { pat: phOK ? 1 : 0, noTu: true, why: `${W(T)}はドラクシンが効かなかったので、ドラクシンは使わずに` + (phOK ? 'フェニコールのロングタイプ「② 続けて出た」（熱あり→レスフロール／熱なし→フロルガン）' : 'ニューフロール「① はじめのかぜ牛」') }; }
   const ok = [B, P, T].filter(x => x && x.r === 'ok').sort((a, b) => b.d.localeCompare(a.d))[0];
-  if (ok && ok === T) return { pat: 5, why: `${W(T)}がドラクシンだけで治ったので「⑥ ドラクシンで」（熱あり→ドラクシンKP／熱なし→ドラクシン）` };
+  if (ok && ok === T) return { pat: 0, noPh: true, why: `${W(T)}がドラクシンだけで治ったので、ドラクシンだけ（熱あり→ドラクシンKP／熱なし→ドラクシン）` };
   if (ok) return { pat: 1, why: `${W(ok)}が治ったので「② 続けて出た」（ロングタイプ）` };
   return null;
 }
@@ -13548,7 +13546,7 @@ function _vfMedsHTML() {
         if (!_vfWhen(G, g, S)) return;
         h += `<div style="font-size:11px;color:var(--muted);margin:6px 0 4px;">${E(g.l)}<span style="margin-left:6px;">（選んだものをもう一度押すと外せます）</span></div>`;
         const sp = S[i] == null ? _vfSubPick(G, g, S) : null, pv = S[i] == null ? (sp ? sp.j : g.def) : S[i];
-        { const sp2 = _vfSubPick(G, g, S); if (sp2) h += `<div style="font-size:12px;color:var(--info);margin:0 0 6px;">💡 この子牛には <b>${E(_vfDisp(g.o[sp2.j]))}</b> をすすめます：${E(sp2.why)}</div>`; }
+        { const sp2 = _vfSubPick(G, g, S); if (sp2) h += `<div style="font-size:12px;color:var(--info);margin:0 0 6px;">💡 この子牛には <b>${E(_vfDisp(g.o[sp2.j]))}</b> をすすめます：${E(sp2.why)}${sp2.alt && S[i] == null ? `<div style="margin-top:4px;padding:5px 8px;border:1px dashed var(--info);border-radius:8px;color:var(--text);">⏱ ${E(sp2.alt)}</div>` : ''}</div>`; }   /* ★ 12/03：熱なしはドラクシン。休薬を短くしたいならKPもあり、と目に見える形で */
         g.o.forEach((n, j) => { h += _vfCard({ gi: i, sv: j, n, d: (g.od || {})[n], idx: pv === j ? itemIdxN(i, n) : null, js: `vfSel(${i},${pv === j ? "'x'" : j})` }); });
       } else if (g.t === 'one') {
         if (!_vfWhen(G, g, S)) return;
@@ -39498,7 +39496,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120235';
+const APP_BUILD = '2026120237';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
