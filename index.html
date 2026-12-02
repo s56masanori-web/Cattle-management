@@ -12503,7 +12503,7 @@ function _vfStatsHTML() {
   return `<details style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px;"${_vfStatsOpen ? ' open' : ''} ontoggle="_vfStatsOpen=this.open"><summary style="font-size:14px;font-weight:800;cursor:pointer;">📊 治療成績（この90日）<span style="font-size:11px;font-weight:400;color:var(--muted);margin-left:6px;">押すと開きます</span></summary>
     <div style="font-size:11px;color:var(--muted);margin:4px 0 6px;">「効いた？」で「治った」を押した数から出しています。押さないまま${VF_FU_MAX}日たったものは「結果なし」です。治った割合は、結果が出たものの中での割合です。</div>${sec}</details>`;
 }
-let _vfStatsOpen = false;
+let _vfStatsOpen = false, _vfPlanOpen = false;
 // ★ 2026/12/02：ホームの「💉 治療中の牛」（ふだんはたたむ）
 function _vfOpenAnimal(cid) { const c = cows.find(x => x.id === cid); if (c) return showCowDetail(cid); const k = (typeof calves !== 'undefined' ? calves : []).find(x => x.earTagId === cid || x.id === cid); if (k) return showCalfStory(k.id); openVetTab(cid); }
 function _vfHomeTxHTML() {
@@ -12622,7 +12622,7 @@ function _vfPkHint(x) { const k = VF_PKPD[(x && x.name) || '']; return k === 'c'
 // ★ 12/02：「使わない・使えない・打たない」などの大事な注意は、説明文から抜き出して目立たせる
 function _vfSplitWarn(txt) { const parts = String(txt || '').split('・'), W = [], N = []; parts.forEach(p => { if (/使わない|使えない|打たない|投与しない|禁止|避ける|与えない/.test(p) && !/とあるだけ|ではない|混ぜない|搾乳牛/.test(p) && !(/と一緒に使わない/.test(p) && !/鉄剤/.test(p))) W.push(p); else N.push(p); }); /* ★ 12/02：本当に大事な注意だけ（「OTCと一緒に使わない」「ミルクに混ぜない」は普通の説明に） */ return { warn: W, rest: N.join('・') }; }
 // ★ 12/02：かんたんな「ちがい」の一言
-const VF_DIFF = { 'ニューフロール450注射液': 'ふつうのタイプ。毎日1回、3日打つ', 'フロルガン': 'ニューフロールのロングタイプ。1回打てば終わり', 'レスフロール': 'フロルガンの成分に解熱剤が入ったもの。1回打てば終わり。熱があるとき', 'ドラクシン': '長く効く抗生剤。1回打てば約2週間', 'ドラクシンKP': 'ドラクシンに解熱剤が入ったもの。熱があるとき。休薬が短い（24日）' };
+const VF_DIFF = { 'ニューフロール450注射液': 'ふつうのタイプ。毎日1回、3日打つ', 'フロルガン': 'ニューフロールのロングタイプ。1回打てば終わり', 'レスフロール': 'フロルガンの成分に消炎鎮痛剤（熱・炎症・痛みをおさえる）が入ったもの。1回打てば終わり。熱があるとき', 'ドラクシン': '長く効く抗生剤。1回打てば約2週間', 'ドラクシンKP': 'ドラクシンに消炎鎮痛剤（熱・炎症・痛みをおさえる）が入ったもの。休薬が短い（24日）' };
 function _vfNoQty(x) { const P = VF_DRUGS[(x && x.name) || ''] || {}; return P.r === '塗布' || /塗/.test(String((x && x.route) || '')) || _vfCat(x) === '塗り薬・消毒'; }   // ★ 12/02：塗り薬・消毒は量を入れない
 function _vfGCat(g) { if (!g || g.t === 'note') return null; const n = g.t === 'pair' ? g.a : g.t === 'pick' ? g.o[0] : g.n; const d = _vfData().drugs || {}; return _vfCat(d[_vfDrugIdByName(n)] || { name: n }); }
 function _vfJoinCats(L) { let prev = null; L.forEach(x => { if (x.c == null) x.c = prev; else prev = x.c; }); const first = L.findIndex(x => x.c != null); L.forEach((x, k) => { if (x.c == null) x.c = first >= 0 ? L[first].c : 'その他'; x.k = k; });
@@ -12796,7 +12796,7 @@ const VF_DRUGS = {
 const VF_DZ = [
   { id: 'pneu', label: 'かぜ・肺炎', what: '肺炎', pats: [
     { label: '① 熱なし', g: [{ t: 'note', full: true, plan: true, text: '' }, { t: 'pair', l: '主な抗生剤', a: 'フロルガン', b: 'ニューフロール450注射液', bd: 3 }, { t: 'pick', k: 'sub', l: '一緒に使う抗生剤：どれか1つ', o: ['ドラクシンKP', 'ドラクシン', 'チルモベット300注'], def: 0 }, { t: 'opt', n: 'メロキシカム2%注射液' }] },
-    { label: '② 熱あり', g: [{ t: 'note', full: true, plan: true, text: '' }, { t: 'pair', k: 'main', l: '主な抗生剤', a: 'レスフロール', al: '解熱剤入り・1回', b: 'ニューフロール450注射液', bl: '解熱剤なし・3日', bd: 3 }, { t: 'pick', k: 'sub', l: '一緒に使う抗生剤：どれか1つ', o: ['ドラクシン', 'ドラクシンKP', 'チルモベット300注'], def: 0 },
+    { label: '② 熱あり', g: [{ t: 'note', full: true, plan: true, text: '' }, { t: 'pair', k: 'main', l: '主な抗生剤', a: 'レスフロール', al: '消炎鎮痛剤入り・1回', b: 'ニューフロール450注射液', bl: '消炎鎮痛剤なし・3日', bd: 3 }, { t: 'pick', k: 'sub', l: '一緒に使う抗生剤：どれか1つ', o: ['ドラクシンKP', 'ドラクシン', 'チルモベット300注'], def: 0 },
       { t: 'pick', l: '症状をやわらげる薬：どれか1つ（ニューフロールのとき）', o: ['メロキシカム2%注射液', 'ネオアス注射液'], def: 0, when: [['main', 'b'], ['sub', '!ドラクシンKP']] },
       { t: 'note', text: 'ドラクシンKPに解熱剤（ケトプロフェン）が入っているので、解熱剤は足しません。', when: [['main', 'b'], ['sub', 'ドラクシンKP']] },
       { t: 'note', text: 'レスフロールに解熱剤（フルニキシン）が入っているので、解熱剤は足しません。', when: [['main', 'a']] }] },
@@ -13070,6 +13070,16 @@ function _vfSimClash(i, v) {
 const VF_PNEU_WIN = 14;
 const VF_PNEU_PLAN = '🩺 小原家畜診療所のかぜの作戦\n①はじめのかぜ牛：ニューフロール（3日）＋ドラクシンかKP。3日目の「効いた？」で、ニューフロールが効いたか確かめます。\n②14日以内に続けてかぜ牛が出て、ニューフロールが効いていたら：熱なし→フロルガン／熱あり→レスフロール（どちらも1回）＋ドラクシンかKP。\n③ニューフロールが効かなかったら：同じ成分のフロルガン・レスフロールは使わず、④か⑤へ。\n💊 ニューフロール・フロルガン・レスフロールは、中身の抗生剤はみんな同じ（フロルフェニコール）。ドラクシンとドラクシンKPも、中身の抗生剤は同じ（ツラスロマイシン）。';
 const VF_PNEU_WHY = '💡 なぜ組み合わせるの？ ニューフロールは毎日打つ薬で、3日でやめると効き目が切れます。ドラクシンは1回で約2週間効くので、そのあとの再発を防ぎます。また、ちがう仲間の抗生剤を2つ使うので、片方が効きにくい菌がいても、もう片方でカバーできます。';
+const VF_PNEU_GUIDE = '【レスフロールとドラクシンKPの使い分け】\nどちらも抗生剤＋消炎鎮痛剤が1本に入った、1回で済む熱ありのかぜの薬。ちがいは中の抗生剤と休薬。\n・レスフロール（フロルフェニコール・休薬45日）→ その農場でニューフロールが効いている牛に\n・ドラクシンKP（ツラスロマイシン・休薬24日）→ 出荷が近い牛、マイコプラズマも気になる牛に\n【ドラクシンKPとドラクシンの使い分け】中の抗生剤は同じ\n・熱がある・元気がない → ドラクシンKP（熱が早く下がる・休薬24日）\n・熱がない → KPでもよい（休薬が短い）\n・レスフロール・メタカムなど、ほかの消炎鎮痛剤と一緒に使う → ドラクシン（重ねない）\n・脱水がひどい・腎臓が心配 → ドラクシン（水分を先に）';
+function _vfSubPick(G, g, S) {   // ★ 12/02：一緒に使う抗生剤（ドラクシンKP／ドラクシン）を、牛のようすと主な抗生剤から選ぶ
+  if (!g || g.k !== 'sub') return null; const jKP = g.o.indexOf('ドラクシンKP'), jD = g.o.indexOf('ドラクシン'); if (jKP < 0 || jD < 0) return null;
+  const mi = G.findIndex(x => x.t === 'pair'), m = G[mi]; let mn = null;
+  if (m && _vfWhen(G, m, S)) { let v = S[mi]; if (v == null) { const pk = _vfAbxPick(m); v = pk && pk.n === m.b ? 'b' : 'a'; } mn = v === 'x' ? null : v === 'b' ? m.b : m.a; }
+  if (mn && _vfTags(mn).includes('nsaid')) return { j: jD, why: `${_vfDisp(mn)}に消炎鎮痛剤が入っているので、重ならないようにドラクシン（KPではない）にしています` };
+  if (_vfS('dehyd') || _vfS('down')) return { j: jD, why: '脱水している・立てないので、腎臓に負担がかかる消炎鎮痛剤の入っていないドラクシンにしています。水分を先に' };
+  const tb = _vfTb(); if (tb === 'high' || tb === 'mild') return { j: jKP, why: '熱があるので、消炎鎮痛剤入りのドラクシンKP（熱が早く下がる・休薬24日）' };
+  return { j: jKP, why: '休薬が短い（24日）ので、熱がなくてもドラクシンKPにしています' };
+}
 function _vfPneuState() {
   const F = _vfF || {}, td = F.date || today(), M = _vfIdMap(), cid = String(F.cow || '').split(/\s/)[0], D = _vfData().drugs || {};
   const L = _vfTx().filter(({ t }) => _vfIsTx(t) && _vfDzCat(t.complaint) === 'pneu' && t.date <= td && diffDays(td, t.date) <= VF_PNEU_WIN && (M[String(t.cowId)] || String(t.cowId)) !== cid && (t.drugs || []).some(g => /ニューフロール/.test((D[g.drugId] || {}).name || ''))).sort((a, b) => b.t.date.localeCompare(a.t.date));
@@ -13104,7 +13114,7 @@ function _vfBuild() {
       let useB = v === 'b'; if (v === 'x') return; if (v == null && _vfTags(g.a).includes('tetra') && g.b && _vfIronNow()) useB = true; if (v == null) { const pk = _vfAbxPick(g); if (pk) useB = pk.n === g.b; } if (_vfAgeOver(g.a)) useB = true; else if (_vfAgeOver(g.b)) useB = false; const n = useB ? g.b : g.a; out.push({ n, d: useB ? g.bd : g.ad, kr: useB ? g.bkr : g.akr , gi: i }); }
     else if (g.t === 'one') { if (!_vfWhen(G, g, F.sel)) return; if (v === false) return; out.push({ n: g.n, d: g.d, q: g.q , gi: i }); }
     else if (g.t === 'note') return;
-    else if (g.t === 'pick') { if (!_vfWhen(G, g, F.sel)) return; const pv = v == null ? g.def : v; if (pv == null || pv === 'x') return; out.push({ n: g.o[pv], d: (g.od || {})[g.o[pv]], gi: i }); }
+    else if (g.t === 'pick') { if (!_vfWhen(G, g, F.sel)) return; const sp = v == null ? _vfSubPick(G, g, F.sel) : null; const pv = v == null ? (sp ? sp.j : g.def) : v; if (pv == null || pv === 'x') return; out.push({ n: g.o[pv], d: (g.od || {})[g.o[pv]], gi: i }); }
     else if (g.t === 'opt') { if (_vfIsPowder(g.n) && !_vfPowOn()) return; const on = v == null ? (g.ors ? _vfOrsNeed() : (!!g.on && !(_vfIsEse(g.n) && _vfRecentEse()))) : !!v; if ((g.whenB != null && !_vfIsB(G, g.whenB, F.sel)) || !_vfWhen(G, g, F.sel)) return; if (on) out.push({ n: g.n, d: g.d, q: g.q, kr: g.kr , gi: i }); }
   });
   const wt = +F.wt || 0, prev = F.items || [];
@@ -13399,7 +13409,7 @@ function _vfCard(o) {
     ${(() => { const L = _vfRangeMl(P.kr, wt); const q = parseFloat(on ? it.qty : amt); return L && q > L[1] ? `<div style="font-size:12px;color:var(--warn);margin:5px 0 0 32px;font-weight:700;">⚠ 説明書の量（体重${wt}kgで ${L[0]}〜${L[1]}${E(x.unit || '')}）より多くなっています</div>` : ''; })()}
     ${VF_DIFF[x.name] ? `<div style="font-size:13px;font-weight:800;margin:5px 0 0 32px;line-height:1.5;">👉 ${E(VF_DIFF[x.name])}</div>` : ''}
     ${P.dur ? `<div style="font-size:12px;color:var(--info);margin:5px 0 0 32px;font-weight:700;">⏱ 効きの目安：${E(P.dur)}</div>` : ''}
-    ${P.lt ? `<div style="font-size:11px;color:var(--info);margin:3px 0 0 32px;">💡 1回打てば済むロングタイプもあります：${E(P.lt)}</div>` : ''}
+    ${P.lt && !VF_DIFF[x.name] ? `<div style="font-size:11px;color:var(--info);margin:3px 0 0 32px;">💡 1回打てば済むロングタイプもあります：${E(P.lt)}</div>` : ''}
     ${P.good ? `<details style="font-size:11px;margin:4px 0 0 32px;line-height:1.55;"><summary style="cursor:pointer;color:var(--info);">この薬のよいところ</summary><ul style="margin:2px 0 0 16px;padding:0;">${P.good.map(t => `<li>${E(t)}</li>`).join('')}</ul></details>` : ''}
     ${P.lab ? `<details style="font-size:11px;margin:5px 0 0 32px;line-height:1.55;"><summary style="cursor:pointer;color:var(--info);">📄 説明書より（押すと開く）</summary><ul style="margin:2px 0 0 16px;padding:0;">${P.lab.map(t => `<li>${E(t)}</li>`).join('')}</ul></details>` : ''}
     ${P.notes ? `<div style="font-size:11px;color:var(--warn);margin:5px 0 0 32px;line-height:1.55;border:1px solid var(--warn);border-radius:8px;padding:6px 8px;"><b>⚠ 安全の注意</b><ul style="margin:2px 0 0 16px;padding:0;">${P.notes.map(t => `<li>${E(t)}</li>`).join('')}</ul></div>` : ''}
@@ -13452,18 +13462,19 @@ function _vfMedsHTML() {
         const AMP = [g.a, g.b].find(_vfAgeOver) || '', ao = !!AMP;
         let v = S[i] || (g.abx && (_vfCrSuspect() || _vfViSuspect() || _vfNuSuspect()) ? 'x' : pk && pk.n === g.b ? 'b' : 'a');
         if (ao && v !== 'x') v = g.a === AMP ? 'b' : 'a';
-        h += `<div style="font-size:11px;color:var(--muted);margin:6px 0 4px;">${E(g.l)}${ao ? '' : '：どちらか'}</div>`;
+        h += `<div style="font-size:11px;color:var(--muted);margin:6px 0 4px;">${E(g.l)}${ao ? '' : '：どちらか'}<span style="margin-left:6px;">（選んだものをもう一度押すと外せます）</span></div>`;
         if (pk) h += /^⚠/.test(pk.why) ? `<div style="font-size:12px;color:var(--warn);font-weight:800;margin:0 0 6px;">${E(pk.why)}</div>` : `<div style="font-size:12px;color:var(--info);margin:0 0 6px;">💡 この子牛には <b>${E(_vfDisp(pk.n))}</b> をすすめます：${E(pk.why)}</div>`;
         const ampNo = `<div style="font-size:12px;color:var(--muted);border:1px dashed var(--border);border-radius:8px;padding:7px 10px;margin-bottom:8px;">⛔ ${E(_vfDisp(AMP))}：生後${VF_AGE_MAX[AMP] || ''}か月を超えたので使えません（説明書）</div>`;
         h += ao && g.a === AMP ? ampNo : _vfCard({ gi: i, sv: 'a', n: g.a, d: g.ad, kr: g.akr, lab: g.al, idx: v === 'a' ? itemIdx(i) : null, js: `vfSel(${i},'${v === 'a' ? 'x' : 'a'}')` });
         h += ao && g.b === AMP ? ampNo : _vfCard({ gi: i, sv: 'b', n: g.b, d: g.bd, kr: g.bkr, lab: g.bl, idx: v === 'b' ? itemIdx(i) : null, js: `vfSel(${i},'${v === 'b' ? 'x' : 'b'}')` });
       } else if (g.t === 'note') {
-        if (g.plan) h += `<div style="font-size:12px;line-height:1.6;margin:4px 0 10px;border:1px solid var(--border);border-radius:8px;padding:8px 10px;background:var(--bg2);white-space:pre-line;">${E(VF_PNEU_PLAN)}<div style="margin-top:6px;color:var(--info);">${E(VF_PNEU_WHY)}</div></div>`;
+        if (g.plan) h += `<details style="font-size:12px;line-height:1.6;margin:4px 0 10px;border:1px solid var(--border);border-radius:8px;padding:8px 10px;background:var(--bg2);"${_vfPlanOpen ? ' open' : ''} ontoggle="_vfPlanOpen=this.open"><summary style="cursor:pointer;font-weight:800;">🩺 かぜの作戦と薬の選び方<span style="font-weight:400;color:var(--muted);margin-left:6px;">押すと開きます</span></summary><div style="white-space:pre-line;margin-top:6px;">${E(VF_PNEU_PLAN.replace(/^🩺 小原家畜診療所のかぜの作戦\n/, ''))}</div><div style="margin-top:6px;color:var(--info);">${E(VF_PNEU_WHY)}</div><div style="white-space:pre-line;margin-top:8px;border-top:1px solid var(--border);padding-top:6px;">${E(VF_PNEU_GUIDE)}</div></details>`;
         else if (!g.top && _vfWhen(G, g, S)) h += g.text.length > 70 && !g.full ? `<details style="font-size:12px;color:var(--info);margin:4px 0 8px;"><summary style="cursor:pointer;">💡 ${E(g.text.replace(/^🩺 /, '').slice(0, 24))}…（押すと開く）</summary><div style="margin-top:3px;">${E(g.text)}</div></details>` : `<div style="font-size:12px;color:var(--info);margin:4px 0 8px;">💡 ${E(g.text)}</div>`;
       } else if (g.t === 'pick') {
         if (!_vfWhen(G, g, S)) return;
-        h += `<div style="font-size:11px;color:var(--muted);margin:6px 0 4px;">${E(g.l)}</div>`;
-        const pv = S[i] == null ? g.def : S[i];
+        h += `<div style="font-size:11px;color:var(--muted);margin:6px 0 4px;">${E(g.l)}<span style="margin-left:6px;">（選んだものをもう一度押すと外せます）</span></div>`;
+        const sp = S[i] == null ? _vfSubPick(G, g, S) : null, pv = S[i] == null ? (sp ? sp.j : g.def) : S[i];
+        { const sp2 = _vfSubPick(G, g, S); if (sp2) h += `<div style="font-size:12px;color:var(--info);margin:0 0 6px;">💡 この子牛には <b>${E(_vfDisp(g.o[sp2.j]))}</b> をすすめます：${E(sp2.why)}</div>`; }
         g.o.forEach((n, j) => { h += _vfCard({ gi: i, sv: j, n, d: (g.od || {})[n], idx: pv === j ? itemIdxN(i, n) : null, js: `vfSel(${i},${pv === j ? "'x'" : j})` }); });
       } else if (g.t === 'one') {
         if (!_vfWhen(G, g, S)) return;
@@ -13479,6 +13490,7 @@ function _vfMedsHTML() {
     // ★ 12/02：薬を種類ごと（抗生剤・解熱鎮痛剤・電解質…）にまとめて、見出しを付けて出す
     const _chunks = []; G.forEach((g, i) => { const st = h.length; _body(g, i); const part = h.slice(st); h = h.slice(0, st); if (part) _chunks.push({ c: _vfGCat(g), h: part }); });
     h += _chunks.map(x => x.h).join('');   // ★ 12/02（後の指示を優先）：種類ごとにまとめず、もとの順に。種類はカードのタグで出す
+    if (z.id === 'pneu' && !_vfSrcFarm(z)) { const ab = (F.items || []).filter(it => !it.man && _vfCat((_vfData().drugs || {})[it.drugId] || {}) === '抗生剤').length; if (ab === 1 && G.some(g => g.k === 'sub')) h += `<div style="font-size:12px;color:var(--info);margin:4px 0 8px;">💡 抗生剤は1種類だけで治療します（組み合わせない）。3日目の「効いた？」で効き目を確かめてください。</div>`; }   // ★ 12/02：片方だけ選んだとき
     const zn = _vfSrcFarm(z) ? z.alt.note : z.note;
     if (zn) h += `<div style="font-size:12px;color:var(--warn);margin:4px 0 6px;">${E(zn)}</div>`;
   }
@@ -39362,7 +39374,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120215';
+const APP_BUILD = '2026120218';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
