@@ -39513,7 +39513,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120247';
+const APP_BUILD = '2026120248';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -40590,12 +40590,14 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     const open = isPreg && cowOf(t.cowId) ? `openPregTaskIb('${jsq(t.id)}')` : cowOf(t.cowId) ? `showCowDetail('${jsq(t.cowId)}')` : _tk ? `showCalfStory('${jsq(_tk.id)}')` : `openCowQuickView('${jsq(t.cowId)}','${jsq(t.date)}')`;
     let sub = String(t.detail || '').replace(/<[^>]*>/g, '');
     if ((t.etRecipients || []).length && String(t.action || '').startsWith('【受卵牛】')) sub = `受け牛 ${t.etRecipients.length}頭：${t.etRecipients.join('・')}（受け牛ごとの予定は別に出ます）`;   // ★ 2026/11/24
+    const slot = t.role === 'recipient' && String(t.action || '').startsWith('【受卵牛】') && !(t.etRecipients || []).length && cowOf(t.cowId) && (cowOf(t.cowId).role || '') !== 'recipient';   /* ★ 12/03：ドナーについている受卵牛用の枠。ドナー本人に打たないように */
     if (sub.length > 40) sub = sub.slice(0, 40) + '…';
+    const who = slot ? `<span style="color:#94a3b8;">受卵牛へ（ドナー</span> <span class="nui-mono" style="color:#e2e8f0;font-weight:700;">${esc(taskCowLabel(t.cowId, t.calfId))}</span> ${esc(nm(t.cowId))}<span style="color:#94a3b8;">の採卵に合わせる）</span>${showDate ? ' <span style="color:#ef4444;">' + md(t.date) + '</span>' : ''}<br><b style="color:#fbbf24;">🚫 ${esc(nm(t.cowId) || taskCowLabel(t.cowId, t.calfId))}本人には打たない</b>　${esc(sub.replace(/^受卵牛\s*/, ''))}` : '';
     return `<div class="nui-tr" style="opacity:${done ? .5 : 1};">
       <button class="nui-ck ${done ? 'on' : ''}" aria-label="済にする" onclick="event.stopPropagation();${ck}">${done ? '✓' : ''}</button>
       <div class="nui-a" style="flex:1;min-width:0;" onclick="${open}">
         <div style="font-size:14px;font-weight:700;text-decoration:${done ? 'line-through' : 'none'};">${esc(t.action)}</div>
-        <div style="font-size:12px;color:#94a3b8;"><span class="nui-mono" style="color:#e2e8f0;font-weight:700;">${esc(taskCowLabel(t.cowId, t.calfId))}</span> ${esc(taskCalfOf(t.cowId, t.calfId) ? (taskCalfOf(t.cowId, t.calfId).name || '') : nm(t.cowId))} ${showDate ? '<span style="color:#ef4444;">' + md(t.date) + '</span> ' : ''}${esc(sub)}</div>
+        <div style="font-size:12px;color:#94a3b8;">${who || `<span class="nui-mono" style="color:#e2e8f0;font-weight:700;">${esc(taskCowLabel(t.cowId, t.calfId))}</span> ${esc(taskCalfOf(t.cowId, t.calfId) ? (taskCalfOf(t.cowId, t.calfId).name || '') : nm(t.cowId))} ${showDate ? '<span style="color:#ef4444;">' + md(t.date) + '</span> ' : ''}${esc(sub)}`}</div>
       </div>
       ${g ? `<button class="nui-go" style="color:${g[1]};border-color:${g[1]};" onclick="event.stopPropagation();${g[2]}">${g[0]}</button>` : ''}
     </div>`;
