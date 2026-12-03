@@ -4554,16 +4554,18 @@ function syncInsemTasks() {
 // ★ 2026/11/20：妊娠中の牛に「🏠 産室移動」のタスクが無ければ作る（同期のトラブルなどで消えていた分も戻す）。
 //   分娩予定日の10日前（双子は20日前）。IDは牛と予定日から決めるので、スマホとPCで別々に作っても1つにまとまる。
 //   牛群リストで産室に入っている牛は「済み」にする。産室を使わない農場（sanshitsuTask:false）は何もしない
+function _sanDays() { return (window.FARM_CFG && +FARM_CFG.sanshitsuDays > 0) ? +FARM_CFG.sanshitsuDays : 10; }   /* ★ 12/03：「分娩予定の○日前に移す」の設定（ない農場は10日） */
 function ensureSanshitsuTasks() {
   if (window.FARM_CFG && FARM_CFG.sanshitsuTask === false) return false;
   let ch = false; const T = today();
   cows.forEach(c => {
     if (c.status !== 'pregnant' || !c.dueDate || c.dueDate < addDays(T, -3)) return;
-    const _sd = (window.FARM_CFG && +FARM_CFG.sanshitsuDays > 0) ? +FARM_CFG.sanshitsuDays : 10;   // ★ 2026/11/24：牧場の設定
+    const _sd = _sanDays();   /* ★ 2026/11/24：牧場の設定 */
     const mv = addDays(c.dueDate, c.twin ? -(_sd + 10) : -_sd);
     let loc = ''; try { loc = cowLocation(c); } catch (e) {}
     const inRoom = _isMaternity(loc);
     const t = tasks.find(x => x.cowId === c.id && x.action === '🏠 産室移動' && x.date >= addDays(c.dueDate, -60) && x.date <= addDays(c.dueDate, 10));
+    if (t && !t.done) { const m = String(t.detail || '').match(/の(\d+)日前/), want = c.twin ? _sd + 10 : _sd; if (m && +m[1] !== want && t.date === addDays(c.dueDate, -(+m[1]))) { t.date = addDays(c.dueDate, -want); t.detail = t.detail.replace(/の\d+日前/, `の${want}日前`); ch = true; } }   /* ★ 12/03：設定の日数が変わったら、自動で作った予定（手で日付を変えていないもの）の日付も合わせる */
     if (t) { if (!t.done && inRoom) { t.done = true; t.doneAt = new Date().toISOString(); t._autoDone = true; ch = true; } return; }
     tasks.push({ id: 'san_' + c.id + '_' + c.dueDate, cowId: c.id, date: mv, action: '🏠 産室移動', detail: `分娩予定日（${fmtDate(c.dueDate)}）の${c.twin ? _sd + 10 : _sd}日前`, color: '#a78bfa', priority: 'high',
       done: inRoom, ...(inRoom ? { doneAt: new Date().toISOString(), _autoDone: true } : {}), timeOfDay: '' });
@@ -5383,7 +5385,7 @@ function registerEvent() {
         const dueDate = addDays(implDate, 285);
         cow.dueDate = dueDate;
         tasks = tasks.filter(t=>!(t.cowId===cowId&&t.action==='🏠 産室移動'));
-        tasks.push({id:Math.random().toString(36).slice(2),cowId,date:addDays(dueDate,-10),action:'🏠 産室移動',detail:`分娩予定日（${fmtDate(dueDate)}）の10日前`,color:'#a78bfa',priority:'high',done:false,timeOfDay:''});
+        tasks.push({id:Math.random().toString(36).slice(2),cowId,date:addDays(dueDate,-_sanDays()),action:'🏠 産室移動',detail:`分娩予定日（${fmtDate(dueDate)}）の${_sanDays()}日前`,color:'#a78bfa',priority:'high',done:false,timeOfDay:''});
         // 早期妊鑑（授精後40日より前）の場合は、確実を期して60日後に再妊鑑タスクを立てる
         const daysAtCheck = diffDays(todayStr, implDate);
         if (daysAtCheck < 40) {
@@ -5467,7 +5469,7 @@ function registerEvent() {
         const dueDate = addDays(implDate, 278);
         cow.dueDate = dueDate;
         tasks = tasks.filter(t=>!(t.cowId===cowId&&t.action==='🏠 産室移動'));
-        tasks.push({id:Math.random().toString(36).slice(2),cowId,date:addDays(dueDate,-10),action:'🏠 産室移動',detail:`分娩予定日（${fmtDate(dueDate)}）の10日前`,color:'#a78bfa',priority:'high',done:false,timeOfDay:''});
+        tasks.push({id:Math.random().toString(36).slice(2),cowId,date:addDays(dueDate,-_sanDays()),action:'🏠 産室移動',detail:`分娩予定日（${fmtDate(dueDate)}）の${_sanDays()}日前`,color:'#a78bfa',priority:'high',done:false,timeOfDay:''});
         // 早期妊鑑（移植後40日より前）の場合は、確実を期して「授精日相当」の60日目に再妊鑑タスクを立てる
         // 受精卵は基本的にDay7（採卵・授精から7日後に移植）のため、移植日から7日引いた日を授精日とみなす
         {
@@ -5520,8 +5522,8 @@ function registerEvent() {
       const dueDate = addDays(date, 240);
       cow.dueDate = dueDate;
       tasks = tasks.filter(t=>!(t.cowId===cowId&&t.action==='🏠 産室移動'));
-      const moveDate = addDays(dueDate, -10);
-      tasks.push({id:Math.random().toString(36).slice(2),cowId,date:moveDate,action:'🏠 産室移動',detail:`分娩予定日（${fmtDate(dueDate)}）の10日前`,color:'#a78bfa',priority:'high',done:false,timeOfDay:''});
+      const moveDate = addDays(dueDate, -_sanDays());
+      tasks.push({id:Math.random().toString(36).slice(2),cowId,date:moveDate,action:'🏠 産室移動',detail:`分娩予定日（${fmtDate(dueDate)}）の${_sanDays()}日前`,color:'#a78bfa',priority:'high',done:false,timeOfDay:''});
       schedule=[{cowId,day:0,action:'妊娠確定記録',detail:`妊娠鑑定 陽性 / 分娩予定:${fmtDate(dueDate)}`,color:'#4ade80',date,priority:'low',id:Math.random().toString(36).slice(2),done:true,doneAt:new Date().toISOString()}];
       setTimeout(() => showDueDateResult(cowId, dueDate, moveDate), 300);
       break;
@@ -6729,8 +6731,8 @@ function _pregApplyResult(cow, insemDate, isPositive, isTwin, pregDate, result, 
     if (isTwin) dueDate = addDays(dueDate, -10);
     cow.dueDate = dueDate;
     tasks = tasks.filter(t => !(t.cowId === cowId && !t.done && (t.action === '分娩予定' || t.action === '🏠 産室移動')));
-    tasks.push({ id: Math.random().toString(36).slice(2), cowId, date: addDays(dueDate, isTwin ? -20 : -10), action: '🏠 産室移動',
-      detail: isTwin ? `👯 双子：分娩予定日（${fmtDate(dueDate)}）の20日前` : `分娩予定日（${fmtDate(dueDate)}）の10日前`, color: isTwin ? '#c084fc' : '#a78bfa', priority: 'high', done: false, timeOfDay: '' });
+    tasks.push({ id: Math.random().toString(36).slice(2), cowId, date: addDays(dueDate, -(_sanDays() + (isTwin ? 10 : 0))), action: '🏠 産室移動',
+      detail: isTwin ? `👯 双子：分娩予定日（${fmtDate(dueDate)}）の${_sanDays() + 10}日前` : `分娩予定日（${fmtDate(dueDate)}）の${_sanDays()}日前`, color: isTwin ? '#c084fc' : '#a78bfa', priority: 'high', done: false, timeOfDay: '' });
     tasks.push({ id: Math.random().toString(36).slice(2), cowId, date: dueDate, action: '分娩予定', detail: `分娩予定日（${fmtDate(dueDate)}）`, color: '#a78bfa', priority: 'high', done: false });
   } else {
     const progAfter = (cow.events || []).some(e => e.date > (insemDate || pregDate) &&
@@ -6841,11 +6843,11 @@ function showDueDateResult(cowId, dueDate, moveDate) {
       <div style="font-size:28px;font-weight:900;color:var(--accent);font-family:'JetBrains Mono',monospace;">${fmtDate(d)}</div>
     </div>
     <div style="background:var(--bg3);border:1px solid var(--purple);border-radius:8px;padding:10px 12px;font-size:13px;color:var(--text);margin-bottom:10px;">
-      🏠 産室移動目安: <strong style="color:var(--purple)">${fmtDate(m)}</strong>${isTwin?' (20日前)':' (10日前)'}
+      🏠 産室移動目安: <strong style="color:var(--purple)">${fmtDate(m)}</strong>${` (${_sanDays() + (isTwin ? 10 : 0)}日前)`}
     </div>
     <label style="display:flex;align-items:center;gap:10px;cursor:pointer;background:${isTwin?'#1a0a2a':'var(--bg3)'};border:1px solid ${isTwin?'var(--purple)':'var(--border)'};border-radius:8px;padding:10px 12px;">
       <input type="checkbox" id="twin-check" ${isTwin?'checked':''} onchange="onTwinCheckChange('${cowId}',${dueDate ? "'"+dueDate+"'" : 'null'})" style="width:18px;height:18px;cursor:pointer;accent-color:var(--purple);">
-      <span style="font-size:13px;font-weight:700;color:${isTwin?'var(--purple)':'var(--muted)'};">👯 双子（分娩予定日を10日前倒し・産室移動を20日前に設定）</span>
+      <span style="font-size:13px;font-weight:700;color:${isTwin?'var(--purple)':'var(--muted)'};">👯 双子（分娩予定日を10日前倒し・産室移動を${_sanDays() + 10}日前に設定）</span>
     </label>
     <div style="font-size:11px;color:var(--muted);margin-top:8px;">台帳への記入にご活用ください</div>`;
   };
@@ -6874,14 +6876,14 @@ function onTwinCheckChange(cowId, baseDueDate) {
   cow.dueDate = newDue;
 
   tasks = tasks.filter(t => !(t.cowId===cowId && t.action==='🏠 産室移動'));
-  const moveDays = checked ? -20 : -10;
+  const moveDays = -(_sanDays() + (checked ? 10 : 0));
   const newMove = addDays(newDue, moveDays);
   tasks.push({
     id: Math.random().toString(36).slice(2), cowId, date: newMove,
     action: '🏠 産室移動',
     detail: checked
-      ? `👯 双子のため分娩予定日（${fmtDate(newDue)}）の20日前`
-      : `分娩予定日（${fmtDate(newDue)}）の10日前`,
+      ? `👯 双子のため分娩予定日（${fmtDate(newDue)}）の${_sanDays() + 10}日前`
+      : `分娩予定日（${fmtDate(newDue)}）の${_sanDays()}日前`,
     color: checked ? '#c084fc' : '#a78bfa', priority: 'high', done: false, timeOfDay: '',
   });
   save();
@@ -6900,7 +6902,7 @@ function onTwinCheckChange(cowId, baseDueDate) {
     </div>
     <label style="display:flex;align-items:center;gap:10px;cursor:pointer;background:${checked?'#1a0a2a':'var(--bg3)'};border:1px solid ${checked?'var(--purple)':'var(--border)'};border-radius:8px;padding:10px 12px;">
       <input type="checkbox" id="twin-check" ${checked?'checked':''} onchange="onTwinCheckChange('${cowId}','${baseDueDate}')" style="width:18px;height:18px;cursor:pointer;accent-color:var(--purple);">
-      <span style="font-size:13px;font-weight:700;color:${checked?'var(--purple)':'var(--muted)'};">👯 双子（分娩予定日を10日前倒し・産室移動を20日前に設定）</span>
+      <span style="font-size:13px;font-weight:700;color:${checked?'var(--purple)':'var(--muted)'};">👯 双子（分娩予定日を10日前倒し・産室移動を${_sanDays() + 10}日前に設定）</span>
     </label>
     <div style="font-size:11px;color:var(--muted);margin-top:8px;">台帳への記入にご活用ください</div>`;
   })();
@@ -12760,7 +12762,7 @@ const VF_DRUGS = {
   'フロルガン': { lab: ['有効菌種：パスツレラ・マルトシダ、マンヘミア・ヘモリチカ、ヒストフィルス・ソムニ、マイコプラズマ・ボビス、ウレアプラズマ・ディバーサム', '適応症：牛（搾乳牛を除く）の細菌性肺炎', '用法：体重1kgあたりフロルフェニコール30mg（本剤0.1mL）を1回、首の筋肉に注射。1回の投与をくり返さない', '（出典：動物用医薬品等データベース）'], dur: '打って数時間でパスツレラに効く濃さになり、1回で約2日半（約60時間）その濃さが続く（薬がゆっくり出るタイプ）。毎日打つフロルフェニコール3日分と同じくらい', ds: 'フロルフェニコール（ニューフロールと同じ成分）の長く効くタイプ。肺炎の第一次選択薬。効く病気：牛の細菌性肺炎（マイコプラズマ・ボビスにも効く）', unit: 'ml', k: 0.1, wd: 69, r: '筋肉', u: '体重1kgあたり0.1mLを首の筋肉に1回だけ・1か所15mLまで・1か月齢未満の牛：説明書に「安全性については試験していない」とあるだけで、使ってはいけない薬ではない・妊娠牛：説明書の文は「妊娠牛に対する安全性は確立されていないので、妊娠牛には使用しないこと」（使うかは獣医さんの判断）・搾乳牛には使わない',
     good: ['1回打てば治療が終わる（毎日打たなくてよい）。牛の負担と保定の手間が減る', '5つの菌に効く（パスツレラ・マンヘミア・ヒストフィルス・マイコプラズマ・ボビス・ウレアプラズマ）。マイコ・ボビス、ウレアプラズマ、ヒストフィルスに効くと認められた国内初のフロルフェニコール', '国内の試験で、肺炎の牛の有効率81.8%（毎日打つフロルフェニコール2〜3日は59.0%）。マイコ・ボビスが出た牛でも79.3%（43.8%）'] },
   'ニューフロール450注射液': { lab: ['成分：フロルフェニコール 1mL中450mg', '適応症：牛（搾乳牛を除く）の細菌性肺炎', '用法：1日1回、体重1kgあたり10mgを筋肉に注射、2〜3日間', '使用禁止期間：と殺前30日', '（出典：動物用医薬品等データベース）'], lt: 'フロルガン（同じ成分・1回で治療が終わる）、レスフロール（同じ成分＋解熱剤入り・1回で治療が終わる）', dur: '毎日1回打つ（2〜3日）', ds: 'フロルフェニコールの抗生剤。毎日1回、2〜3日続けて打つ。効く病気：牛の細菌性肺炎', unit: 'ml', k: 0.022, wd: 30, r: '筋肉', u: '1日1回 2〜3日' },
-  'レスフロール': { lab: ['成分：フロルフェニコール 1mL中300mg＋フルニキシン 1mL中16.5mg', '有効菌種：パスツレラ・マルトシダ、マンヘミア・ヘモリチカ', '適応症：牛の発熱を伴う細菌性肺炎', '用法：体重1kgあたり本剤0.067〜0.133mLを1回皮下に注射。1か所10mLまで', '使用禁止期間：と殺前45日', '（出典：動物用医薬品等データベース）'], mid: '小原家畜診療所の方針で、中間の量から入れています。重い症状なら上限まで上げてください', dur: '打って数時間で熱が下がり始め、6時間以内に呼吸・元気・水を飲むようすが目に見えて良くなる。抗生剤は、パスツレラ・マンヘミアに効く濃さが20mg/kg（0.067mL/kg）で少なくとも18時間、40mg/kg（0.133mL/kg）で36時間くらい続く', ds: 'フロルフェニコール（ニューフロールと同じ成分）＋抗炎症・解熱剤（フルニキシン）の配合剤。肺炎の第一次選択薬。効く病気：熱がある牛の細菌性肺炎', unit: 'ml', kr: [0.067, 0.133], k: 0.1, wd: 45, r: '皮下', u: '熱がある肺炎のときの薬（説明書の適応症は「発熱を伴う細菌性肺炎」）・体重1kgあたり0.067〜0.133mL・首の皮下に1回（1症例1回のみ）・1か所10mL以下・解熱の成分入り（ほかの解熱剤と一緒に使わない）・搾乳牛には使わない',
+  'レスフロール': { lab: ['成分：フロルフェニコール 1mL中300mg＋フルニキシン 1mL中16.5mg', '有効菌種：パスツレラ・マルトシダ、マンヘミア・ヘモリチカ', '適応症：牛の発熱を伴う細菌性肺炎', '用法：体重1kgあたり本剤0.067〜0.133mLを1回皮下に注射。1か所10mLまで', '使用禁止期間：と殺前45日', '（出典：動物用医薬品等データベース）'], mid: '小原家畜診療所の方針で、中間の量から入れています。重い症状なら上限まで上げてください', dur: '打って数時間で熱が下がり始め、6時間以内に呼吸・元気・水を飲むようすが目に見えて良くなる。抗生剤は、パスツレラ・マンヘミアに効く濃さが20mg/kg（0.067mL/kg）で少なくとも18時間、40mg/kg（0.133mL/kg）で36時間くらい続く', ds: 'フロルフェニコール（ニューフロールと同じ成分）＋抗炎症・解熱剤（フルニキシン）の配合剤。肺炎の第一次選択薬。効く病気：熱がある牛の細菌性肺炎', unit: 'ml', kr: [0.067, 0.133], k: 0.1, wd: 45, r: '皮下', u: '熱がある肺炎のときの薬（説明書の適応症は「発熱を伴う細菌性肺炎」）・体重1kgあたり0.067〜0.133mL・首の皮下に1回（1症例1回のみ）・1か所10mL以下・消炎鎮痛剤（フルニキシン）入り。ほかの消炎鎮痛剤と重ねるときは注意（ドラクシンKPとの併用は、小原家畜診療所では問題なく使えています）・搾乳牛には使わない',
     good: ['抗菌剤と抗炎症剤が1回の皮下注射で済む（時間と労力が減り、牛のストレスも少ない）', '熱が早く下がる：毎日打つフロルフェニコール（2〜3日）より早く熱が下がり、投与後4時間と10時間の時点で症状の点数も良かった', '肺の深いところまで薬が届く（肺の中の濃さが血液と同じくらいまで上がる）', '炎症をおさえて、肺の傷（肺病変）を小さくする。肺病変が残ると、DG・枝肉重量・ロース芯面積・肉質が下がる', 'フロルフェニコールは動物専用の抗菌剤で、肺炎の菌によく効く状態が続いている（キノロン・第3世代セフェムとちがって第一次選択薬として使える）', '量の幅のうち多いほう（0.133mL/kg）のほうが、効く濃さが長く続く'] },
   'バイトリル10%注射液': { lab: ['有効菌種：大腸菌、パスツレラ・ムルトシダ、アクチノバシラス・プルロニューモニエ、マイコプラズマ・ボビス、ウレアプラズマ・ディバーサム', '適応症：第一選択薬が無効の場合の牛の肺炎、大腸菌性下痢症（静脈注射では甚急性・急性乳房炎）', '用法：肺炎 体重1kgあたり2.5〜5mgを3〜5日間／大腸菌性下痢症 2.5mgを3日間、首の皮下に1日1回', '（出典：動物用医薬品等データベース）'], mid: '濃いほどよく効く薬（濃度依存性のキノロン）なので、中間の量から入れています。少ない量だと薬が効かない菌ができやすくなります',  ds: 'エンロフロキサシン（キノロンの仲間の抗生剤）。肺炎の第三次選択薬。効く病気：牛の肺炎・大腸菌性下痢症（ほかの薬が効かなかったとき）', dur: '毎日1回打つ（3〜5日）', unit: 'ml', kr: [0.025, 0.05], k: 0.025, wd: 14, r: '首の皮下', u: '肺炎：体重1kgあたり2.5〜5mg・1日1回・3〜5日間' },
   '硫酸カナマイシン注射液250': { lab: ['有効菌種：パスツレラ／本剤感性のブドウ球菌、コリネバクテリウム、大腸菌、サルモネラ、プロテウス', '適応症（牛）：肺炎、気管支炎、細菌性下痢症、細菌性関節炎、乳房炎', '用法：1日1回、体重1kgあたり5〜10mg（本品0.02〜0.04mL）を筋肉に注射', '使用禁止期間：と殺前30日／搾乳前36時間', '（出典：動物用医薬品等データベース）'], mid: '濃いほどよく効く薬（濃度依存性のアミノグリコシド）なので、中間の量から入れています。腎臓に負担がかかるので、脱水している牛は水分を先に。腎臓の値が悪い牛には使わない',  dur: '毎日1回打つ', ds: 'カナマイシン（アミノグリコシドの仲間の抗生剤）。肺炎の第二次選択でペニシリンと一緒に使う。効く病気：牛の肺炎・気管支炎・細菌性下痢症・細菌性関節炎・乳房炎', unit: 'ml', kr: [0.02, 0.04], k: 0.04, wd: 30, r: '筋肉（首か耳の付け根）', u: '1日1回・4日以上続けない' },
@@ -12807,7 +12809,8 @@ const VF_DZ = [
       { t: 'note', text: 'ドラクシンKPに消炎鎮痛剤（ケトプロフェン）が入っているので、消炎鎮痛剤は足しません。', when: [['sub', 'ドラクシンKP']] }] },
     { label: '② 続けて出た', g: [{ t: 'note', full: true, plan: true, text: '' }, { t: 'pair', k: 'main', l: '主な抗生剤（ロングタイプ・1回）', a: 'フロルガン', al: '消炎鎮痛剤なし', b: 'レスフロール', bl: '消炎鎮痛剤入り' }, { t: 'pick', k: 'sub', l: '一緒に使う抗生剤：どれか1つ', o: ['ドラクシンKP', 'ドラクシン', 'チルモベット300注'], def: 0 },
       { t: 'opt', n: 'メロキシカム2%注射液', l: '症状をやわらげる（フロルガン＋ドラクシンのとき）', when: [['main', 'a'], ['sub', '!ドラクシンKP']] },
-      { t: 'note', text: 'レスフロールに消炎鎮痛剤（フルニキシン）が入っているので、消炎鎮痛剤は足しません。', when: [['main', 'b']] }] },
+      { t: 'note', text: 'レスフロールに消炎鎮痛剤（フルニキシン）が入っているので、消炎鎮痛剤は足しません。', when: [['main', 'b'], ['sub', '!ドラクシンKP']] },
+      { t: 'note', full: true, text: 'レスフロール＋ドラクシンKPは、消炎鎮痛剤の重ね打ち（フルニキシン＋ケトプロフェン）になるので、そこだけ気をつけてください。小原家畜診療所では、この組み合わせで問題なく使えています。', when: [['main', 'b'], ['sub', 'ドラクシンKP']] }] },
     { label: '③ マイコの症状', g: [{ t: 'note', text: '🩺 小原家畜診療所より：片耳が下がる・頭が傾くなど、マイコプラズマにはっきりした症状があるときだけのパターンです。1次・2次の薬を順に使っている間に悪くなるので、はじめからマルボ＋ドラクシンで治療します。いつもの使い方ではありません。この症状がないときは ①・② から選んでください。' }, { t: 'one', n: 'マルボロック10%', d: 3, l: '主な抗生剤' }, { t: 'pick', k: 'sub', l: '一緒に使う抗生剤：どれか1つ', o: ['ドラクシン', 'ドラクシンKP', 'チルモベット300注'], def: 0 }, { t: 'opt', n: 'メロキシカム2%注射液', l: '症状をやわらげる', when: [['sub', '!ドラクシンKP']] }, { t: 'note', text: 'ドラクシンKPに解熱剤（ケトプロフェン）が入っているので、解熱剤は足しません。', when: [['sub', 'ドラクシンKP']] }] },
     { label: '④ 効かないとき（ペニシリン＋カナマイシン）', g: [{ t: 'note', full: true, text: '最初の抗生剤を3日使っても効かないとき。ペニシリンとカナマイシンを一緒に使います。④と⑤のどちらを先に使うかは決まっていません。牛のようすで選んでください。' }, { t: 'one', n: '懸濁性プロカインペニシリンG', d: 3, l: 'ペニシリン' }, { t: 'one', n: '硫酸カナマイシン注射液250', d: 3, l: 'カナマイシン（一緒に使う）' }, { t: 'opt', n: 'メロキシカム2%注射液', l: '症状をやわらげる' }] },
     { label: '⑤ 効かないとき（エクセネル・バイトリル）', g: [{ t: 'note', full: true, text: '最初の抗生剤を3日使っても効かないとき。エクセネル・バイトリルは、説明書で「第一次選択薬が無効の症例に限り使用」とされている薬です。④と⑤のどちらを先に使うかは決まっていません。牛のようすで選んでください。' }, { t: 'pick', l: 'どれか1つ', o: ['バイトリル10%注射液', 'エクセネルRTU EZ'], od: { 'バイトリル10%注射液': 3, 'エクセネルRTU EZ': 3 }, def: 0 }, { t: 'opt', n: 'メロキシカム2%注射液', l: '症状をやわらげる' }] } ,
@@ -13103,7 +13106,7 @@ function _vfSimClash(i, v) {
 // ★ 2026/12/02：下痢の抗生剤（アンピシリン か OTC）は、子牛のようすからどちらをすすめるか出す
 // ★ 12/02：かぜの作戦。はじめはニューフロール＋ドラクシン/KP。14日以内にほかのかぜ牛がニューフロールで治っていたら、ロングタイプ（フロルガン／レスフロール）に
 const VF_PNEU_WIN = 14;
-const VF_PNEU_PLAN = '🩺 小原家畜診療所のかぜの作戦\n① はじめのかぜ牛：ニューフロール（3日）＋熱あり→ドラクシンKP／熱なし→ドラクシン（休薬を短くしたいならKP）。3日目の「効いた？」で、ニューフロールが効いたか確かめます。\n② 続けて出た（14日以内に、ほかのかぜ牛がニューフロールで治った）：熱なし→フロルガン／熱あり→レスフロール（どちらも1回）＋ドラクシン（休薬を短くしたいならKP）。\nニューフロール＋ドラクシンが効かなかった：④か⑤へ（どちらを先にするかは牛のようすで）。\nニューフロールだけで効かなかった、またはドラクシンだけで治ったとき：①の中でニューフロールを外して、ドラクシンだけ（熱あり→KP／熱なし→ドラクシン＋メタカム）。ドラクシンも効かなければ④⑤。\nドラクシンだけで効かなかった→ドラクシンは使わずニューフロールへ（ニューフロールが効いていれば熱あり→レスフロール／熱なし→フロルガン、効かなければ④⑤）。\n③ マイコの症状がはっきりしているときは③。\nタブは記録から自動で選びます。押せば自分で変えられます。\n💊 ニューフロール・フロルガン・レスフロールは、中身の抗生剤はみんな同じ（フロルフェニコール）。ドラクシンとドラクシンKPも、中身の抗生剤は同じ（ツラスロマイシン）。';
+const VF_PNEU_PLAN = '🩺 小原家畜診療所のかぜの作戦\n① はじめのかぜ牛：ニューフロール（3日）＋熱あり→ドラクシンKP／熱なし→ドラクシン（休薬を短くしたいならKP）。3日目の「効いた？」で、ニューフロールが効いたか確かめます。\n② 続けて出た（14日以内に、ほかのかぜ牛がニューフロールで治った）：熱なし→フロルガン＋ドラクシン＋メタカム／熱あり→レスフロール＋ドラクシン（どちらも1回）。熱ありで休薬を短くしたいならレスフロール＋KP（消炎鎮痛剤の重ね打ちになるので注意）。\nニューフロール＋ドラクシンが効かなかった：④か⑤へ（どちらを先にするかは牛のようすで）。\nニューフロールだけで効かなかった、またはドラクシンだけで治ったとき：①の中でニューフロールを外して、ドラクシンだけ（熱あり→KP／熱なし→ドラクシン＋メタカム）。ドラクシンも効かなければ④⑤。\nドラクシンだけで効かなかった→ドラクシンは使わずニューフロールへ（ニューフロールが効いていればフロルガン＋メタカム。抗生剤がフロルフェニコールだけになるので、効く菌が多く長く続くフロルガンにします。熱を早く下げたいならレスフロールでも可。効かなければ④⑤）。\n③ マイコの症状がはっきりしているときは③。\nタブは記録から自動で選びます。押せば自分で変えられます。\n💊 ニューフロール・フロルガン・レスフロールは、中身の抗生剤はみんな同じ（フロルフェニコール）。ドラクシンとドラクシンKPも、中身の抗生剤は同じ（ツラスロマイシン）。';
 const VF_PNEU_WHY = '💡 なぜ組み合わせるの？ ニューフロールは毎日打つ薬で、3日でやめると効き目が切れます。ドラクシンは1回で約2週間効くので、そのあとの再発を防ぎます。また、ちがう仲間の抗生剤を2つ使うので、片方が効きにくい菌がいても、もう片方でカバーできます。';
 const VF_PNEU_GUIDE = '【レスフロールとドラクシンKPの使い分け】\nどちらも抗生剤＋消炎鎮痛剤が1本に入った、1回で済む熱ありのかぜの薬。ちがいは中の抗生剤と休薬。\n・レスフロール（フロルフェニコール・休薬45日）→ その農場でニューフロールが効いている牛に\n・ドラクシンKP（ツラスロマイシン・休薬24日）→ 出荷が近い牛、マイコプラズマも気になる牛に\n【ドラクシンKPとドラクシンの使い分け】中の抗生剤は同じ\n・熱がある・元気がない → ドラクシンKP（熱が早く下がる・休薬24日）\n・熱がない → ドラクシン（休薬を短くしたいならKP）\n・低体温 → ドラクシン（熱を下げる成分を入れない）\n・レスフロールと一緒 → ドラクシン（休薬を短くしたいならKP。レスフロールとKPは一緒に使ってよい）\n・脱水がひどい・腎臓が心配 → ドラクシン（水分を先に）';
 function _vfSubPick(G, g, S) {   // ★ 12/02：一緒に使う抗生剤（ドラクシンKP／ドラクシン）を、牛のようすと主な抗生剤から選ぶ
@@ -13111,7 +13114,7 @@ function _vfSubPick(G, g, S) {   // ★ 12/02：一緒に使う抗生剤（ド�
   const mi = G.findIndex(x => x.t === 'pair'), m = G[mi]; let mn = null;
   if (m && _vfWhen(G, m, S)) { let v = S[mi]; if (v == null) { const pk = _vfAbxPick(m); v = pk && pk.n === m.b ? 'b' : 'a'; } mn = v === 'x' ? null : v === 'b' ? m.b : m.a; }
   const KPok = '', alt = jKP != null ? '休薬を短くしたいなら、ドラクシンKP（休薬24日。ドラクシンは53日）を押して変えてもOK' : '';
-  if (mn && _vfTags(mn).includes('nsaid')) return { j: jD, alt, why: `${_vfDisp(mn)}に消炎鎮痛剤が入っているので、ドラクシンにチェックしています` + KPok };
+  if (mn && _vfTags(mn).includes('nsaid')) return { j: jD, alt: mn === 'レスフロール' ? `休薬を短くしたいなら、ドラクシンKPを押して変えてもOK（レスフロール＋KPで休薬${Math.max(VF_DRUGS['レスフロール'].wd, VF_DRUGS['ドラクシンKP'].wd)}日。ドラクシンだと${Math.max(VF_DRUGS['レスフロール'].wd, VF_DRUGS['ドラクシン'].wd)}日）。消炎鎮痛剤の重ね打ち（フルニキシン＋ケトプロフェン）になるので、そこだけ気をつけてください。小原家畜診療所では、この組み合わせで問題なく使えています` : alt, why: `${_vfDisp(mn)}に消炎鎮痛剤が入っているので、ドラクシンにチェックしています` + KPok };
   if (_vfNoNsaidWhy()) return { j: jD, why: `${_vfNoNsaidWhy()}なので、消炎鎮痛剤の入っていないドラクシンにしています（腎臓に負担がかかるため）` };
   if (_vfS('dehyd') || _vfS('down')) return { j: jD, why: '脱水している・立てないので、腎臓に負担がかかる消炎鎮痛剤の入っていないドラクシンにしています。水分を先に' };
   const tb = _vfTb(); if (tb === 'high' || tb === 'mild') return { j: jKP, why: '熱があるので、消炎鎮痛剤入りのドラクシンKP（熱が早く下がる・休薬24日）' };
@@ -13135,7 +13138,7 @@ function _vfPneuState() {
   const B = last.both, P = last.ph, T = last.tu, W = x => x ? x.who : '';
   if ((B && B.r === 'ng') || (P && P.r === 'ng' && T && T.r === 'ng')) return { pat: 3, why: `${W(B && B.r === 'ng' ? B : T)}でニューフロールもドラクシンも効かなかったので「④ 効かないとき」（⑤でもよい）` };
   if (P && P.r === 'ng') return { pat: 0, noPh: true, why: `${W(P)}はニューフロールだけで効かなかったので、ニューフロールは使わずにドラクシンだけ（ドラクシンも効かなければ④⑤）` };
-  if (T && T.r === 'ng') { const phOK = (P && P.r === 'ok') || (B && B.r === 'ok'); return { pat: phOK ? 1 : 0, noTu: true, why: `${W(T)}はドラクシンが効かなかったので、ドラクシンは使わずに` + (phOK ? 'フェニコールのロングタイプ「② 続けて出た」（熱あり→レスフロール／熱なし→フロルガン）' : 'ニューフロール「① はじめのかぜ牛」') }; }
+  if (T && T.r === 'ng') { const phOK = (P && P.r === 'ok') || (B && B.r === 'ok'); return { pat: phOK ? 1 : 0, noTu: true, why: `${W(T)}はドラクシンが効かなかったので、ドラクシンは使わずに` + (phOK ? 'フェニコールのロングタイプ「② 続けて出た」（フロルガン＋メタカム）' : 'ニューフロール「① はじめのかぜ牛」') }; }
   const ok = [B, P, T].filter(x => x && x.r === 'ok').sort((a, b) => b.d.localeCompare(a.d))[0];
   if (ok && ok === T) return { pat: 0, noPh: true, why: `${W(T)}がドラクシンだけで治ったので、ドラクシンだけ（熱あり→ドラクシンKP／熱なし→ドラクシン）` };
   if (ok) return { pat: 1, why: `${W(ok)}が治ったので「② 続けて出た」（ロングタイプ）` };
@@ -13147,7 +13150,7 @@ function _vfRecentNsaid() { const F = _vfF || {}, id = String(F.cow || '').split
   Object.values(d.treatments || {}).forEach(t => { if (!t || String(t.cowId) !== id || !t.date || t.date > td || diffDays(td, t.date) > VF_NSAID_DAYS || (t.date === td && !t.done && false)) return; if ((t.drugs || []).some(m => _vfTags((d.drugs[m.drugId] || {}).name).includes('nsaid')) && (!best || t.date > best)) best = t.date; });
   return best; }
 function _vfAbxPick(g) {
-  if (g && g.t === 'pair' && [g.a, g.b].includes('フロルガン') && [g.a, g.b].includes('レスフロール')) { const tb = _vfTb(); if (_vfNoNsaidWhy()) return { n: 'フロルガン', why: `${_vfNoNsaidWhy()}なので、消炎鎮痛剤の入っていないフロルガン（腎臓に負担がかかるため）` }; return (tb === 'high' || tb === 'mild') ? { n: 'レスフロール', why: '熱があるので、消炎鎮痛剤入りのレスフロール' } : { n: 'フロルガン', why: tb === 'low' ? '低体温なので、熱を下げる成分の入っていないフロルガン' : tb ? '熱がないので、消炎鎮痛剤の入っていないフロルガン' : '体温を入れると、熱なし→フロルガン／熱あり→レスフロールを自動で選びます' }; }
+  if (g && g.t === 'pair' && [g.a, g.b].includes('フロルガン') && [g.a, g.b].includes('レスフロール')) { const tb = _vfTb(); if (_vfNoNsaidWhy()) return { n: 'フロルガン', why: `${_vfNoNsaidWhy()}なので、消炎鎮痛剤の入っていないフロルガン（腎臓に負担がかかるため）` }; { const F0 = _vfF || {}; if (F0.dz === 'pneu' && !F0.patUser && (F0.pat || 0) === 1) { const st = _vfPneuState(); if (st && st.noTu) return { n: 'フロルガン', why: 'ドラクシンを使わないので、抗生剤はフロルフェニコールだけになります。効く菌が5つ（マイコプラズマ・ボビスなども）で、効く濃さが約60時間続くフロルガンにしています（熱はメタカムで）', alt: (tb === 'high' || tb === 'mild') ? '熱を早く下げることを優先するなら、レスフロールを押して変えてもOK（効く菌は2つ・効く濃さは18〜36時間くらい）' : '' }; } }   /* ★ 12/03：ドラクシンが効かなかったときは、菌の幅と長さでフロルガン */ return (tb === 'high' || tb === 'mild') ? { n: 'レスフロール', why: '熱があるので、消炎鎮痛剤入りのレスフロール' } : { n: 'フロルガン', why: tb === 'low' ? '低体温なので、熱を下げる成分の入っていないフロルガン' : tb ? '熱がないので、消炎鎮痛剤の入っていないフロルガン' : '体温を入れると、熱なし→フロルガン／熱あり→レスフロールを自動で選びます' }; }
   if (!g || !g.abx) return null; const L = [g.a, g.b], A = L.find(n => /アンピシリン/.test(n || '')), O = L.find(n => _vfTags(n).includes('tetra'));
   if (!A || !O) return null;
   const F = _vfF || {}, an = _vfAnimal(F.cow), age = an && an.dob ? diffDays(F.date || today(), an.dob) : null;
@@ -13479,13 +13482,13 @@ function _vfCard(o) {
     ${on && _vfNoQty(x) ? `<div style="font-size:12px;color:var(--muted);margin:6px 0 0 32px;">塗る・かける薬なので、量は入れません（適量）</div>` : on ? `<div style="display:flex;align-items:center;gap:6px;margin:8px 0 0 32px;"><input class="vf-qty" data-i="${idx}" type="number" inputmode="decimal" step="any" value="${E(it.qty)}" placeholder="量" style="width:90px;font-size:18px;font-weight:800;">
       <span style="font-size:13px;color:var(--muted);">${E(x.unit || '')}${days > 1 ? ` × ${days}日間 続けて` : ''}${R ? `（説明書の幅 ${R[0]}〜${R[1]}）` : BD ? `（${P.bdDay ? '1日' : '1回'} ${BD[0]}〜${BD[1]}）` : ''}</span></div>${R && P.mid ? `<div style="font-size:11px;color:var(--info);margin:4px 0 0 32px;">💡 ${E(P.mid)}</div>` : ''}${R ? _vfQtyBtns(idx, R[0], R[1], it.qty, x.unit, '', _vfMidQ(kr, wt)) : BD ? _vfQtyBtns(idx, BD[0], BD[1], it.qty, x.unit, P.bdDay ? '1日' : '1回') : ''}` : ''}
     ${(() => { const L = _vfRangeMl(P.kr, wt); const q = parseFloat(on ? it.qty : amt); return L && q > L[1] ? `<div style="font-size:12px;color:var(--warn);margin:5px 0 0 32px;font-weight:700;">⚠ 説明書の量（体重${wt}kgで ${L[0]}〜${L[1]}${E(x.unit || '')}）より多くなっています</div>` : ''; })()}
-    ${(() => { const sw = _vfSplitWarn(sub), dd = _vfDurDays(P.dur), oc = _vfOnce(x, P), ft = _vfFeats(x, P);
-      const line = (k, v) => v ? `<div style="display:grid;grid-template-columns:64px 1fr;gap:6px;font-size:12px;padding:2px 0;line-height:1.5;"><span style="color:var(--muted);">${k}</span><span>${v}</span></div>` : '';
-      const wdBar = x.wdUnknown || (P.vetWd && !(+x.wdMeat > 0)) ? '' : `<span class="nui-mono">${_vfBar(wd, 90)}</span> `;
+    ${(() => { const sw = _vfSplitWarn(sub), oc = _vfOnce(x, P), K = _vfKey(x, P);   /* ★ 12/03：農家さんに本当に見せたいものだけ。量・打ち方・休薬は上で計算して出しているので、説明には書かない */
       return `${VF_DIFF[x.name] ? `<div style="font-size:13px;font-weight:800;margin:6px 0 0 32px;line-height:1.5;">「${E(VF_DIFF[x.name])}」</div>` : ''}
-      <div style="margin:5px 0 0 32px;font-size:12px;color:var(--muted);">${E([oc, x.route || P.r || '', wdT.replace(/<[^>]+>/g, '')].filter(Boolean).join('・'))}</div>
-      ${sw.warn.length ? `<div style="font-size:12px;font-weight:800;color:var(--warn);margin:6px 0 0 32px;line-height:1.5;border-left:3px solid var(--warn);padding-left:7px;">${sw.warn.map(w => `⚠ ${E(w)}`).join('<br>')}</div>` : ''}
-      ${true ? `<details style="font-size:11px;margin:5px 0 0 32px;line-height:1.55;"><summary style="cursor:pointer;color:var(--info);">説明を見る（${P.notes ? '<b style="color:var(--warn);">⚠ 安全の注意</b>・' : ''}効く長さ・効きの目安・とくちょう・説明書）</summary>${(() => { /* ★ 12/03：安全の注意もここにまとめる。同じ文は1回だけ */ const nt = (P.notes || []).filter(t => !String(sw.rest || '').includes(t)); return nt.length ? `<div style="color:var(--warn);margin-top:4px;"><b>⚠ 安全の注意</b><ul style="margin:2px 0 0 16px;padding:0;">${nt.map(t => `<li>${E(t)}</li>`).join('')}</ul></div>` : ''; })()}<div style="border-top:1px solid var(--border);padding-top:4px;margin-top:4px;">${line('効く長さ', dd ? `<span class="nui-mono">${_vfBar(dd, 14)}</span> ${_vfDurTxt(dd)}` : '')}${line('効きの目安', P.dur ? `<span style="color:var(--info);">${E(P.dur)}</span>` : '')}${wdBar ? line('休薬', wdBar) : ''}${line('とくちょう', ft.map(E).join('<br>'))}</div>${P.lt && !VF_DIFF[x.name] ? `<div style="color:var(--info);margin-top:3px;">💡 1回打てば済むロングタイプもあります：${E(P.lt)}</div>` : ''}${sw.rest ? `<div style="color:${P.warn ? 'var(--warn)' : 'var(--muted)'};margin-top:3px;">${E(sw.rest)}</div>` : ''}${P.good ? `<div style="margin-top:4px;"><b>この薬のよいところ</b><ul style="margin:2px 0 0 16px;padding:0;">${P.good.map(t => `<li>${E(t)}</li>`).join('')}</ul></div>` : ''}${P.lab ? `<div style="margin-top:4px;"><b>📄 説明書より</b><ul style="margin:2px 0 0 16px;padding:0;">${P.lab.filter(t => !(P.notes || []).includes(t)).map(t => `<li>${E(t)}</li>`).join('')}</ul></div>` : ''}</details>` : ''}`; })()}
+      <div style="margin:5px 0 0 32px;font-size:12px;color:var(--muted);">${E([oc, x.route || P.r || '', K.site, wdT.replace(/<[^>]+>/g, '')].filter(Boolean).join('・'))}</div>
+      ${K.eff ? `<div style="margin:4px 0 0 32px;font-size:12px;line-height:1.5;">🎯 <b>効く：</b>${E(K.eff)}</div>` : ''}
+      ${P.dur ? `<div style="margin:2px 0 0 32px;font-size:12px;line-height:1.5;color:var(--info);">⏱ ${E(P.dur)}</div>` : ''}
+      ${[...sw.warn, ...K.now].length ? `<div style="font-size:12px;font-weight:800;color:var(--warn);margin:6px 0 0 32px;line-height:1.5;border-left:3px solid var(--warn);padding-left:7px;">${[...new Set([...sw.warn, ...K.now])].map(w => `⚠ ${E(w)}`).join('<br>')}</div>` : ''}
+      ${K.notes.length || P.good || K.lab.length || P.lt ? `<details style="font-size:11px;margin:5px 0 0 32px;line-height:1.55;"><summary style="cursor:pointer;color:var(--info);">説明を見る（${K.notes.length ? '<b style="color:var(--warn);">⚠ 使うときの注意</b>・' : ''}よいところ・説明書）</summary>${K.notes.length ? `<div style="color:var(--warn);margin-top:4px;"><b>⚠ 使うときの注意</b><ul style="margin:2px 0 0 16px;padding:0;">${K.notes.map(t => `<li>${E(t)}</li>`).join('')}</ul></div>` : ''}${P.lt && !VF_DIFF[x.name] ? `<div style="color:var(--info);margin-top:3px;">💡 1回打てば済むロングタイプもあります：${E(P.lt)}</div>` : ''}${P.good ? `<div style="margin-top:4px;"><b>この薬のよいところ</b><ul style="margin:2px 0 0 16px;padding:0;">${P.good.map(t => `<li>${E(t)}</li>`).join('')}</ul></div>` : ''}${K.lab.length ? `<div style="margin-top:4px;"><b>📄 説明書より</b><ul style="margin:2px 0 0 16px;padding:0;">${K.lab.map(t => `<li>${E(t)}</li>`).join('')}</ul></div>` : ''}</details>` : ''}`; })()}
   </div>`;
 }
 function _vfEditRows(z) {
@@ -13533,7 +13536,7 @@ function _vfMedsHTML() {
         let v = S[i] || (g.abx && (_vfCrSuspect() || _vfViSuspect() || _vfNuSuspect()) ? 'x' : pk && pk.n === g.b ? 'b' : 'a');
         if (ao && v !== 'x') v = g.a === AMP ? 'b' : 'a';
         h += `<div style="font-size:11px;color:var(--muted);margin:6px 0 4px;">${E(g.l)}${ao ? '' : '：どちらか'}<span style="margin-left:6px;">（選んだものをもう一度押すと外せます）</span></div>`;
-        if (pk) h += /^⚠/.test(pk.why) ? `<div style="font-size:12px;color:var(--warn);font-weight:800;margin:0 0 6px;">${E(pk.why)}</div>` : `<div style="font-size:12px;color:var(--info);margin:0 0 6px;">💡 この子牛には <b>${E(_vfDisp(pk.n))}</b> をすすめます：${E(pk.why)}</div>`;
+        if (pk) h += /^⚠/.test(pk.why) ? `<div style="font-size:12px;color:var(--warn);font-weight:800;margin:0 0 6px;">${E(pk.why)}</div>` : `<div style="font-size:12px;color:var(--info);margin:0 0 6px;">💡 この子牛には <b>${E(_vfDisp(pk.n))}</b> をすすめます：${E(pk.why)}${pk.alt && S[i] == null ? `<div style="margin-top:4px;padding:5px 8px;border:1px dashed var(--info);border-radius:8px;color:var(--text);">💭 ${E(pk.alt)}</div>` : ''}</div>`;
         const ampNo = `<div style="font-size:12px;color:var(--muted);border:1px dashed var(--border);border-radius:8px;padding:7px 10px;margin-bottom:8px;">⛔ ${E(_vfDisp(AMP))}：生後${VF_AGE_MAX[AMP] || ''}か月を超えたので使えません（説明書）</div>`;
         h += ao && g.a === AMP ? ampNo : _vfCard({ gi: i, sv: 'a', n: g.a, d: g.ad, kr: g.akr, lab: g.al, idx: v === 'a' ? itemIdx(i) : null, js: `vfSel(${i},'${v === 'a' ? 'x' : 'a'}')` });
         h += ao && g.b === AMP ? ampNo : _vfCard({ gi: i, sv: 'b', n: g.b, d: g.bd, kr: g.bkr, lab: g.bl, idx: v === 'b' ? itemIdx(i) : null, js: `vfSel(${i},'${v === 'b' ? 'x' : 'b'}')` });
@@ -13748,6 +13751,19 @@ const VF_LONG = ['フロルガン', 'レスフロール', 'ドラクシン', '�
 function _vfBar(v, max, n) { n = n || 10; const k = Math.max(0, Math.min(n, Math.round(v / max * n))); return '█'.repeat(k) + '░'.repeat(n - k); }
 function _vfDurDays(t) { t = String(t || ''); const m = t.match(/(?:1回で(?:肺に)?|打つと)約?(\d+(?:\.\d+)?)(週間|日(半)?)/); if (!m) return null; return m[2] === '週間' ? +m[1] * 7 : +m[1] + (m[3] ? 0.5 : 0); }   /* 「1回で約○週間／○日」と書いてあるときだけ（書き方がちがうものは文字だけで出す） */
 function _vfUseDz() { const M = {}; VF_DZ.forEach(z => { const add = g => (g.t === 'pair' ? [g.a, g.b] : g.t === 'pick' ? g.o : [g.n]).forEach(n => { if (!n) return; (M[n] = M[n] || new Set()).add(z.label); }); (z.g || []).forEach(add); (z.pats || []).forEach(p => (p.g || []).forEach(add)); if (z.alt) (z.alt.g || []).forEach(add); }); return M; }
+function _vfKey(x, P) {   /* ★ 12/03：薬のカードで見せる大事なところだけ取り出す（何に効く・年齢や妊娠の注意・説明書の残り） */
+  const lab = P.lab || [], all = [...new Set([...(P.notes || []), ...String(_vfUsage(x) || '').split('・'), ...String(P.ds || '').split('。')].map(t => String(t).trim()).filter(Boolean))];
+  const ind = lab.find(t => /^(適応症|効能・効果|効能|効能又は効果)[^：]{0,8}：/.test(t)), bug = lab.find(t => /^有効菌種：/.test(t));
+  let eff = ind ? ind.replace(/^[^：]+：/, '').replace(/^牛（[^）]*）の/, '').replace(/^牛の/, '') : ((String(P.ds || '').match(/効く病気：([^。]+)/) || [])[1] || '');
+  if (bug) { const b = bug.replace(/^有効菌種：/, '').split(/[、,／]/).map(t => t.trim().replace(/^本剤感性の/, '').split(/[・\s　]/)[0]).filter(Boolean); const u = [...new Set(b)]; if (u.length) eff += `（${u.slice(0, 5).join('・')}${u.length > 5 ? 'など' : ''}）`; }   /* 菌が多いときは5つまで */
+  const age = _vfAgeDays(), cow = age == null || age >= 365;
+  const isNote = t => /か月齢|ヶ月齢|月齢|生後|日齢|妊娠|子牛|新生|離乳/.test(t) || (P.notes || []).includes(t);
+  const notes = all.filter(t => isNote(t) && !/搾乳/.test(t)).filter(t => !(/妊娠/.test(t) && !cow));
+  const now = notes.filter(t => (/1か月齢未満|生後1か月未満/.test(t) && age != null && age < 30) || (/生後\d+(か)?月を超え|月齢を超え/.test(t) && /使え|使用しない|しないこと/.test(t)));
+  const site = (all.find(t => /1か所\d/.test(t)) || '');
+  const labRest = lab.filter(t => t !== ind && t !== bug && !/^(用法|用量|用法・用量|用法及び用量|使用禁止期間|休薬)/.test(t) && !(P.notes || []).includes(t));
+  return { eff, notes: notes.filter(t => !now.includes(t)), now, site, lab: labRest.some(t => !/^（出典/.test(t)) ? labRest : [] };   /* 出典の行だけなら出さない */
+}
 function _vfOnce(x, P) { return /1回だけ|1回のみ|くり返さない|単回|1症例1回/.test([P.u, P.ds, x.usage].join(' ')) ? '1回だけ' : /1日1回|毎日/.test([P.u, P.ds, P.dur, x.usage].join(' ')) ? '毎日（1日1回）' : ''; }
 function _vfFeats(x, P) { const cat = _vfCat(x); return [VF_LONG.includes(x.name) ? '⏱ ロングタイプ（1回で長く効く）' : '', _vfTags(x.name).includes('nsaid') && cat === '抗生剤' ? '🌡 消炎鎮痛剤入り' : '', VF_PKPD[x.name] === 'c' ? '濃度依存性（量が多いほどよく効く。幅があるときは中間〜上限で）' : VF_PKPD[x.name] === 't' ? '時間依存性（量より、毎日同じ時間に続ける・打ち忘れない）' : '', _vfEqOf(x.name) ? '先発品と後発品をまとめています' : ''].filter(Boolean); }
 function _vfDurTxt(dd) { return dd >= 7 ? '約' + Math.round(dd / 7) + '週間' : '約' + (Math.round(dd * 10) / 10) + '日'; }
@@ -14278,7 +14294,7 @@ function buildFarmnoteImport(texts) {
     if (pregnant) {
       cow.dueDate = a.due || addDays(a.lastAI, 285);
       taskOut.push({ id: 'fnd_' + id, cowId: id, date: cow.dueDate, action: '分娩予定', detail: '分娩予定日', color: '#a78bfa', priority: 'high', done: false });
-      taskOut.push({ id: 'fnm_' + id, cowId: id, date: addDays(cow.dueDate, -10), action: '🏠 産室移動', detail: `分娩予定日（${fmtDate(cow.dueDate)}）の10日前`, color: '#a78bfa', priority: 'high', done: false, timeOfDay: '' });
+      taskOut.push({ id: 'fnm_' + id, cowId: id, date: addDays(cow.dueDate, -_sanDays()), action: '🏠 産室移動', detail: `分娩予定日（${fmtDate(cow.dueDate)}）の${_sanDays()}日前`, color: '#a78bfa', priority: 'high', done: false, timeOfDay: '' });
     }
     cowsOut.push(cow);
   });
@@ -20591,8 +20607,8 @@ function saveInsemEdit() {
           tasks = tasks.filter(t=>!(t.cowId===cowId&&t.action==='🏠 産室移動'));
           tasks.push({
             id: Math.random().toString(36).slice(2), cowId,
-            date: addDays(newDue, -10), action: '🏠 産室移動',
-            detail: `分娩予定日（${fmtDate(newDue)}）の10日前`,
+            date: addDays(newDue, -_sanDays()), action: '🏠 産室移動',
+            detail: `分娩予定日（${fmtDate(newDue)}）の${_sanDays()}日前`,
             color: '#a78bfa', priority: 'high', done: false, timeOfDay: '',
           });
         }
@@ -20608,7 +20624,7 @@ function saveInsemEdit() {
         const dueT = addDays(newDate, isEtT ? 278 : 285);
         cow.dueDate = dueT;
         tasks = tasks.filter(t=>!(t.cowId===cowId&&t.action==='🏠 産室移動'));
-        tasks.push({id:Math.random().toString(36).slice(2),cowId,date:addDays(dueT,-10),action:'🏠 産室移動',detail:`分娩予定日（${fmtDate(dueT)}）の10日前`,color:'#a78bfa',priority:'high',done:false,timeOfDay:''});
+        tasks.push({id:Math.random().toString(36).slice(2),cowId,date:addDays(dueT,-_sanDays()),action:'🏠 産室移動',detail:`分娩予定日（${fmtDate(dueT)}）の${_sanDays()}日前`,color:'#a78bfa',priority:'high',done:false,timeOfDay:''});
         tasks = tasks.filter(t=>!(t.cowId===cowId&&!t.done&&t.action.includes('妊娠鑑定')));
       } else if (newPregT === 'negative') {
         cow.status = 'open';
@@ -20734,8 +20750,8 @@ function saveInsemEdit() {
     tasks = tasks.filter(t=>!(t.cowId===cowId&&t.action==='🏠 産室移動'));
     tasks.push({
       id:Math.random().toString(36).slice(2), cowId,
-      date:addDays(dueDate,-10), action:'🏠 産室移動',
-      detail:`分娩予定日（${fmtDate(dueDate)}）の10日前`,
+      date:addDays(dueDate,-_sanDays()), action:'🏠 産室移動',
+      detail:`分娩予定日（${fmtDate(dueDate)}）の${_sanDays()}日前`,
       color:'#a78bfa', priority:'high', done:false, timeOfDay:'',
     });
     tasks = tasks.filter(t=>!(t.cowId===cowId&&!t.done&&t.action.includes('妊娠鑑定')));
@@ -31609,7 +31625,7 @@ function syncNonReturn() {
     if (cow._nr === ins.date && cow.status === 'pregnant' && cow.dueDate === due && tasks.some(t => t.cowId === cow.id && t.action === '分娩予定' && t.date === due)) return;
     cow.status = 'pregnant'; cow.dueDate = due; cow._nr = ins.date; delete cow.dueManual;
     dropDue(cow.id);
-    const days = +((window.FARM_CFG || {}).sanshitsuDays) || 10;
+    const days = _sanDays();
     if (due >= addDays(T, -30)) {
       if ((window.FARM_CFG || {}).sanshitsuTask !== false) tasks.push({ id: rid(), cowId: cow.id, date: addDays(due, -days), action: '🏠 産室移動', detail: `分娩予定日（${fmtDate(due)}）の${days}日前・最後の${isEt ? '移植' : '授精'} ${fmtDate(ins.date)} から（再発なし）`, color: '#a78bfa', priority: 'high', done: false, timeOfDay: '' });
       tasks.push({ id: rid(), cowId: cow.id, date: due, action: '分娩予定', detail: `分娩予定日（${fmtDate(due)}）・最後の${isEt ? '移植' : '授精'} ${fmtDate(ins.date)} から（再発なし）`, color: '#a78bfa', priority: 'high', done: false });
@@ -39497,7 +39513,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120242';
+const APP_BUILD = '2026120247';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -39797,6 +39813,7 @@ function undoBirthReported(id) { const c = calves.find(x => x.id === id); if (!c
 //   授精簿の1行ごとに発行済み（certAt）を付ける。子牛が生まれたときには証明書は出さない
 const AI_CERT_INSEM_FROM = (window.FARM_CFG && FARM_CFG.aiCertFrom) || '2026-11-21';   // この日から後の授精を「まだ」に出す（前の分はもう出してある）
 function aiCertOnInsem() { const C = window.FARM_CFG || {}; return C.aiCertWhen === 'insem'; }
+function etCertOnEt() { const C = window.FARM_CFG || {}; return C.etCertWhen === 'et'; }   /* ★ 12/03：移植証明書を「移植した日」に出す農場（はじめの設定）。授精証明書と同じ動き */
 function calfNeedsCert(c) {
   if (!c || c.authCertIssued || c.status === 'dead') return false;
   if (aiCertOnInsem()) return false;
@@ -41206,6 +41223,12 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
         .filter(c => done ? !!c.certReqGot : !c.certReqGot);
       return L.sort((a, b) => (a._cpOp || '').localeCompare(b._cpOp || '') || (a.dob || '').localeCompare(b.dob || '') || _tagCmpAsc(a, b)).map(c => ({ key: c.id, c, op: c._cpOp, row: cpRowOf(c, B), et: cpIsEtCalf(c) }));
     }
+    if (tab === 'et' && etCertOnEt()) {   /* 移植した日に出す農場：授精簿の移植の行ごと */
+      const T = today(), opOf = r => String(r.op || '').replace(/在庫反映.*$/, '').trim(), from = (window.FARM_CFG || {}).etCertFrom || CERT_FROM;
+      return B.filter(r => r.d && r.d >= (done ? yAgo() : from) && r.d <= T && cpIsEtRow(r) && !opOf(r) && (done ? !!r.certAt : !r.certAt))
+        .sort((a, b) => a.d.localeCompare(b.d) || String(a.t || '').localeCompare(String(b.t || '')))
+        .map(r => ({ key: r._src + ':' + r._idx, row: r, c: null, ins: true }));
+    }
     if (tab === 'et') {
       const L = calves.filter(c => c.status !== 'dead' && cpIsEtCalf(c) && (c.dob || '') >= yAgo()).filter(c => { let own = false; try { own = !_brOperator(c).op; } catch (e) {} return own; })
         .filter(c => { const iss = !!c.etCertIssued || (c.dob || '') < CERT_FROM; return done ? iss : !iss; });
@@ -41259,7 +41282,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       return `<div class="cp-r" data-k="${esc(it.key)}" onclick="nuiCpT('${k}')" style="display:flex;align-items:center;gap:10px;padding:11px 4px;border-bottom:1px solid rgba(255,255,255,.06);cursor:pointer;">${cpBox(on)}
         <span style="flex:1;min-width:0;">
           <span class="nui-mono" style="font-weight:700;font-size:15px;">${esc(r.t || '')}</span> <span style="color:#4ade80;font-weight:700;">${esc(nm(r.t) || r.c || '')}</span>
-          <div style="font-size:12px;color:#94a3b8;margin-top:1px;">${esc(['授精 ' + md(r.d), r.s || ''].filter(Boolean).join('・'))}${CP.done && r.certAt ? `・<span style="color:#64748b;">${esc(md(r.certAt))} 発行</span>` : ''}</div>
+          <div style="font-size:12px;color:#94a3b8;margin-top:1px;">${esc([(CP.tab === 'et' ? '移植 ' : '授精 ') + md(r.d), r.s || ''].filter(Boolean).join('・'))}${CP.done && r.certAt ? `・<span style="color:#64748b;">${esc(md(r.certAt))} 発行</span>` : ''}</div>
           <div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:8px;">${qIn(r)}</div>
         </span>
         ${CP.done && r.certAt ? `<button class="nui-chip" style="font-size:11px;padding:4px 8px;flex-shrink:0;" onclick="event.stopPropagation();nuiCpUndo('${k}')">まだに戻す</button>` : ''}</div>`;
@@ -41332,7 +41355,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       `<div style="padding:12px 14px 30px;">
         ${tabs.length > 1 ? `<div class="nui-seg" style="margin-bottom:10px;">${tabs.map(([k, l]) => { const n = cpCount(k); return `<button class="${CP.tab === k ? 'on' : ''}" onclick="nuiCpTab('${k}')">${l}${n ? ` <span style="color:#fbbf24;">${n}</span>` : ''}</button>`; }).join('')}</div>` : ''}
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
-          <span style="flex:1;font-size:12px;color:#94a3b8;">${CP.done ? (CP.tab === 'sub' ? 'この1年に農協へ提出した子牛' : 'この1年に発行したもの') : (CP.tab === 'sub' ? '農協に証明書を提出していない子牛（10/1から後に生まれた子）' : CP.tab === 'req' ? 'ほかの術者に証明書を送ってもらう子牛（10/1から後に生まれた子）' : CP.tab === 'ai' ? (aiCertOnInsem() ? '授精証明書がまだの授精（授精した日に出します）' : '授精証明書がまだの子牛') : CP.tab === 'et' ? '移植証明書がまだの子牛（自分で移植した子）' : '受精卵証明書　ロットを開いて、発行する胚を選んでください')}${I.length && CP.tab !== 'egg' ? `　${I.length}${CP.tab === 'egg' ? '個' : CP.tab === 'ai' && aiCertOnInsem() ? '件' : '頭'}` : ''}</span>
+          <span style="flex:1;font-size:12px;color:#94a3b8;">${CP.done ? (CP.tab === 'sub' ? 'この1年に農協へ提出した子牛' : 'この1年に発行したもの') : (CP.tab === 'sub' ? '農協に証明書を提出していない子牛（10/1から後に生まれた子）' : CP.tab === 'req' ? 'ほかの術者に証明書を送ってもらう子牛（10/1から後に生まれた子）' : CP.tab === 'ai' ? (aiCertOnInsem() ? '授精証明書がまだの授精（授精した日に出します）' : '授精証明書がまだの子牛') : CP.tab === 'et' ? (etCertOnEt() ? '移植証明書がまだの移植（移植した日に出します）' : '移植証明書がまだの子牛（自分で移植した子）') : '受精卵証明書　ロットを開いて、発行する胚を選んでください')}${I.length && CP.tab !== 'egg' ? `　${I.length}${CP.tab === 'egg' ? '個' : ((CP.tab === 'ai' && aiCertOnInsem()) || (CP.tab === 'et' && etCertOnEt())) ? '件' : '頭'}` : ''}</span>
           ${I.length && CP.tab !== 'req' && !(CP.tab === 'egg' && !CP.done) && !(CP.tab === 'sub' && CP.done) ? `<button class="nui-chip" onclick="nuiCpAll()">${I.filter(it => okKeys.has(it.key)).every(it => CP.sel.has(it.key)) && CP.sel.size ? '選ぶのをやめる' : '全部えらぶ'}</button>` : ''}</div>
         ${CP.tab === 'et' && !CP.done ? '<div style="font-size:11px;color:#64748b;margin:-4px 0 8px;">証明書の番号は今までどおり自動で付きます</div>' : ''}
         ${CP.tab === 'egg' && !CP.done ? `<input id="nui-egg-q" class="nui-in" type="search" value="${esc(CP.eq || '')}" placeholder="🔍 ドナー・種雄牛・ロットでさがす（例：にわか）" oninput="window._nuiEggQ(this.value)" style="width:100%;margin-bottom:10px;">` : ''}
@@ -41436,7 +41459,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
   window.nuiCpUndo = async function (k) {
     if (!await appConfirm('「まだ」に戻して、一覧に出しますか？')) return;
     if (CP.tab === 'egg') { const [cid, i] = k.split('|'); const col = collectionRecordsNew.find(c => c.id === cid); const x = col && cpEmbryos(col).find(e => e.idx === +i); if (x && col.eggCertDone) delete col.eggCertDone[x.no]; }
-    else if (CP.tab === 'ai' && aiCertOnInsem() && String(k).includes(':')) { const [src, i] = String(k).split(':'); _setInsemCertAt(src, +i, ''); }
+    else if (((CP.tab === 'ai' && aiCertOnInsem()) || (CP.tab === 'et' && etCertOnEt())) && String(k).includes(':')) { const [src, i] = String(k).split(':'); _setInsemCertAt(src, +i, ''); }
     else { const c = calves.find(x => x.id === k); if (c) { if (CP.tab === 'ai') c.authCertIssued = false; else c.etCertIssued = false; } }
     save(); vCert(true);
   };
@@ -41473,7 +41496,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       if (h.kind !== 'egg' && !await appConfirm(`印刷できましたか？\n「はい」で ${n}枚を発行済みにして、一覧から消します。`)) return;   // 受精卵は「まだ・発行済み」が無いので聞かない（発行した日だけ残す）
       const d = today();
       if (h.kind === 'egg') h.L.forEach(o => { const col = collectionRecordsNew.find(c => c.id === o.cid); if (col) { col.eggCertDone = col.eggCertDone || {}; col.eggCertDone[o.no] = d; } });
-      else if (h.kind === 'ai' && aiCertOnInsem()) h.ids.forEach(k => { const [src, i] = String(k).split(':'); _setInsemCertAt(src, +i, d); });
+      else if ((h.kind === 'ai' && aiCertOnInsem()) || (h.kind === 'et' && etCertOnEt())) h.ids.forEach(k => { const [src, i] = String(k).split(':'); _setInsemCertAt(src, +i, d); });
       else h.ids.forEach(id => { const c = calves.find(x => x.id === id); if (c) { if (h.kind === 'ai') c.authCertIssued = d; else c.etCertIssued = d; } });
       save();
       try { renderCalves(); } catch (e) {}
@@ -41999,15 +42022,16 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     document.body.appendChild(w); setTimeout(() => w.remove(), 15000);
   }
   // ★ 2026/11/21：授精した日に証明書を出す農場：記録したら「授精証明書を作る」を出す（押さなければ10秒で消える）
-  function certOffer(id, d) {
-    const keys = cpItems('ai', false).filter(it => it.row.t === id && it.row.d === d).map(it => it.key);
+  function certOffer(id, d, tab) {
+    tab = tab || 'ai';
+    const keys = cpItems(tab, false).filter(it => it.row.t === id && it.row.d === d).map(it => it.key);
     if (!keys.length) return;
     document.getElementById('cert-offer')?.remove();
     const w = document.createElement('div'); w.id = 'cert-offer';
     w.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:9400;background:#1a1f2e;border:1px solid #2a3050;border-radius:14px;padding:10px 12px;display:flex;align-items:center;gap:10px;box-shadow:0 6px 20px rgba(0,0,0,.5);max-width:520px;margin:0 auto;';
-    w.innerHTML = `<span style="flex:1;font-size:14px;color:#e2e8f0;">📄 ${esc(id)} の授精証明書</span><button style="height:42px;padding:0 14px;border-radius:10px;border:none;background:#16a34a;color:#fff;font-size:15px;font-weight:900;font-family:inherit;cursor:pointer;">今つくる</button><button aria-label="閉じる" style="height:42px;width:42px;border-radius:10px;border:1px solid #2a3050;background:none;color:#94a3b8;font-size:16px;cursor:pointer;">✕</button>`;
+    w.innerHTML = `<span style="flex:1;font-size:14px;color:#e2e8f0;">📄 ${esc(id)} の${tab === 'et' ? '移植' : '授精'}証明書</span><button style="height:42px;padding:0 14px;border-radius:10px;border:none;background:#16a34a;color:#fff;font-size:15px;font-weight:900;font-family:inherit;cursor:pointer;">今つくる</button><button aria-label="閉じる" style="height:42px;width:42px;border-radius:10px;border:1px solid #2a3050;background:none;color:#94a3b8;font-size:16px;cursor:pointer;">✕</button>`;
     const [go, x] = w.querySelectorAll('button');
-    go.onclick = () => { w.remove(); try { closeModal('modal-cow'); } catch (e) {} nuiCert('ai'); CP.sel = new Set(keys); vCert(); };
+    go.onclick = () => { w.remove(); try { closeModal('modal-cow'); } catch (e) {} nuiCert(tab); CP.sel = new Set(keys); vCert(); };
     x.onclick = () => w.remove();
     document.body.appendChild(w);
     setTimeout(() => { if (w.isConnected) w.remove(); }, 10000);
@@ -42135,6 +42159,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     try { setQrPreg(E.preg || 'pending'); } catch (e) {}
     await submitQuickReg();
     if (!$('modal-quick-reg').classList.contains('open')) { try { showCowDetail(id); } catch (e) {} }
+    if (etCertOnEt() && !E.op.trim() && window.FARM_FEAT && FARM_FEAT.etCert !== false) setTimeout(() => certOffer(id, E.date, 'et'), 600);   /* ★ 12/03：移植した日に出す農場は、記録のあとに「今つくる」 */
   };
   // 分娩
   // ★ 2026/12/01：授精の記録に種の名前がないとき（在籍牛の一覧から取り込んだ授精など）、分娩のときに父を入れられる。入れた種は授精の記録にも入る
@@ -43598,7 +43623,7 @@ function _tourDraw() {
     '自分の在庫ではない精液・胚（持ち込み）を使いますか？': '今も、授精・移植の記録で「✏ 在庫にない精液／受精卵」から入れられます。持ち込みの証明書番号を覚えておく形は準備中です。' + SOON,
     '授精証明書はいつ出しますか？': '「授精した日」にすると、授精を記録したらすぐ「証明書がまだ」に出ます。「子牛が生まれてから」にすると、子牛が生まれたときに出ます。<br>「授精した日」に変えたときは、変えた日から後の授精だけが「まだ」に出ます。',
     '移植証明書を出しますか？': '「出さない」にすると、移植証明書を作る画面やボタンを出しません。',
-    '移植証明書はいつ出しますか？': '移植証明書を出すタイミングです。' + SOON,
+    '移植証明書はいつ出しますか？': '「移植した日」なら、移植を記録したあとに「今つくる」が出て、証明書の一覧には移植ごとに並びます。「子牛が生まれてから」なら、生まれた子牛ごとに並びます（授精証明書と同じ動きです）。',
     'ふだん妊娠鑑定をするのは？': 'この日に「妊娠鑑定」のタスクが出ます。移植は「移植した日から」の日数で入れてください（ツールの中では、移植日の7日前から数えた妊娠日数に直して使います）。',
     '2回目の確認もしますか？': '1回目で＋だったとき、この日にもう一度「妊娠鑑定」のタスクが出ます。授精だけ・移植だけのときは、しない方を空欄にします。',
     '牛舎の名前': '牛の移動や、ホームの牛群リストに出る牛舎です。✕ で一覧から外しても、牛の記録は消えません。',
