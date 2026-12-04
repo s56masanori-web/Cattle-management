@@ -39420,7 +39420,7 @@ function setSyncStatus(state) {
 const SYNC_KEYS = ['delMarks','cows','tasks','calves','calvingRecords','retiredCows','semenInventory','embryoInventory',
   'collectionRecords','collectionRecordsNew','etRecords','fatteningRecords',
   'insemBookDelLog','insemBookRecords','insemBookEdits','staticDonorAIFlags','donorAIRecords','pendingEtList',
-  'pendingUseRecords','transferBook','lastCalfNatIdPrefix','memoChips','nuiShortcuts','farmSettings','miscarriageRecords','fattenDeaths','farmTargets','data_version','changeLog'];
+  'pendingUseRecords','transferBook','lastCalfNatIdPrefix','memoChips','saleArchive','nuiShortcuts','farmSettings','miscarriageRecords','fattenDeaths','farmTargets','data_version','changeLog'];
 let _syncedStr = {};     // クラウドとそろっている値（文字列）。この端末が最後に送った／受け取った値
 let _syncBase = (() => { try { return JSON.parse(localStorage.getItem('_syncBase') || '{}') || {}; } catch (e) { return {}; } })();   // { key: 指紋 }
 let _lastSentSnapshot = _syncedStr;   // 昔の名前（ほかの所から参照されていても動くように）
@@ -39738,7 +39738,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120260';
+const APP_BUILD = '2026120261';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -41244,8 +41244,11 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       const sx = c.sex === '雄' ? (c.castrated === false ? '♂' : '去勢') : c.sex === '雌' ? '♀' : '';
       return { c, id: c.id, tag: c.earTagId || '', name: c.name || '', date: s.date, market: s.market || '', price: pr, weight: wt, days, mon: days != null ? Math.round(days / 30.4 * 10) / 10 : null,
         dg: wt && days ? Math.round(wt / days * 100) / 100 : null, sex: sx, sire: c.sire || '', dam: c.damId ? (nm(c.damId) || c.damId) : '', damId: c.damId || '' };
-    });
+    }).concat(_saleArch().map(a => { const days = a.dob ? diffDays(a.date, a.dob) : null, wt = +a.weight || 0;   /* ★ 12/04：繁殖管理にいない子牛の販売（TAFから入れたもの） */
+      return { c: { id: '', nationalId: a.nid, dob: a.dob }, id: 'arch:' + a.nid, tag: a.nid, name: '', date: a.date, market: '', price: +a.price || 0, weight: wt, days, mon: days != null ? Math.round(days / 30.4 * 10) / 10 : null,
+        dg: wt && days ? Math.round(wt / days * 100) / 100 : null, sex: /去勢/.test(a.sex) ? '去勢' : /雌|メス|♀/.test(a.sex) ? '♀' : /雄|オス|♂/.test(a.sex) ? '♂' : '', sire: a.sire || '', dam: a.damName || a.dam || '', damId: '', arch: true }; }));
   }
+  function _saleArch() { try { const L = JSON.parse(_store.getItem('saleArchive') || '[]'); return Array.isArray(L) ? L.filter(x => x && x.nid && x.date) : []; } catch (e) { return []; } }
   const yenK = v => v == null || v === '' ? '—' : Math.round(v).toLocaleString();
   const avg = L => L.length ? L.reduce((s, x) => s + x, 0) / L.length : null;
   window.nuiSales = function () { const y = today().slice(0, 4); SA = SA || { from: y + '-01-01', to: today(), sort: 'date', f: '' }; vSales(); };
@@ -41323,34 +41326,41 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     t = t.replace(/^﻿/, ''); const rows = _tafCsvRows(t); const hi = rows.findIndex(r => r.some(x => /耳標/.test(x)) && r.some(x => /販売価格/.test(x)));
     if (hi < 0) { appAlert('TAFの販売明細のCSVではないようです（「耳標ID」「販売価格」の列が見つかりません）'); return; }
     const H = rows[hi], col = re => H.findIndex(x => re.test(x));
-    const C = { tag: col(/^耳標/), dob: col(/生年月日.*西暦/), sex: col(/^性別/), dam: col(/^母牛ID/), sire: col(/^父牛名/), price: col(/販売価格/), date: col(/^販売日$/), wt: col(/販売体重/) };
+    const C = { tag: col(/^耳標/), dob: col(/生年月日.*西暦/), sex: col(/^性別/), dam: col(/^母牛ID/), damName: col(/^母牛名/), breed: col(/^品種/), sire: col(/^父牛名/), price: col(/販売価格/), date: col(/^販売日$/), wt: col(/販売体重/) };
     if (C.date < 0) C.date = col(/^販売日(?!齢)/);
     const L = [];
     rows.slice(hi + 1).forEach(r => { const tag = _tafTag(r[C.tag]); if (!tag) return; const date = _tafDate(r[C.date]); const price = Math.round(_tafNum(r[C.price])), weight = Math.round(_tafNum(r[C.wt]));
-      const c = calves.find(x => _tafTag(x.nationalId) === tag) || calves.find(x => { const e = _tafTag(x.earTagId); return e.length >= 9 && (e === tag || e.slice(-10) === tag.slice(-10)); });   /* 個体識別番号（10けた）で探す */
+      const dob0 = _tafDate(r[C.dob]), damT = _tafTag(r[C.dam]), damN = String(r[C.damName] || '').trim();
+      let c = calves.find(x => _tafTag(x.nationalId) === tag) || calves.find(x => { const e = _tafTag(x.earTagId); return e.length >= 9 && (e === tag || e.slice(-10) === tag.slice(-10)); });   /* 個体識別番号（10けた）で探す */
+      let how = c ? '' : 'dob';
+      if (!c && dob0) { const M = calves.filter(x => x.dob === dob0 && !_tafTag(x.nationalId) && (() => { const d = cows.find(k => k.id === x.damId) || (typeof retiredCows !== 'undefined' ? retiredCows : []).find(k => k.id === x.damId) || {}; return (damT && _tafTag(d.nationalId) === damT) || (damN && (d.name === damN || x.damId === damN)); })()); if (M.length === 1) c = M[0]; else how = ''; }   /* ★ 12/04：番号が入っていない子牛は、生年月日と母牛で探す */
       let st = 'new'; if (!c) st = 'none'; else if (!date) st = 'bad'; else if (c.sale && c.sale.date === date && +c.sale.price === price && (+c.sale.weight || 0) === weight) st = 'same'; else if (c.sale && c.sale.price) st = 'diff';
-      L.push({ tag, date, price, weight, dob: _tafDate(r[C.dob]), sex: r[C.sex] || '', dam: r[C.dam] || '', sire: r[C.sire] || '', c, st, on: st === 'new' || st === 'diff' }); });
+      if (st === 'none' && date && _saleArch().some(a => a.nid === tag && a.date === date)) st = 'same';
+      else if (st === 'none' && date) st = 'arch';
+      L.push({ tag, date, price, weight, dob: dob0, sex: r[C.sex] || '', dam: r[C.dam] || '', damName: damN, breed: r[C.breed] || '', sire: r[C.sire] || '', c, how: c && how ? how : '', st, on: st === 'new' || st === 'diff' || st === 'arch' }); });
     if (!L.length) { appAlert('販売の行がありませんでした'); return; }
     TI = { L, file: f.name || '' }; vTafImp(); };
   function vTafImp() { if (!TI) return; const L = TI.L, n = k => L.filter(r => r.st === k).length, md2 = d => d ? d.replace(/-/g, '/') : '—';
-    const lab = { new: ['入れる', '#4ade80'], diff: ['上書き（前と違う）', '#fbbf24'], same: ['入っている（同じ）', '#94a3b8'], none: ['繁殖管理にいない', '#94a3b8'], bad: ['販売日が読めない', '#fbbf24'] };
-    const row = (r, i) => { const can = r.st === 'new' || r.st === 'diff'; const old = r.st === 'diff' ? `<div style="font-size:11px;color:#fbbf24;margin-left:30px;">今：${esc(md2(r.c.sale.date))}・${esc(String(r.c.sale.price || '—'))}千円・${esc(String(r.c.sale.weight || '—'))}kg</div>` : '';
+    const lab = { new: ['入れる', '#4ade80'], diff: ['上書き（前と違う）', '#fbbf24'], same: ['入っている（同じ）', '#94a3b8'], none: ['繁殖管理にいない', '#94a3b8'], arch: ['販売の記録だけ入れる', '#60a5fa'], bad: ['販売日が読めない', '#fbbf24'] };
+    const row = (r, i) => { const can = r.st === 'new' || r.st === 'diff' || r.st === 'arch'; const old = r.st === 'diff' ? `<div style="font-size:11px;color:#fbbf24;margin-left:30px;">今：${esc(md2(r.c.sale.date))}・${esc(String(r.c.sale.price || '—'))}千円・${esc(String(r.c.sale.weight || '—'))}kg</div>` : '';
       return `<div style="padding:8px 0;border-bottom:1px solid rgba(255,255,255,.06);${can ? '' : 'opacity:.6;'}"><label style="display:flex;gap:8px;align-items:flex-start;text-transform:none;letter-spacing:0;font-weight:400;font-size:13px;color:#e2e8f0;">${can ? `<input type="checkbox" style="width:auto;margin-top:3px;" ${r.on ? 'checked' : ''} onchange="nuiTafOn(${i},this.checked)">` : '<span style="width:13px;"></span>'}
-        <span style="flex:1;min-width:0;"><span class="nui-mono" style="font-weight:800;">${esc(r.c ? (r.c.earTagId || r.tag) : r.tag)}</span>${r.c && r.c.earTagId && _tafTag(r.c.earTagId) !== r.tag ? ` <span style="font-size:11px;color:#94a3b8;">${esc(r.tag)}</span>` : ''}${r.c && r.c.name ? ' ' + esc(r.c.name) : ''} <span style="font-size:11px;color:${lab[r.st][1]};border:1px solid ${lab[r.st][1]};border-radius:6px;padding:0 5px;">${lab[r.st][0]}</span>
+        <span style="flex:1;min-width:0;"><span class="nui-mono" style="font-weight:800;">${esc(r.c ? (r.c.earTagId || r.tag) : r.tag)}</span>${r.c && r.c.earTagId && _tafTag(r.c.earTagId) !== r.tag ? ` <span style="font-size:11px;color:#94a3b8;">${esc(r.tag)}</span>` : ''}${r.c && r.c.name ? ' ' + esc(r.c.name) : ''}${r.how ? ' <span style="font-size:11px;color:#94a3b8;">（生年月日と母牛で見つけた）</span>' : ''} <span style="font-size:11px;color:${lab[r.st][1]};border:1px solid ${lab[r.st][1]};border-radius:6px;padding:0 5px;">${lab[r.st][0]}</span>
         <span style="display:block;font-size:12px;color:#94a3b8;">${esc(md2(r.date))}・<b style="color:#e2e8f0;">${r.price ? r.price.toLocaleString() + '千円' : '価格なし'}</b>・${r.weight ? r.weight + 'kg' : '体重なし'}${r.sex ? '・' + esc(r.sex) : ''}${r.sire ? '・父 ' + esc(r.sire) : ''}</span></span></label>${old}</div>`; };
-    const k = L.filter(r => r.on && (r.st === 'new' || r.st === 'diff')).length;
+    const k = L.filter(r => r.on && (r.st === 'new' || r.st === 'diff' || r.st === 'arch')).length;
     scrShow(`${backBtn('vSalesBack()', '戻る')}<span style="font-size:17px;font-weight:900;">📥 TAFの販売明細</span>`,
       `<div style="padding:12px 14px 30px;">
         <div style="font-size:15px;font-weight:800;margin-bottom:4px;">${L.length}頭の販売実績が見つかりました</div>
-        <div style="font-size:12px;color:#94a3b8;margin-bottom:10px;">入れる ${n('new')}頭${n('diff') ? `・前と違う ${n('diff')}頭` : ''}${n('same') ? `・入っている ${n('same')}頭` : ''}${n('none') ? `・繁殖管理にいない ${n('none')}頭` : ''}${n('bad') ? `・販売日が読めない ${n('bad')}頭` : ''}</div>
+        <div style="font-size:12px;color:#94a3b8;margin-bottom:10px;">入れる ${n('new')}頭${n('diff') ? `・前と違う ${n('diff')}頭` : ''}${n('same') ? `・入っている ${n('same')}頭` : ''}${n('arch') ? `・繁殖管理にいない ${n('arch')}頭` : ''}${n('none') ? `・繁殖管理にいない ${n('none')}頭` : ''}${n('bad') ? `・販売日が読めない ${n('bad')}頭` : ''}</div>
         ${n('diff') ? '<div style="font-size:12px;color:#fbbf24;margin-bottom:8px;">「前と違う」は、手で入れた売値などと違う子牛です。TAFの値で上書きしてよいものだけチェックしてください。</div>' : ''}
-        ${n('none') ? '<div style="font-size:12px;color:#94a3b8;margin-bottom:8px;">「繁殖管理にいない」は、耳標IDが同じ子牛が見つからなかったものです。入れません。</div>' : ''}
+        ${n('arch') ? '<div style="font-size:12px;color:#94a3b8;margin-bottom:8px;line-height:1.6;">「販売の記録だけ入れる」は、繁殖管理に子牛がいない（ツールを使う前に生まれた子など）ものです。子牛は増やさずに、販売実績（価格・体重・父牛・母牛）にだけ入れます。入れたくないものはチェックを外してください。</div>' : ''}
         <div class="nui-card" style="padding:0 10px;">${L.map(row).join('')}</div>
         <div style="font-size:11px;color:#64748b;margin-top:10px;">金額は千円です。登録すると、まだ出荷していない子牛は、販売日に「市場に出荷」したことになります。</div></div>`,
       `<button class="nui-primary" onclick="nuiTafSave()" ${k ? '' : 'disabled'} style="width:100%;height:54px;border-radius:12px;border:none;background:${k ? '#22c55e' : '#334155'};color:#000;font-size:17px;font-weight:900;">${k ? `${k}頭を登録` : '登録するものがありません'}</button>`); }
   window.nuiTafOn = function (i, v) { if (TI && TI.L[i]) { TI.L[i].on = !!v; vTafImp(); } };
   window.nuiTafSave = function () { if (!TI) return; let n = 0;
-    TI.L.forEach(r => { if (!r.on || !(r.st === 'new' || r.st === 'diff') || !r.c) return; const c = r.c;
+    { const AR = _saleArch(), add = TI.L.filter(r => r.on && r.st === 'arch'); add.forEach(r => { if (AR.some(a => a.nid === r.tag && a.date === r.date)) return; AR.push({ id: 'sa' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), nid: r.tag, dob: r.dob, sex: r.sex, breed: r.breed, dam: r.dam, damName: r.damName, sire: r.sire, date: r.date, price: r.price || null, weight: r.weight || null, src: 'TAF' }); n++; });
+      if (add.length) _store.setItem('saleArchive', JSON.stringify(AR)); }
+    TI.L.forEach(r => { if (!r.on || !(r.st === 'new' || r.st === 'diff') || !r.c) return; const c = r.c; if (r.how && !c.nationalId) c.nationalId = r.tag;
       c.sale = Object.assign({}, c.sale || {}, { date: r.date, src: 'TAF' }); if (r.price) c.sale.price = r.price; if (r.weight) c.sale.weight = r.weight; if (c.sale.market == null) c.sale.market = '';
       c.shipDest = 'market'; c.moves = c.moves || []; const mv = c.moves.filter(m => m.to === '出荷').slice(-1)[0];
       if (!c.shipDate || !mv) { if (!mv) c.moves.push({ date: r.date, to: '出荷', memo: _saleMemo(c) }); else { mv.date = r.date; mv.memo = _saleMemo(c); } } else { mv.date = r.date; mv.memo = _saleMemo(c); }
