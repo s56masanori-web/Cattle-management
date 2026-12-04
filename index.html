@@ -4530,7 +4530,8 @@ function _isCoveredRecipSlot(t) {
   const k = st(t); if (!k) return false;
   const slots = tasks.filter(s => s.date === t.date && s.role === 'recipient' && String(s.action || '').startsWith('【受卵牛】') && !s.etRecipients && st(s) === k);
   if (new Set(slots.map(s => s.cowId)).size !== 1) return false;
-  return tasks.some(s => s.date === t.date && s.cowId !== t.cowId && s.role === 'recipient' && !String(s.action || '').startsWith('【受卵牛】') && st(s) === k);
+  const isRec = s => s.role === 'recipient' || /受卵牛|高橋式/.test(String(s.detail || '')) || ((cows.find(c => c.id === s.cowId) || {}).role === 'recipient');   /* ★ 12/05：役割の印がない受卵牛の予定（発情確認など）も数える */
+  return tasks.some(s => s.date === t.date && s.cowId !== t.cowId && isRec(s) && !String(s.action || '').startsWith('【受卵牛】') && st(s) === k);
 }
 // ドナーの「【受卵牛】CIDR挿入…」は受卵牛を登録するための枠。登録した受卵牛のその日の処置が全部済んだら、枠も済みにする
 // （済みにしないと、受卵牛を全部チェックしても翌日「未処置」として残ってしまう）。受卵牛のチェックを外したら枠も戻す
@@ -4583,7 +4584,13 @@ function ensureSanshitsuTasks() {
   });
   return ch;
 }
+function _dedupeTasks() {   /* ★ 12/05：同じ牛・同じ日・同じ中身の予定が何個もできていたら1つにする（済みのものがあればそれを残す） */
+  if (!Array.isArray(tasks) || tasks.length < 2) return false; const key = t => [t.cowId, t.calfId || '', t.date, t.action, t.detail, t.timeOfDay || '', t.role || ''].join('|');
+  const best = {}; tasks.forEach((t, i) => { if (!t || !t.cowId || !t.date || !t.action) return; const k = key(t), b = best[k]; if (b == null || (!tasks[b].done && t.done)) best[k] = i; });
+  const n0 = tasks.length; tasks = tasks.filter((t, i) => !t || !t.cowId || !t.date || !t.action || best[key(t)] === i); return tasks.length !== n0;
+}
 function save() {
+  try { _dedupeTasks(); } catch (e) { console.error('dedupeTasks', e); }
   try { ensureSanshitsuTasks(); } catch (e) { console.error('ensureSanshitsuTasks', e); }
   try { if (repairTakahashiRecipients()) save(); } catch (e) { console.error('repairTakahashiRecipients', e); }
   try { syncRecipientPlaceholders(); } catch (e) { console.error('syncRecipientPlaceholders', e); }
@@ -21039,6 +21046,22 @@ function _foldBanner(container, key, title) {
     <summary style="cursor:pointer;list-style:none;padding:9px 12px;font-size:12px;font-weight:700;color:var(--warn);display:flex;gap:6px;align-items:center;">${title}${n ? `<span style="color:var(--muted);font-weight:500;">（${n}頭）</span>` : ''}<span style="margin-left:auto;font-size:11px;color:var(--muted);font-weight:500;">▼ タップで開く</span></summary>
     <div style="padding:0 6px 6px;">${html}</div></details>`;
 }
+/* ★ 2026/12/05：プログラム中の牛の「次の予定」を1行で返す（共励会カード・🏠繁殖の状態で使う）
+   採卵プログラム（「ドナー〜」のタスクや採卵のタスク）→ 採卵日。ふつうのプログラム → AI・ETの予定日。
+   ドナーに付いている「【受卵牛】〜」は受卵牛に打つものなので数えない */
+function _progPlanInfo(c) {
+  const T = today(), A = t => String(t.action || ''), dd = x => { const n = diffDays(x, T); return n === 0 ? '今日' : n + '日後'; };
+  const L = (typeof tasks !== 'undefined' ? tasks : []).filter(t => t && t.cowId === c.id && !t.done && t.date >= T && !A(t).startsWith('【受卵牛】')).sort((a, b) => a.date.localeCompare(b.date));
+  if (!L.length) return null;
+  const dL = L.filter(t => A(t).startsWith('ドナー') || /採卵/.test(A(t)));
+  if (dL.length) { const op = dL.find(t => /採卵/.test(A(t)));
+    return { donor: true, date: (op || dL[0]).date, text: op ? `採卵プログラム中・採卵 ${fmtDateShort(op.date)}（${dd(op.date)}）` : `採卵プログラム中・次は ${fmtDateShort(dL[0].date)} ${_stEsc(A(dL[0]).replace(/^ドナー\s*/, '').slice(0, 12))}` }; }
+  const n = L.find(t => /AI|授精|ET|移植/.test(A(t)));
+  if (n) { const kind = /ET|移植/.test(A(n)) ? 'ET' : 'AI'; return { date: n.date, text: `${fmtDateShort(n.date)} ${kind}予定（${dd(n.date)}）` }; }
+  const st = L.find(t => t.role === 'recipient' || t.role === 'donor' || /高橋式|プログラム|CIDR|PG|FSH/.test(A(t) + ' ' + String(t.detail || '')));
+  if (st) return { date: st.date, text: `プログラム中・次は ${fmtDateShort(st.date)} ${_stEsc(A(st).replace(/^【[^】]*】/, '').slice(0, 12))}` };
+  return null;
+}
 function renderKyoreikaiAlert() {
   const container = document.getElementById('kyoreikai-alert');
   if (!container) return;
@@ -21097,17 +21120,21 @@ function renderKyoreikaiAlert() {
       return true;
     }).sort((a,b) => (a.id||'').localeCompare(b.id||''));
 
+    /* ★ 12/05：プログラム中の牛は、次のAI・ET・採卵の予定日を出して、別に分ける（_progPlanInfo） */
+    const inProg = ready.filter(c => c.status === 'program' || _progPlanInfo(c)), free = ready.filter(c => !inProg.includes(c));
+    const progHtml = inProg.length ? `<div style="font-size:11px;font-weight:700;color:var(--muted);margin:10px 0 6px;">📋 プログラム中（${inProg.length}頭）</div>${inProg.map(c => { const P = _progPlanInfo(c);
+          return `<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:3px 0;"><span style="color:var(--text);white-space:nowrap;">${c.id} ${cowDisplayName(c.id)||''}${c.role === 'donor' ? ' 🟡' : c.role === 'recipient' ? ' 🔵' : ''}</span><span style="color:var(--muted);font-size:11px;text-align:right;">${P ? P.text : 'プログラム中'}</span></div>`; }).join('')}` : '';
     const readyHtml = ready.length ? `
       <div style="margin-top:10px;border-top:1px solid rgba(251,146,60,.3);padding-top:8px;">
-        <div style="font-size:11px;font-weight:700;color:var(--warn);margin-bottom:6px;">🎯 今すぐ種付けできる牛（${ready.length}頭）</div>
-        ${ready.map(c => {
+        ${free.length ? `<div style="font-size:11px;font-weight:700;color:var(--warn);margin-bottom:6px;">🎯 今すぐ種付けできる牛（${free.length}頭）</div>` : ''}
+        ${free.map(c => {
           const why = c.calvingDate ? `分娩後${diffDays(nowStr, c.calvingDate)}日` : '未経産';
           const role = c.role === 'donor' ? ' 🟡' : c.role === 'recipient' ? ' 🔵' : '';
           return `<div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;">
             <span style="color:var(--text);">${c.id} ${cowDisplayName(c.id)||''}${role}</span>
             <span style="color:var(--muted);font-size:11px;">${why}</span>
           </div>`;
-        }).join('')}
+        }).join('')}${progHtml}
       </div>` : `
       <div style="margin-top:8px;font-size:11px;color:var(--muted);">今すぐ種付けできる条件の牛はいません</div>`;
 
@@ -26614,7 +26641,7 @@ function toggleDonorAIFlag(src, idx) {
           tasks = tasks.filter(t => !(t.cowId===cowId && !t.done && t.action.includes('妊娠鑑定')));
           tasks.push({ id:Math.random().toString(36).slice(2), cowId, day:45, action:'妊娠鑑定', detail:`AI後45日 (AI日:${fmtDate(date)}) ※ドナーAIフラグOFF→通常AI`, color:'#f59e0b', date:pregCheckDate, priority:'high', done:false });
           const reEstrusDate = addDays(date, 21);
-          if (reEstrusDate >= todayStr) tasks.push({id:Math.random().toString(36).slice(2),cowId,day:21,action:'再発情確認',detail:`AI後21日目 発情チェック`,color:'#60a5fa',date:reEstrusDate,priority:'mid',done:false});
+          if (reEstrusDate >= todayStr && !tasks.some(t => t.cowId === cowId && t.action === '再発情確認' && t.date === reEstrusDate)) tasks.push({id:Math.random().toString(36).slice(2),cowId,day:21,action:'再発情確認',detail:`AI後21日目 発情チェック`,color:'#60a5fa',date:reEstrusDate,priority:'mid',done:false});
         }
       }
     } else {
@@ -26654,7 +26681,7 @@ function toggleDonorAIFlag(src, idx) {
           done: false
         });
         const reEstrusDate = addDays(rec.d, 21);
-        if (reEstrusDate >= todayStr) {
+        if (reEstrusDate >= todayStr && !tasks.some(t => t.cowId === rec.t && t.action === '再発情確認' && t.date === reEstrusDate)) {
           tasks.push({id:Math.random().toString(36).slice(2),cowId:rec.t,day:21,action:'再発情確認',detail:`AI後21日目 発情チェック`,color:'#60a5fa',date:reEstrusDate,priority:'mid',done:false});
         }
 
@@ -30545,7 +30572,7 @@ function renderRearList() {
   };
   box.innerHTML = `<div style="font-size:12px;color:#94a3b8;margin:2px 2px 8px;">${R}か月齢から${fatOn ? `肥育（${M}か月）の前まで・保留の雌` : '上'}　<b style="color:#e2e8f0;font-size:14px;">${all.length}頭</b>（保留 ${kept.length}）</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">${chip('kind', 'all', '全て ' + all.length)}${chip('kind', 'kept', '🌟 保留 ' + kept.length)}${fatOn ? chip('kind', 'rest', '🥩 肥育になる牛 ' + rest.length) : ''}${chip('sort', 'old', '月齢↓ 上から')}${chip('sort', 'young', '月齢↑ 若い順')}</div>
-    ${L.length ? L.map(row).join('') : `<div style="color:#94a3b8;font-size:13px;padding:16px 4px;">${all.length ? '当てはまる牛がいません' : '育成の牛はいません'}</div>`}
+    ${L.length ? L.map(_calfCardHTML).join('') : `<div style="color:#94a3b8;font-size:13px;padding:16px 4px;">${all.length ? '当てはまる牛がいません' : '育成の牛はいません'}</div>`}
     <div style="font-size:11.5px;color:#64748b;margin:10px 2px;line-height:1.6;">${R}か月齢になった子牛は「🍼 子牛」の「全て」からこちらに移ります（子牛の「保留」「証明書まだ」などの絞り込みには、今までどおり全部出ます）。押すとその牛のストーリーです。</div>`;
 }
 function setFatF(k, v) { window._fatF[k] = v; renderFatList(); }
@@ -30582,7 +30609,7 @@ function renderFatList() {
   };
   box.innerHTML = `<div style="font-size:12px;color:#94a3b8;margin:2px 2px 8px;">${M}か月齢から上の牛　<b style="color:#e2e8f0;font-size:14px;">${all.length}頭</b>（${mLab.replace('♂ ', '')} ${nM}・雌 ${nF}）</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">${chip('sex', 'all', '全て ' + all.length)}${chip('sex', 'm', mLab + ' ' + nM)}${chip('sex', 'f', '♀ 雌 ' + nF)}${chip('sort', 'old', '月齢↓ 上から')}${chip('sort', 'young', '月齢↑ 若い順')}</div>
-    ${L.length ? L.map(row).join('') : `<div style="color:#94a3b8;font-size:13px;padding:16px 4px;">${all.length ? '当てはまる牛がいません' : M + 'か月齢になった子牛はまだいません'}</div>`}
+    ${L.length ? L.map(_calfCardHTML).join('') : `<div style="color:#94a3b8;font-size:13px;padding:16px 4px;">${all.length ? '当てはまる牛がいません' : M + 'か月齢になった子牛はまだいません'}</div>`}
     <div style="font-size:11.5px;color:#64748b;margin:10px 2px;line-height:1.6;">出荷・移動・死亡・治療は「➕ 記録」から入れます。<br>「🌟 保留（繁殖候補）」にした雌は、${M}か月をこえても「🌱 育成」のほうに残ります。</div>`;
 }
 // ===== ★ 2026/11/24：📥 在籍牛の一覧（JA・改良組合などの表：個体識別番号_10桁・本牛名号・最新分娩日…）から取り込む =====
@@ -31200,101 +31227,9 @@ function calfYearCsv() {
 }
 // ★ 2026/11/29：まだ農協に出していない証明書の件数（ホームのボタンの右上の数字）
 function _certTodoN() { try { return _certSubOnG() ? (calves || []).filter(_calfSubTodo).length : (calves || []).filter(c => (c.dob || '') >= '2026-10-01' && _cyAlive(c) && _cyCert(c)).length; } catch (e) { return 0; } }   // 証明書を使い始めた 2026/10/1 から後に生まれた子だけ数える
-function renderCalves() {
-  try { _calfYearUI(); } catch (e) { console.error('calfYearUI', e); }
-  try { _fatModeApply(); } catch (e) { console.error('fatMode', e); }
-  { const ba = document.getElementById('birth-report-alert'); if (ba && typeof birthReportAlertHTML === 'function') ba.innerHTML = birthReportAlertHTML(); }
-  updateCalvesBadge();
+function _calfCardHTML(calf) {   /* ★ 12/05：子牛のカード。🌱 育成・🥩 肥育のタブでも同じカードを使う */
   const todayStr = today();
-  const sexLabel = {雄:'♂ 雄', 雌:'♀ 雌'};
   const breedColor = {黒毛:{bg:'#111827',border:'#374151',color:'#d1d5db'},褐毛:{bg:'#3b0000',border:'#7f1d1d',color:'#fca5a5'},F1:{bg:'#0c1a2e',border:'#1e3a5f',color:'#60a5fa'}};
-
-  const calfSearchVal = (document.getElementById('calf-search')?.value || '').trim().replace(/[-\s]/g, '');
-
-  const _cbase = calves.filter(c => !_isFatCalf(c));   // ★ 2026/11/24：肥育の月齢になった牛は「🥩 肥育」のほうに出す
-  // ★ 2026/11/26：「全て」は子牛（◯か月まで）だけ。それより上は「🌱 育成」に出す（ほかの絞り込みは今までどおり全部から）
-  //   さがすときは、育成・肥育の牛もふくめて全部からさがす（「13」で13番の牛が出ないことがあった）
-  let filtered = calfFilter === 'all' || !calfFilter ? (calfSearchVal ? calves.slice() : _cbase.filter(c => !_isRearCalf(c))) : _cbase;
-  if (calfFilter === 'pending') filtered = _cbase.filter(c => c.status === 'active');
-  else if (calfFilter === 'kept') filtered = _cbase.filter(c => c.status === 'kept' || c.isBreedingCandidate);
-  else if (calfFilter === 'moved') filtered = _cbase.filter(c => c.status === 'moved');
-  else if (calfFilter === 'certTodo') filtered = _cbase.filter(calfNeedsCert);
-  else if (calfFilter === 'subTodo') filtered = calves.filter(_calfSubTodo);
-  const _ym = _calfYearMode();   // ★ 2026/11/29：「🐮 年度で見る」：その年に生まれた子を全部（出荷・死亡もふくむ）
-  if (_ym) filtered = _calfYearList();
-  // ★ 2026/11/29：🏛 農協提出を使う農場（長島牧場）は、証明書のボタンを「🏛 未提出」と「📄 証明書（発行・提出）」の2つにする
-  //   （「証明書まだ」は授精の子牛しか出ず、移植の子牛が拾えない。発行済みの印は 📄 証明書 の画面で印刷すると自動でつく）
-  { const sub = _certSubOnG(); const sh = (id, on) => { const b = document.getElementById(id); if (b) b.style.display = on ? '' : 'none'; };
-    sh('calf-filter-subTodo', sub); sh('calf-btn-certpanel', sub);
-    sh('calf-filter-certTodo', !sub); sh('calf-btn-markcert', !sub);
-    const ib = document.getElementById('calf-btn-insembook'); if (ib && sub) ib.style.display = 'none';
-    if (sub && calfFilter === 'certTodo') calfFilter = 'subTodo'; }
-
-  // 繁殖候補の年度セレクタを組み立て（生年の年度＝R◯で分類）
-  const candYearSel = _ym ? null : document.getElementById('calf-cand-year');
-  // 長島さん用（features.calfYear）：繁殖候補だけでなく子牛全部を生まれた年度で絞る。開いたときは今年度
-  if (candYearSel && window.FARM_FEAT && FARM_FEAT.calfYear) {
-    const fy = dob => { if(!dob) return null; return parseInt(String(dob).slice(0,4)) - 2018; };   // ★ 2026/11/23：年度は1月始まり（2026年＝R8）
-    const curFy = fy(todayStr);
-    const lb = document.getElementById('calf-cand-year-label'); if (lb) lb.textContent = '📅 生まれた年度で絞る:';
-    const yrs = [...new Set([curFy, ...calves.map(c=>fy(c.dob)).filter(v=>v!=null)])].sort((a,b)=>b-a);
-    const cur = window._calfYearInit ? (candYearSel.value || 'all') : 'R' + curFy;
-    window._calfYearInit = true;
-    candYearSel.innerHTML = '<option value="all">全年度</option>' + yrs.map(y=>`<option value="R${y}">R${y}（${y+2018}年1〜12月）生まれ${y===curFy?'・今年':''}</option>`).join('');
-    candYearSel.value = yrs.map(y=>'R'+y).includes(cur) ? cur : 'all';
-    if (candYearSel.value !== 'all') {
-      const targetFy = parseInt(candYearSel.value.replace('R',''));
-      filtered = filtered.filter(c => fy(c.dob)===targetFy);
-    }
-  } else if (candYearSel) {
-    const fy = dob => { if(!dob) return null; return parseInt(String(dob).slice(0,4)) - 2018; };   // ★ 2026/11/23：年度は1月始まり（2026年＝R8）
-    const yrs = [...new Set(calves.filter(c=>c.status==='kept'||c.isBreedingCandidate).map(c=>fy(c.dob)).filter(v=>v!=null))].sort((a,b)=>b-a);
-    const cur = candYearSel.value || 'all';
-    candYearSel.innerHTML = '<option value="all">全年度</option>' + yrs.map(y=>`<option value="R${y}">R${y}（${y+2018}年）生まれ</option>`).join('');
-    candYearSel.value = yrs.map(y=>'R'+y).includes(cur) ? cur : 'all';
-    // 年度が指定されたら、繁殖候補のうちその年度生まれだけに絞る
-    if (candYearSel.value !== 'all') {
-      const targetFy = parseInt(candYearSel.value.replace('R',''));
-      filtered = filtered.filter(c => (c.status==='kept'||c.isBreedingCandidate) && fy(c.dob)===targetFy);
-    }
-  }
-
-  if (calfSearchVal) {
-    filtered = filtered.filter(c => cowQueryMatch(calfSearchVal, { id: c.earTagId, name: c.name, nationalId: c.nationalId }) || (!cowQueryIsCow(calfSearchVal) && _normQ(c.earTagId).includes(_normQ(calfSearchVal))));
-  }
-
-  try { renderCalfKeptSummary(filtered); } catch (e) { console.error('keptSummary', e); }
-  // 今年（1〜12月）の産仔の内訳（ET・AI・合計）
-  const etSummaryEl = document.getElementById('et-calves-summary');
-  if (etSummaryEl) {
-    const h = '';   // ★ 2026/11/27：産仔の内訳は「🍼 お産予定」の上に移した（年内・来年の見込みと一緒に出す）
-    if (h) {
-      etSummaryEl.style.display = ''; etSummaryEl.style.cursor = ''; etSummaryEl.onclick = null;
-      etSummaryEl.style.borderColor = 'var(--border)'; etSummaryEl.style.background = 'var(--bg3)'; etSummaryEl.style.padding = '10px 12px';
-      etSummaryEl.innerHTML = h;
-    } else etSummaryEl.style.display = 'none';
-  }
-
-  // 移動待ちアラート
-  const overdueCount = _cbase.filter(c => c.status==='active' && !c.deathDate && c.dob && diffDays(todayStr, c.dob)>=120).length;
-  const alertEl = document.getElementById('calf-move-alert');
-  // ✕で閉じたら、頭数が増えるまで出さない
-  let _hid = 0; try { _hid = +localStorage.getItem('_calfMoveAlertHide') || 0; } catch (e) {}
-  if (overdueCount && overdueCount > _hid) {
-    alertEl.style.display = '';
-    alertEl.innerHTML = `<div style="display:flex;gap:8px;align-items:flex-start;"><span style="flex:1;">⚠️ <strong>生後4ヶ月超の子牛が${overdueCount}頭います。</strong> 離乳を検討してください。</span><button onclick="event.stopPropagation();try{localStorage.setItem('_calfMoveAlertHide','${overdueCount}')}catch(e){};document.getElementById('calf-move-alert').style.display='none';" style="background:none;border:none;color:inherit;font-size:16px;line-height:1;cursor:pointer;padding:0 2px;" aria-label="閉じる">✕</button></div>`;
-  } else { alertEl.style.display = 'none'; }
-
-  const container = document.getElementById('calf-list-container');
-  const empty = document.getElementById('calf-empty');
-  if (!filtered.length) { container.innerHTML=''; empty.style.display=''; return; }
-  empty.style.display = 'none';
-
-  // ★ 2026/11/29：「生まれ年度ごと」は1頭1行のすっきりした並び（前の年度別出生の画面と同じ出し方）。📖 ストーリー・＋ 記録は行を押すと開く
-  if (_ym) { container.innerHTML = filtered.sort((a, b) => (b.dob || '').localeCompare(a.dob || '') || _tagCmpDesc(a, b)).map(_cyRowHTML).join(''); return; }
-  container.innerHTML = filtered
-    .sort((a,b) => (b.dob||'').localeCompare(a.dob||'') || _tagCmpDesc(a, b))   // ★ 同じ日に生まれた子牛は自家耳標の番号の大きい順
-    .map(calf => {
       const ageDays = calf.dob ? diffDays(todayStr, calf.dob) : null;
       const isOverdue = calf.status === 'active' && !calf.deathDate && ageDays !== null && ageDays >= 120;
       const isNear = calf.status === 'active' && !calf.deathDate && ageDays !== null && ageDays >= 100 && ageDays < 120;
@@ -31482,7 +31417,102 @@ function renderCalves() {
         </div>
         </div>
       </div>`;
-    }).join('');
+}
+function renderCalves() {
+  try { _calfYearUI(); } catch (e) { console.error('calfYearUI', e); }
+  try { _fatModeApply(); } catch (e) { console.error('fatMode', e); }
+  { const ba = document.getElementById('birth-report-alert'); if (ba && typeof birthReportAlertHTML === 'function') ba.innerHTML = birthReportAlertHTML(); }
+  updateCalvesBadge();
+  const todayStr = today();
+  const sexLabel = {雄:'♂ 雄', 雌:'♀ 雌'};
+  const breedColor = {黒毛:{bg:'#111827',border:'#374151',color:'#d1d5db'},褐毛:{bg:'#3b0000',border:'#7f1d1d',color:'#fca5a5'},F1:{bg:'#0c1a2e',border:'#1e3a5f',color:'#60a5fa'}};
+
+  const calfSearchVal = (document.getElementById('calf-search')?.value || '').trim().replace(/[-\s]/g, '');
+
+  const _cbase = calves.filter(c => !_isFatCalf(c));   // ★ 2026/11/24：肥育の月齢になった牛は「🥩 肥育」のほうに出す
+  // ★ 2026/11/26：「全て」は子牛（◯か月まで）だけ。それより上は「🌱 育成」に出す（ほかの絞り込みは今までどおり全部から）
+  //   さがすときは、育成・肥育の牛もふくめて全部からさがす（「13」で13番の牛が出ないことがあった）
+  let filtered = calfFilter === 'all' || !calfFilter ? (calfSearchVal ? calves.slice() : _cbase.filter(c => !_isRearCalf(c))) : _cbase;
+  if (calfFilter === 'pending') filtered = _cbase.filter(c => c.status === 'active');
+  else if (calfFilter === 'kept') filtered = _cbase.filter(c => c.status === 'kept' || c.isBreedingCandidate);
+  else if (calfFilter === 'moved') filtered = _cbase.filter(c => c.status === 'moved');
+  else if (calfFilter === 'certTodo') filtered = _cbase.filter(calfNeedsCert);
+  else if (calfFilter === 'subTodo') filtered = calves.filter(_calfSubTodo);
+  const _ym = _calfYearMode();   // ★ 2026/11/29：「🐮 年度で見る」：その年に生まれた子を全部（出荷・死亡もふくむ）
+  if (_ym) filtered = _calfYearList();
+  // ★ 2026/11/29：🏛 農協提出を使う農場（長島牧場）は、証明書のボタンを「🏛 未提出」と「📄 証明書（発行・提出）」の2つにする
+  //   （「証明書まだ」は授精の子牛しか出ず、移植の子牛が拾えない。発行済みの印は 📄 証明書 の画面で印刷すると自動でつく）
+  { const sub = _certSubOnG(); const sh = (id, on) => { const b = document.getElementById(id); if (b) b.style.display = on ? '' : 'none'; };
+    sh('calf-filter-subTodo', sub); sh('calf-btn-certpanel', sub);
+    sh('calf-filter-certTodo', !sub); sh('calf-btn-markcert', !sub);
+    const ib = document.getElementById('calf-btn-insembook'); if (ib && sub) ib.style.display = 'none';
+    if (sub && calfFilter === 'certTodo') calfFilter = 'subTodo'; }
+
+  // 繁殖候補の年度セレクタを組み立て（生年の年度＝R◯で分類）
+  const candYearSel = _ym ? null : document.getElementById('calf-cand-year');
+  // 長島さん用（features.calfYear）：繁殖候補だけでなく子牛全部を生まれた年度で絞る。開いたときは今年度
+  if (candYearSel && window.FARM_FEAT && FARM_FEAT.calfYear) {
+    const fy = dob => { if(!dob) return null; return parseInt(String(dob).slice(0,4)) - 2018; };   // ★ 2026/11/23：年度は1月始まり（2026年＝R8）
+    const curFy = fy(todayStr);
+    const lb = document.getElementById('calf-cand-year-label'); if (lb) lb.textContent = '📅 生まれた年度で絞る:';
+    const yrs = [...new Set([curFy, ...calves.map(c=>fy(c.dob)).filter(v=>v!=null)])].sort((a,b)=>b-a);
+    const cur = window._calfYearInit ? (candYearSel.value || 'all') : 'R' + curFy;
+    window._calfYearInit = true;
+    candYearSel.innerHTML = '<option value="all">全年度</option>' + yrs.map(y=>`<option value="R${y}">R${y}（${y+2018}年1〜12月）生まれ${y===curFy?'・今年':''}</option>`).join('');
+    candYearSel.value = yrs.map(y=>'R'+y).includes(cur) ? cur : 'all';
+    if (candYearSel.value !== 'all') {
+      const targetFy = parseInt(candYearSel.value.replace('R',''));
+      filtered = filtered.filter(c => fy(c.dob)===targetFy);
+    }
+  } else if (candYearSel) {
+    const fy = dob => { if(!dob) return null; return parseInt(String(dob).slice(0,4)) - 2018; };   // ★ 2026/11/23：年度は1月始まり（2026年＝R8）
+    const yrs = [...new Set(calves.filter(c=>c.status==='kept'||c.isBreedingCandidate).map(c=>fy(c.dob)).filter(v=>v!=null))].sort((a,b)=>b-a);
+    const cur = candYearSel.value || 'all';
+    candYearSel.innerHTML = '<option value="all">全年度</option>' + yrs.map(y=>`<option value="R${y}">R${y}（${y+2018}年）生まれ</option>`).join('');
+    candYearSel.value = yrs.map(y=>'R'+y).includes(cur) ? cur : 'all';
+    // 年度が指定されたら、繁殖候補のうちその年度生まれだけに絞る
+    if (candYearSel.value !== 'all') {
+      const targetFy = parseInt(candYearSel.value.replace('R',''));
+      filtered = filtered.filter(c => (c.status==='kept'||c.isBreedingCandidate) && fy(c.dob)===targetFy);
+    }
+  }
+
+  if (calfSearchVal) {
+    filtered = filtered.filter(c => cowQueryMatch(calfSearchVal, { id: c.earTagId, name: c.name, nationalId: c.nationalId }) || (!cowQueryIsCow(calfSearchVal) && _normQ(c.earTagId).includes(_normQ(calfSearchVal))));
+  }
+
+  try { renderCalfKeptSummary(filtered); } catch (e) { console.error('keptSummary', e); }
+  // 今年（1〜12月）の産仔の内訳（ET・AI・合計）
+  const etSummaryEl = document.getElementById('et-calves-summary');
+  if (etSummaryEl) {
+    const h = '';   // ★ 2026/11/27：産仔の内訳は「🍼 お産予定」の上に移した（年内・来年の見込みと一緒に出す）
+    if (h) {
+      etSummaryEl.style.display = ''; etSummaryEl.style.cursor = ''; etSummaryEl.onclick = null;
+      etSummaryEl.style.borderColor = 'var(--border)'; etSummaryEl.style.background = 'var(--bg3)'; etSummaryEl.style.padding = '10px 12px';
+      etSummaryEl.innerHTML = h;
+    } else etSummaryEl.style.display = 'none';
+  }
+
+  // 移動待ちアラート
+  const overdueCount = _cbase.filter(c => c.status==='active' && !c.deathDate && c.dob && diffDays(todayStr, c.dob)>=120).length;
+  const alertEl = document.getElementById('calf-move-alert');
+  // ✕で閉じたら、頭数が増えるまで出さない
+  let _hid = 0; try { _hid = +localStorage.getItem('_calfMoveAlertHide') || 0; } catch (e) {}
+  if (overdueCount && overdueCount > _hid) {
+    alertEl.style.display = '';
+    alertEl.innerHTML = `<div style="display:flex;gap:8px;align-items:flex-start;"><span style="flex:1;">⚠️ <strong>生後4ヶ月超の子牛が${overdueCount}頭います。</strong> 離乳を検討してください。</span><button onclick="event.stopPropagation();try{localStorage.setItem('_calfMoveAlertHide','${overdueCount}')}catch(e){};document.getElementById('calf-move-alert').style.display='none';" style="background:none;border:none;color:inherit;font-size:16px;line-height:1;cursor:pointer;padding:0 2px;" aria-label="閉じる">✕</button></div>`;
+  } else { alertEl.style.display = 'none'; }
+
+  const container = document.getElementById('calf-list-container');
+  const empty = document.getElementById('calf-empty');
+  if (!filtered.length) { container.innerHTML=''; empty.style.display=''; return; }
+  empty.style.display = 'none';
+
+  // ★ 2026/11/29：「生まれ年度ごと」は1頭1行のすっきりした並び（前の年度別出生の画面と同じ出し方）。📖 ストーリー・＋ 記録は行を押すと開く
+  if (_ym) { container.innerHTML = filtered.sort((a, b) => (b.dob || '').localeCompare(a.dob || '') || _tagCmpDesc(a, b)).map(_cyRowHTML).join(''); return; }
+  container.innerHTML = filtered
+    .sort((a,b) => (b.dob||'').localeCompare(a.dob||'') || _tagCmpDesc(a, b))   // ★ 同じ日に生まれた子牛は自家耳標の番号の大きい順
+    .map(_calfCardHTML).join('');
 }
 
 
@@ -39738,7 +39768,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120262';
+const APP_BUILD = '2026120267';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -40735,13 +40765,16 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       else { const ev = c.events || []; const cd = ev.filter(e => e.type === 'calving').map(e => e.date).sort().pop() || '';
         const nIns = ev.filter(e => ['ai_done', 'et_done', 'estrus_ai'].includes(e.type) && !e.donorAI && (!cd || e.date > cd)).length;
         const tag = st.key === 'donor' ? '採卵ドナー' : st.key === 'program' ? 'プログラム中' : st.abort ? '流産のあと' : st.key === 'fresh' || (cd && diffDays(T, cd) < (+((window.FARM_CFG || {}).vwp) || 45)) ? '産後' : nIns ? '授精' + nIns + '回' : cd ? '発情待ち' : _heiferTag(c, nIns);
-        G.open.push({ c, cd, days: cd ? diffDays(T, cd) : null, tag }); } });
+        /* ★ 12/05：採卵プログラム・AI/ETプログラムを組んでいる牛は、次の予定（採卵日・AI/ET日）を出す */
+        let P = null; try { P = _progPlanInfo(c); } catch (e) {}
+        G.open.push({ c, cd, days: cd ? diffDays(T, cd) : null, tag: P ? P.text : tag }); } });
     G.open.sort((a, b) => (b.days == null ? -1 : b.days) - (a.days == null ? -1 : a.days));
     const total = G.open.length + G.wait.length + G.preg.length; if (!total) return '';
     const box = (n, l, js, on) => `<div class="nui-a" onclick="${js}" style="border:${on ? '2px solid #4ade80' : '1px solid #2a3050'};border-radius:10px;padding:6px 4px;text-align:center;"><div class="nui-mono" style="font-size:22px;font-weight:900;">${n}</div><div style="font-size:12px;color:#cbd5e1;">${l}</div></div>`;
     const L = HO_ALL || full ? G.open : G.open.slice(0, 3);
     const lastIns = c => (c.events || []).filter(e => ['ai_done', 'et_done', 'estrus_ai'].includes(e.type) && !e.donorAI).map(e => ({ d: e.date, t: e.type === 'et_done' ? 'ET' : 'AI' })).sort((a, b) => a.d.localeCompare(b.d)).pop();
-    const row = (c, right) => `<div class="nui-a" onclick="showCowDetail('${jsq(c.id)}')" style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid rgba(255,255,255,.06);font-size:13px;"><span style="min-width:0;"><span class="nui-mono" style="font-weight:700;">${esc(c.id)}</span> <span style="color:#4ade80;">${esc(nm(c.id))}</span></span><span style="white-space:nowrap;color:#cbd5e1;">${right}</span></div>`;
+    /* ★ 12/05：このカードの牛をタップしたら、ストーリーではなく ＋記録（その牛を選んだ入力画面）を開く */
+    const row = (c, right) => `<div class="nui-a" onclick="nuiRec('${jsq(c.id)}')" style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid rgba(255,255,255,.06);font-size:13px;"><span style="min-width:0;"><span class="nui-mono" style="font-weight:700;">${esc(c.id)}</span> <span style="color:#4ade80;">${esc(nm(c.id))}</span></span><span style="white-space:nowrap;color:#cbd5e1;">${right}</span></div>`;
     const waitL = G.wait.map(c => ({ c, li: lastIns(c) })).sort((a, b) => ((a.li && a.li.d) || '').localeCompare((b.li && b.li.d) || ''));
     const pregL = G.preg.slice().sort((a, b) => String(a.dueDate || '9').localeCompare(String(b.dueDate || '9')));
     const grpHTML = HO_G === 'wait' ? `<div style="font-size:12px;color:#94a3b8;margin-bottom:2px;">${_nrOn() ? '再発待ち' : '妊鑑待ち'}の牛（授精・移植が早い順）</div>${waitL.map(o => row(o.c, o.li ? `${o.li.t} ${fmtDateShort(o.li.d)}・${diffDays(T, o.li.d)}日目` : '')).join('') || '<div style="font-size:13px;color:#94a3b8;">いません</div>'}`
@@ -40750,9 +40783,9 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><span style="font-size:14px;font-weight:700;">🐄 繁殖の状態　${total}頭</span>${inSc ? '<button class="nui-chip" style="font-size:11px;padding:3px 10px;" onclick="nuiRepro()">閉じる</button>' : ''}</div>
       <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:8px;">${box(G.open.length, '空胎', full ? '' : 'nuiHoAll()', HO_G === 'open')}${box(G.wait.length, _nrOn() ? '再発待ち' : '妊鑑待ち', "nuiHoGrp('wait')", HO_G === 'wait')}${box(G.preg.length, '妊娠中', "nuiHoGrp('preg')", HO_G === 'preg')}</div>
       ${grpHTML ? grpHTML : G.open.length ? `<div style="font-size:12px;color:#94a3b8;margin-bottom:2px;">空胎の牛（分娩から長い順）</div>
-      ${L.map(o => `<div class="nui-a" onclick="showCowDetail('${jsq(o.c.id)}')" style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid rgba(255,255,255,.06);font-size:13px;">
-        <span style="min-width:0;"><span class="nui-mono" style="font-weight:700;">${esc(o.c.id)}</span> <span style="color:#4ade80;">${esc(nm(o.c.id))}</span></span>
-        <span style="white-space:nowrap;">${o.days != null ? `<span style="${o.days > LIM ? 'color:#fbbf24;font-weight:700;' : 'color:#cbd5e1;'}">分娩から ${o.days}日</span>・` : ''}<span style="color:${/ドナー|プログラム/.test(o.tag) ? '#93c5fd' : '#94a3b8'};">${esc(o.tag)}</span></span></div>`).join('')}
+      ${L.map(o => `<div class="nui-a" onclick="nuiRec('${jsq(o.c.id)}')" style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid rgba(255,255,255,.06);font-size:13px;">
+        <span style="min-width:0;white-space:nowrap;"><span class="nui-mono" style="font-weight:700;">${esc(o.c.id)}</span> <span style="color:#4ade80;">${esc(nm(o.c.id))}</span></span>
+        <span style="text-align:right;">${o.days != null ? `<span style="white-space:nowrap;${o.days > LIM ? 'color:#fbbf24;font-weight:700;' : 'color:#cbd5e1;'}">分娩から ${o.days}日</span>・` : ''}<span style="color:${/ドナー|プログラム|予定/.test(o.tag) ? '#93c5fd' : '#94a3b8'};">${esc(o.tag)}</span></span></div>`).join('')}
       ${G.open.length > 3 && !full ? `<div class="nui-a" onclick="nuiHoAll()" style="font-size:12px;color:#94a3b8;padding-top:6px;">${HO_ALL ? '▲ たたむ' : `… ほか${G.open.length - 3}頭　▼ 全部見る`}</div>` : ''}` : '<div style="font-size:13px;color:#4ade80;">✓ 空胎の牛はいません</div>'}
     </section>`;
   }
