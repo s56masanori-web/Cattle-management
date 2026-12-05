@@ -102,6 +102,7 @@
     if (Array.isArray(s.calfBarn)) { const v = s.calfBarn.filter(Boolean); c.calfBarn = v.length > 1 ? v : (v[0] || ''); } else if (has('calfBarn')) c.calfBarn = s.calfBarn;
     if (has('aiCertWhen')) c.aiCertWhen = s.aiCertWhen;
     if (has('aiCertFrom')) c.aiCertFrom = s.aiCertFrom;
+    if (has('concFrom')) c.concFrom = s.concFrom;   // ★ 12/05：受胎率を数え始める日
     if (has('etCertWhen')) c.etCertWhen = s.etCertWhen;
     // 妊鑑：画面では「授精（移植）のあと◯日目」。ツールの中は妊娠日数（ETは移植日の7日前から数える）
     if (has('pregAi') && has('pregEt') && +s.pregAi >= 14 && +s.pregEt >= 7) {
@@ -8709,6 +8710,7 @@ function showCowStory(cowId) {
     <div style="display:flex;align-items:center;flex-wrap:wrap;gap:2px;margin-bottom:10px;">
       ${(cow.tags || []).map(t => `<span class="herd-tag">${esc(t)}</span>`).join('')}
       <button class="herd-tagbtn" style="color:var(--muted);" onclick="openTagEditor('cow','${esc(cowId)}')">🏷 ${(cow.tags || []).length ? '編集' : 'タグを付ける'}</button>
+      ${cow.status === 'pregnant' && typeof _nrOn === 'function' && _nrOn() ? `<button class="herd-tagbtn" style="color:var(--warn);border-color:var(--warn);" onclick="nrNotPregnant('${esc(cowId)}')">実は空胎だった</button>` : ''}
       ${(() => { const h = activeHold(cow); if (!h && cow.status === 'pregnant') return ''; return `<button class="herd-tagbtn" style="color:${h ? 'var(--warn)' : 'var(--muted)'};${h ? 'border-color:var(--warn);' : ''}" onclick="openHoldForm('${esc(cowId)}')">⏸ ${h ? '繁殖対象外：' + esc(h.reason) + (h.to ? '（〜' + fmtDateShort(h.to) + '）' : '') : '繁殖対象外にする'}</button>`; })()}
     </div>
     <div style="display:flex;gap:8px;margin-bottom:12px;">
@@ -8915,7 +8917,7 @@ function _calvEaseRows() {
   const cnt = {}; L.forEach(r => cnt[r.cowId] = (cnt[r.cowId] || 0) + 1);
   return L.map(r => { par[r.cowId] = (par[r.cowId] || 0) + 1; const k = C.find(c => c.calvingRecordId === r.id);
     { const cw = cows.find(c => c.id === r.cowId), lac = cw && cw.lactation !== '' && cw.lactation != null ? +cw.lactation : NaN; if (Number.isFinite(lac) && lac > 0) par[r.cowId + '#'] = Math.max(par[r.cowId], lac - (cnt[r.cowId] - par[r.cowId])); else par[r.cowId + '#'] = par[r.cowId]; }   /* 産次：牛の「産次」から、この記録より後のお産の数を引く */
-    const m = String(r.memo || ''); return { r, cow: r.cowId, date: r.date, ease: _calvEaseOf(r) || '自然分娩', assumed: !_calvEaseOf(r), twin: !!r.twin || TW.has(r.id), par: par[r.cowId + '#'], sire: r.sire || (k && k.sire) || '', et: k ? k.insemType === 'et' : /ET/.test(m), ivf: _embIvfOf(k, r) === true, gest: k && k.insemDate && k.insemType === 'et' ? diffDays(r.date, k.insemDate) + 7 : k && k.insemDate ? diffDays(r.date, k.insemDate) : null, sex: r.sex || (k && k.sex) || '', size: +(r.sizeScore || r.size || (k && k.size)) || 0, still: /死産/.test(m) || (k && /死産/.test(k.deathMemo || '')), breech: /逆子/.test(m), neg: /ネグレクト/.test(m), damBreed: ((cows.find(c => c.id === r.cowId) || {}).breed) || '' }; });
+    const m = String(r.memo || ''); return { r, cow: r.cowId, date: r.date, ease: _calvEaseOf(r) || '自然分娩', assumed: !_calvEaseOf(r), twin: !!r.twin || TW.has(r.id), par: par[r.cowId + '#'], sire: r.sire || (k && k.sire) || '', et: k ? k.insemType === 'et' : /ET/.test(m), ivf: _embIvfOf(k, r) === true, gest: k && k.insemDate && k.insemType === 'et' ? diffDays(r.date, k.insemDate) + 7 : k && k.insemDate ? diffDays(r.date, k.insemDate) : null, sex: r.sex || (k && k.sex) || '', size: +(r.sizeScore || r.size || (k && k.size)) || 0, still: /死産/.test(m) || (k && /死産/.test(k.deathMemo || '')), breech: /逆子/.test(m), mal: /逆子|失位|胎位異常/.test(m), neg: /ネグレクト/.test(m), damBreed: ((cows.find(c => c.id === r.cowId) || {}).breed) || '' }; });
 }
 function calvEaseHTML(Y) {
   const A = _calvEaseRows(), E = _stEsc, KS = ['自然分娩', '介助', '難産', '帝王切開'];
@@ -8932,7 +8934,7 @@ function calvEaseHTML(Y) {
     line('AIの子', A.filter(x => !x.et)), line('ETの子', A.filter(x => x.et)),
     line('オスの子', A.filter(x => /雄|♂|bull/.test(x.sex))), line('メスの子', A.filter(x => /雌|♀|heifer/.test(x.sex))),
     line('子の体格 4〜5（大）', A.filter(x => x.size >= 4)), line('子の体格 1〜3', A.filter(x => x.size && x.size <= 3)),
-    line('逆子だった', A.filter(x => x.breech))].join('')}</div>`;
+    line('逆子・失位だった', A.filter(x => x.mal)), line('（うち逆子）', A.filter(x => x.breech)), line('失位なし', A.filter(x => !x.mal))].join('')}</div>`;
   { const ET = A.filter(x => x.et); if (ET.length) {   /* ★ 12/04：ETの子を、体内胚と体外胚（OPU）で比べる */
     const col = L => { const k = L.filter(x => x.ease), sz = L.filter(x => x.size), g = L.filter(x => x.gest > 200 && x.gest < 330), pc = (a, b) => b ? Math.round(a / b * 100) + '%' : '—';
       return [L.length + '頭', k.length ? pc(k.filter(help).length, k.length) + `<span style="font-size:10px;color:#94a3b8;">（${k.filter(help).length}/${k.length}）</span>` : '—', k.length ? pc(k.filter(tough).length, k.length) : '—', sz.length ? (sz.reduce((t, x) => t + x.size, 0) / sz.length).toFixed(1) : '—', pc(L.filter(x => x.still).length, L.length), g.length ? Math.round(g.reduce((t, x) => t + x.gest, 0) / g.length) + '日' : '—']; };
@@ -8984,7 +8986,8 @@ function postpartumHTML(Y) {
   const box = t => `<div class="nui-card" style="padding:10px 12px;margin-bottom:10px;">${t}</div>`, sec = t => `<div class="st-sec" style="margin:18px 0 8px;color:#94a3b8;">${t}</div>`;
   const recs = A.map((x, i) => { const cw = cows.find(c => c.id === x.cow) || {}, end = addDays(x.date, PP_DAYS);
     const ev = (cw.events || []).filter(e => e.date >= x.date && e.date <= end);
-    const tr = TR.filter(t => String(t.cowId) === x.cow && t.date >= x.date && t.date <= end && !t.hanshoku || (String(t.cowId) === x.cow && t.date >= x.date && t.date <= end && /後産停滞/.test(t.complaint || '')));
+    /* ★ 12/05：治療の画面の「あと産が出ない」「子宮の炎症」は区分が繁殖治療なので、前は数えていなかった。病名が産後の病気に当たるものは数える（定時授精のホルモンなどは数えない） */
+    const tr = TR.filter(t => String(t.cowId) === x.cow && t.date >= x.date && t.date <= end && (!t.hanshoku || PP_CATS.some(([n, re]) => re.test([t.diseaseName, t.complaint].filter(Boolean).join(' ')))));
     const txt = tr.map(t => [t.diseaseName, t.complaint].filter(Boolean).join(' ')).join(' ');
     const cats = PP_CATS.filter(([n, re]) => (n === '後産停滞' && (ev.some(e => e.type === 'retained_placenta') || re.test(x.r.memo || ''))) || re.test(txt)).map(([n]) => n);
     const other = tr.length && !cats.length ? ['そのほかの治療'] : [];
@@ -9869,6 +9872,10 @@ function outcomeOf(cowId, ins) {
 //   成績の受胎率カード・詳細成績分析・精液のカード・年間まとめは、すべてこれを使う（画面ごとに数字が食い違わないように）
 //   授精簿が元・同じ牛の同じ日は1回・ドナーAIは除く・連注の2日目は数えない・妊鑑日がまだ来ていないものは除く
 //   結果：授精簿の結果 → その授精から次の授精までの最後の妊鑑 → 次の授精がある＝不受胎 → その後に分娩＝受胎 → 妊娠中で分娩予定日が合う＝受胎
+/* ★ 2026/12/05：受胎率を数え始める日（ツールを使い始めた日）。
+   使い始める前の授精は、受胎したもの（妊娠中・分娩した牛の授精）しか入っていないので、そのまま数えると受胎率が100%近くになる。
+   この日より前の授精は受胎率・初回授精受胎率・受胎までの回数に数えない。一旗君（太田）・宮前は 2026/11/30 から。設定 concFrom で変えられる */
+function _concFrom() { const C = window.FARM_CFG || {}; if (C.concFrom !== undefined) return C.concFrom || ''; return ({ ota: '2026-11-30', miyamae: '2026-11-30' })[C.farmId] || ''; }
 function _insemOutcomes(statsDateFrom, statsDateTo) {
   const todayStr = today();
   const out = [];
@@ -9934,6 +9941,8 @@ function _insemOutcomes(statsDateFrom, statsDateTo) {
       else if (rec.pregResult === 'negative') result = 'neg';
       else if (lastPreg) {
         result = lastPreg.type === 'preg_positive' ? 'pos' : 'neg';
+      } else if (typeof _nrOn === 'function' && _nrOn() && evts.some(e => ['estrus', 'heat', 'estrus_et'].includes(e.type) && e.date > rec.date && diffDays(e.date, rec.date) >= 5 && (!nextAny || e.date < nextAny.date))) {
+        result = 'neg'; // ★ 12/05：ノンリターン法の農場は、再発情の記録があれば（授精し直していなくても）不受胎
       } else if (nextInsem) {
         result = 'neg'; // 再授精あり→前の授精は陰性
       } else if (cow && cow.calvingDate && cow.calvingDate >= rec.date) {
@@ -9949,8 +9958,9 @@ function _insemOutcomes(statsDateFrom, statsDateTo) {
       // 妊鑑予定日（45日後）がまだ来ていない場合は集計から除外
       if (addDays(rec.date, rec.isET ? 38 : 45) > todayStr && !rec.pregResult) return;
 
-      const excluded = !!(rec.isET && isEtRecExcluded(rec));
-      out.push({ cowId, rec, isET: !!rec.isET, pos: result === 'pos', excluded, frozen: rec.isET ? isEmbryoFrozen(rec.s, rec.m) : false });
+      const CF = _concFrom(), preStart = !!(CF && rec.date < CF);
+      const excluded = preStart || !!(rec.isET && isEtRecExcluded(rec));
+      out.push({ cowId, rec, isET: !!rec.isET, pos: result === 'pos', excluded, preStart, frozen: rec.isET ? isEmbryoFrozen(rec.s, rec.m) : false });
     });
   });
   return out;
@@ -10031,6 +10041,7 @@ function kpiYear(Y) {
           addDays(ins.date, -365),
         ].filter(Boolean).sort();
         const from = bounds[bounds.length - 1];
+        { const CF = _concFrom(); if (CF && from < CF) return; }   // ★ 12/05：使い始める前から数えることになる受胎は、回数がわからないので数えない
         // 採卵ドナーの牛（今ドナーの牛、または数え始め〜受胎の間にドナーとして使った牛）は数えない
         // 採卵ドナー：その産次（前回の分娩・受胎〜今回の受胎）の間にドナーとして使った分だけ外す。分娩したらリセットし、また採卵したらまた外す
         if (donorDaysBetween(x.c, from, ins.date) > 0) { insToConc._donorSkip = (insToConc._donorSkip || 0) + (inY(ins.date) ? 1 : 0); return; }
@@ -10100,7 +10111,7 @@ function kpiYear(Y) {
   try { if (typeof window.etRateCalc === 'function') { const e = window.etRateCalc(`${Y}-01-01`, `${Y}-12-31`); R.et_rate = e.tr; R.et_prep = e.P.length; R.et_done = e.D.length; } } catch (e) {}
   R.d_rear = it.dRear.length; R.d_fat = it.dFat.length;
   // 妊鑑の結果がほとんど記録されていない年（このツールを使い始める前）は、繁殖・子牛の数字を出さない
-  if (explicitN < 5) {
+  if (explicitN < 5 && !_concFrom()) {   // ★ 12/05：数え始めの日がある農場は、受胎率は日付で絞るので、分娩間隔などは消さない
     ['calv_int', 'ins_conc', 'ins_conc_h', 'ins_conc_med', 'ins_le2', 'ins_conc_ai', 'ins_conc_et', 'ins_le2_ai', 'ins_le2_et', 'conc_all', 'conc_ai', 'conc_et', 'conc_h', 'conc_first', 'hdr_parous', 'pr_parous', 'hdr_heifer', 'pr_heifer', 'det_parous', 'det_heifer', 'abort_r', 'first_age', 'retire_r', 'dcow_r'].forEach(k => R[k] = null);
     if (!R.born) ['born', 'born_et', 'calf_d', 'still_r', 'keep', 'd_rear', 'd_fat', 'intro'].forEach(k => R[k] = null);
   }
@@ -19621,6 +19632,7 @@ function renderStats() {
 
   // ★ 2026/11/17：受胎・不受胎の判定は _insemOutcomes（ただ1つの計算）を使う
   _insemOutcomes(statsDateFrom, statsDateTo).forEach(o => {
+    if (o.preStart) return;
     if (o.excluded) { etExcluded++; return; }
     if (o.isET) {
       etDecidedMain.push({ pos: o.pos, frozen: o.frozen, s: o.rec.s || '', m: o.rec.m || '' });
@@ -20079,7 +20091,7 @@ function renderStats() {
             ${etComboRows}
             <div style="height:1px;background:var(--border);margin:14px 0;"></div>` : ''}
           ${monthRows ? `
-            <div style="font-size:12px;font-weight:700;color:var(--muted);letter-spacing:1px;margin-bottom:10px;">月別受胎率（AI / ET）</div>
+            <div style="font-size:12px;font-weight:700;color:var(--muted);letter-spacing:1px;margin-bottom:10px;">月別受胎率（AI / ET）</div>${_concFrom() ? `<div style="font-size:11px;color:var(--muted);margin:-4px 0 8px;">${fmtDate(_concFrom())}（使い始めた日）からの授精だけで数えています</div>` : ''}
             ${monthRows}
             ${monthGraph}
             <div style="height:1px;background:var(--border);margin:14px 0;"></div>` : ''}
@@ -31859,6 +31871,19 @@ function closeStalePregTasks() {
 //     「分娩予定」「産室移動」のタスクを入れる。授精し直したら、新しい授精の日で書きかえる
 //   ・受胎とみなした牛には _nr（もとにした授精日）を付ける。妊鑑で妊娠とした牛（_nr なし）は変えない
 function _nrOn() { return !!(window.FARM_CFG && FARM_CFG.nonReturn); }
+/* ★ 2026/12/05：ノンリターン法で「妊娠中」とみなしていた牛が、実は空胎だったとき。
+   今日の日付で「妊鑑 −」と同じ記録を入れる → 前の授精は不受胎として数え直し、空胎に戻して分娩予定・産室移動のタスクを消す */
+async function nrNotPregnant(cowId) {
+  const cow = cows.find(c => c.id === cowId); if (!cow) return;
+  if (!await appConfirm(`${cowId} ${cowDisplayName(cowId) || ''} を「空胎」に戻しますか？\n最後の授精は「受胎しなかった」として受胎率に数え直します。分娩予定・産室移動のタスクも消えます。`)) return;
+  cow.events = cow.events || [];
+  cow.events.push({ type: 'preg_negative', date: today(), memo: '実は空胎だった（ノンリターン法）' });
+  cow.status = 'open'; cow.dueDate = null; cow.twin = false; delete cow._nr; delete cow.dueManual;
+  tasks = tasks.filter(t => !(t.cowId === cowId && !t.done && (t.action === '分娩予定' || t.action === '🏠 産室移動' || t.action === '⚠ 予定日を過ぎています')));
+  save();
+  try { showCowDetail(cowId); } catch (e) {}
+  try { if (typeof renderAll === 'function') renderAll(); } catch (e) {}
+}
 function syncNonReturn() {
   if (!_nrOn()) return;
   const T = today(), rid = () => Math.random().toString(36).slice(2);
@@ -31895,6 +31920,17 @@ function syncNonReturn() {
       if ((window.FARM_CFG || {}).sanshitsuTask !== false) tasks.push({ id: rid(), cowId: cow.id, date: addDays(due, -days), action: '🏠 産室移動', detail: `分娩予定日（${fmtDate(due)}）の${days}日前・最後の${isEt ? '移植' : '授精'} ${fmtDate(ins.date)} から（再発なし）`, color: '#a78bfa', priority: 'high', done: false, timeOfDay: '' });
       tasks.push({ id: rid(), cowId: cow.id, date: due, action: '分娩予定', detail: `分娩予定日（${fmtDate(due)}）・最後の${isEt ? '移植' : '授精'} ${fmtDate(ins.date)} から（再発なし）`, color: '#a78bfa', priority: 'high', done: false });
     }
+  });
+  /* ★ 2026/12/05：ノンリターン法では、再発情を見落とすと予定日近くまで空胎に気づかないことがある。
+     分娩予定日を14日過ぎても分娩の記録がない妊娠中の牛に、確認のタスクを1回だけ出す */
+  // 分娩した・空胎に戻した・予定日が変わった牛の確認タスクは、自動で閉じる
+  tasks.forEach(t => { if (t.done || t.action !== '⚠ 予定日を過ぎています') return; const c = (cows || []).find(x => x.id === t.cowId);
+    if (!c || c.status !== 'pregnant' || c.dueDate !== t.dueRef) { t.done = true; t.doneAt = new Date().toISOString(); t.autoClosed = '分娩・空胎の記録があったため'; } });
+  (cows || []).forEach(cow => {
+    if (cow.status !== 'pregnant' || !cow.dueDate) return;
+    const d = addDays(cow.dueDate, 14); if (d > T || cow.dueDate < addDays(T, -120)) return;   // 何か月も前の予定日（記録ちがい）にはまとめて出さない
+    if (tasks.some(t => t.cowId === cow.id && t.action === '⚠ 予定日を過ぎています' && t.dueRef === cow.dueDate)) return;
+    tasks.push({ id: rid(), cowId: cow.id, date: d, action: '⚠ 予定日を過ぎています', dueRef: cow.dueDate, detail: `分娩予定日（${fmtDate(cow.dueDate)}）を14日過ぎても分娩の記録がありません。空胎でないか確認（空胎なら牛の画面の「実は空胎だった」）`, color: '#fb923c', priority: 'high', done: false });
   });
 }
 function closeEndedPregTasks() {
@@ -39781,7 +39817,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120270';
+const APP_BUILD = '2026120277';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -42349,7 +42385,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
   function chipSave(kind, L) { let o = {}; try { o = JSON.parse(_store.getItem('memoChips') || '{}') || {}; } catch (e) {} o[kind] = L; _store.setItem('memoChips', JSON.stringify(o)); try { window.save(); } catch (e) {} }
   const chipRedraw = kind => { if (kind === 'calv') window.nuiCV({}); else window.nuiAI({}); };
   function chipBlock(kind, sel, fn) {
-    const L = chipList(kind).filter(x => kind !== 'calv' || !['自然分娩', '自然', '介助', '難産', '帝王切開'].includes(x)); if (kind === 'calv' && !L.includes('ネグレクト')) L.push('ネグレクト');   /* ★ 12/04 */
+    const L = chipList(kind).filter(x => kind !== 'calv' || !['自然分娩', '自然', '介助', '難産', '帝王切開', '逆子'].includes(x)); if (kind === 'calv' && !L.includes('ネグレクト')) L.push('ネグレクト');   /* ★ 12/04 */
     if (CHED === kind) return `<div style="display:flex;flex-direction:column;gap:6px;margin-top:10px;">
       <div style="font-size:12px;color:#94a3b8;">ボタンの文字を直す・✕で消す・下で足す（ほかの端末にも同じボタンが出ます）</div>
       ${L.map((x, i) => `<div style="display:flex;gap:6px;"><input class="nui-in" style="flex:1;" value="${esc(x)}" aria-label="ボタン${i + 1}の文字" onchange="nuiChipEd('${kind}',${i},this.value)"><button class="nui-chip" style="flex:none;" aria-label="${esc(x)}を消す" onclick="nuiChipEd('${kind}',${i},null)">✕</button></div>`).join('')}
@@ -42557,6 +42593,16 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       <input class="nui-in" style="margin-top:6px;" placeholder="一覧にない種（手で入れる）" value="${esc(L.some(x => x.name === C.sire) ? '' : (C.sire || ''))}" onchange="nuiCV({sire:this.value.trim()})">
       ${li ? `<div style="font-size:11.5px;color:#94a3b8;margin-top:4px;">${md(li.date)} の授精の記録にも、この種を入れます</div>` : ''}</div>`;
   }
+  /* ★ 12/05：子の向き（失位）。逆子も失位の1つ。メモには「逆子」「失位:頭が横」のように入れる */
+  /* ★ 12/05：失位を種類ごとに（胎位・胎向・頭・前足・後ろ足）。[メモに入れる名前, ボタンの文字, まとまり] */
+  const CALV_MAL = [
+    ['逆子', '逆子（後ろ足から・尾位）', '向き'], ['尻から', '尻から（臀位）', '向き'], ['横向き', '横向き（横位）', '向き'],
+    ['上向き', '上下逆さま（背中が下）', '向き'], ['横倒し', '横倒し（側胎向）', '向き'],
+    ['頭が横', '頭が横に曲がる（側方屈曲）', '頭'], ['頭が下', '頭が下に曲がる（下方屈曲）', '頭'], ['頭が反る', '頭が背中側に反る（背方屈曲）', '頭'],
+    ['前膝曲がり', '前足の膝が曲がる（腕関節屈曲）', '前足'], ['肩曲がり', '前足が肩から後ろ（肩関節屈曲）', '前足'],
+    ['肘引っかかり', '肘が引っかかる（肘関節屈曲）', '前足'], ['前足が頭の上', '前足が頭の上（頭上位）', '前足'],
+    ['飛節曲がり', '飛節が曲がる（飛節屈曲）', '後ろ足'],
+    ['双子が一緒', '双子が一緒に出てきた', 'そのほか']];
   const CALV_EASE = [['自然分娩', '自然分娩'], ['介助', '介助'], ['難産', '難産'], ['帝王切開', '帝王切開']];   /* ★ 12/04：お産のようす（1つ選ぶ）。メモの先頭に入れて、あとで集計する */
   function vCalv() {
     const c = cowOf(S.cow), T = today();
@@ -42582,7 +42628,9 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
         ${calvSireBox(c, C, li)}
         <div class="nui-box"><label for="nui-tag" class="nui-lb">子牛の耳標</label><input id="nui-tag" class="nui-in" placeholder="あとでもOK" value="${esc(C.tag)}" oninput="S_nuiTag(this.value)"></div>
         <div class="nui-box"><div class="nui-lb">体格（1小〜5大）</div><div style="display:flex;gap:6px;">${sizes}</div></div>
-        <div class="nui-box"><div class="nui-lb">お産のようす</div><div style="display:flex;gap:6px;">${CALV_EASE.map(([v, l]) => `<button class="${chip(C.ease === v)}" style="flex:1;" onclick="nuiCV({ease:'${C.ease === v ? '' : v}'})">${l}</button>`).join('')}</div><div style="font-size:11px;color:#94a3b8;margin-top:6px;line-height:1.6;">介助＝お産を手伝った　難産＝介助で出ず、獣医か大人数で出した　帝王切開＝お腹を切って出した</div></div>
+        <div class="nui-box"><div class="nui-lb">お産のようす</div><div style="display:flex;gap:6px;">${CALV_EASE.map(([v, l]) => `<button class="${chip(C.ease === v)}" style="flex:1;" onclick="nuiCV({ease:'${C.ease === v ? '' : v}'})">${l}</button>`).join('')}</div><div style="font-size:11px;color:#94a3b8;margin-top:6px;line-height:1.6;">介助＝お産を手伝った　難産＝介助で出ず、獣医か大人数で出した　帝王切開＝お腹を切って出した</div>
+          <button class="${chip(!!C.malOn)}" style="width:100%;margin-top:8px;" onclick="nuiCVMalOn()">失位（子の向きがふつうでない）${C.malOn ? '' : ' ▼'}</button>
+          ${C.malOn ? `<div style="font-size:11px;color:#94a3b8;margin:8px 0 6px;">どんな失位？（いくつでも）</div>${['向き', '頭', '前足', '後ろ足', 'そのほか'].map(g => `<div style="font-size:11px;color:#64748b;margin:8px 0 4px;">${{ 向き: '子の向き', 頭: '頭', 前足: '前足', 後ろ足: '後ろ足（逆子のとき）', そのほか: 'そのほか' }[g]}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">${CALV_MAL.filter(x => x[2] === g).map(([v, l]) => `<button class="${chip((C.mal || []).includes(v))}" style="font-size:12px;" onclick="nuiCVMal('${v}')">${l}</button>`).join('')}</div>`).join('')}` : ''}</div>
         <details class="nui-box" ${C.chips.length || C.memo || CHED === 'calv' ? 'open' : ''}><summary style="cursor:pointer;font-size:13px;font-weight:700;">📝 そのほかのようす・メモ（なくてもOK） ▼</summary>
           ${chipBlock('calv', C.chips, 'nuiCVChip')}
           <input class="nui-in" style="margin-top:8px;" placeholder="そのほかのメモ" value="${esc(C.memo)}" oninput="S_nuiCMemo(this.value)"></details>
@@ -42596,6 +42644,9 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     if ('day' in o) { if (o.day === 0) C.date = today(); if (o.day === 1) C.date = addDays(today(), -1); }
     const sb = document.querySelector('#nui-scr .sb'), y = sb ? sb.scrollTop : 0; vCalv(); const sb2 = document.querySelector('#nui-scr .sb'); if (sb2) sb2.scrollTop = y;
   };
+  /* ★ 12/05：「失位」を押したときだけ、くわしい向きのボタンを出す。もう一度押すと閉じて、選んだものも消す */
+  window.nuiCVMalOn = function () { const C = S.calv; C.malOn = !C.malOn; if (!C.malOn) C.mal = []; nuiCV({}); };
+  window.nuiCVMal = function (x) { const C = S.calv, M = C.mal || []; C.mal = M.includes(x) ? M.filter(y => y !== x) : [...M, x]; nuiCV({}); };
   window.nuiCVChip = function (x) { const C = S.calv; C.chips = C.chips.includes(x) ? C.chips.filter(y => y !== x) : [...C.chips, x]; nuiCV({}); };
   window.nuiSaveCalv = function () {
     const C = S.calv, id = S.cow;
@@ -42607,7 +42658,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     const before = new Set(calves.map(x => x.id));
     $('cr-sex').value = C.sex;
     try { setCrSize(C.size); } catch (e) {}
-    const extra = [C.ease || '', ...C.chips.filter(x => x !== '胎盤停滞' && !CALV_EASE.some(([v]) => v === x)), C.kind === 2 ? '虚弱' : '', C.memo.trim()].filter(Boolean).join('・');
+    const extra = [C.ease || '', ...(C.malOn ? ((C.mal || []).length ? C.mal.map(v => v === '逆子' ? '逆子' : '失位:' + v) : ['失位']) : []), ...C.chips.filter(x => x !== '逆子').filter(x => x !== '胎盤停滞' && !CALV_EASE.some(([v]) => v === x)), C.kind === 2 ? '虚弱' : '', C.memo.trim()].filter(Boolean).join('・');
     const m = $('cr-memo'); m.value = (m.value || '') + extra;
     if (C.chips.includes('胎盤停滞')) { const rp = $('cr-rp'); if (rp) rp.checked = true; }
     if (C.twin) { $('cr-twin').checked = true; try { toggleCrTwin(); } catch (e) {} $('cr-sex2').value = C.sex2; }
@@ -42980,7 +43031,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     };
     const grp = (t, rows) => `<div style="font-size:12px;font-weight:900;color:#94a3b8;margin:16px 2px 6px;">${t}</div><div style="background:#1a1f2e;border:1px solid #2a3050;border-radius:12px;overflow:hidden;">${rows.join('')}</div>`;
     const sm = t => `<span style="font-size:11px;color:#94a3b8;">${t}</span>`;
-    return `<div style="font-size:12px;color:#94a3b8;margin:12px 2px 0;">${Y}年の成績です。行を押すと、くわしいところへ行きます。目標の数字を押すと、目標を変えられます。</div>
+    return `<div style="font-size:12px;color:#94a3b8;margin:12px 2px 0;">${Y}年の成績です。行を押すと、くわしいところへ行きます。目標の数字を押すと、目標を変えられます。</div>${_concFrom() ? `<div style="font-size:12px;color:#94a3b8;margin:4px 2px 0;">受胎率・初回授精の受胎率・受胎までの回数は、ツールを使い始めた ${fmtDate(_concFrom())} からの授精で数えています（それより前は、受胎しなかった授精の記録がないため）。</div>` : ''}${typeof _nrOn === 'function' && _nrOn() ? `<div style="font-size:12px;color:#94a3b8;margin:4px 2px 0;">ノンリターン法なので、授精から45日たっても再発情・授精し直しがなければ「受胎」として数えています（妊鑑で確かめた受胎率より少し高めに出ます）。</div>` : ''}
       <div style="display:flex;font-size:11px;color:#64748b;padding:8px 22px 0 12px;gap:4px;"><span style="flex:1;"></span><span>${Y}年</span><span style="width:64px;text-align:right;">目標</span><span style="width:50px;text-align:right;">前年</span></div>
       ${grp('💉 繁殖', [
         row('受胎率（全体）', 'conc', 'conc_all', 1, '%'),
