@@ -8915,13 +8915,13 @@ function _calvEaseRows() {
   const cnt = {}; L.forEach(r => cnt[r.cowId] = (cnt[r.cowId] || 0) + 1);
   return L.map(r => { par[r.cowId] = (par[r.cowId] || 0) + 1; const k = C.find(c => c.calvingRecordId === r.id);
     { const cw = cows.find(c => c.id === r.cowId), lac = cw && cw.lactation !== '' && cw.lactation != null ? +cw.lactation : NaN; if (Number.isFinite(lac) && lac > 0) par[r.cowId + '#'] = Math.max(par[r.cowId], lac - (cnt[r.cowId] - par[r.cowId])); else par[r.cowId + '#'] = par[r.cowId]; }   /* 産次：牛の「産次」から、この記録より後のお産の数を引く */
-    const m = String(r.memo || ''); return { r, cow: r.cowId, date: r.date, ease: _calvEaseOf(r), twin: !!r.twin || TW.has(r.id), par: par[r.cowId + '#'], sire: r.sire || (k && k.sire) || '', et: k ? k.insemType === 'et' : /ET/.test(m), ivf: _embIvfOf(k, r) === true, gest: k && k.insemDate && k.insemType === 'et' ? diffDays(r.date, k.insemDate) + 7 : k && k.insemDate ? diffDays(r.date, k.insemDate) : null, sex: r.sex || (k && k.sex) || '', size: +(r.sizeScore || r.size || (k && k.size)) || 0, still: /死産/.test(m) || (k && /死産/.test(k.deathMemo || '')), breech: /逆子/.test(m), neg: /ネグレクト/.test(m), damBreed: ((cows.find(c => c.id === r.cowId) || {}).breed) || '' }; });
+    const m = String(r.memo || ''); return { r, cow: r.cowId, date: r.date, ease: _calvEaseOf(r) || '自然分娩', assumed: !_calvEaseOf(r), twin: !!r.twin || TW.has(r.id), par: par[r.cowId + '#'], sire: r.sire || (k && k.sire) || '', et: k ? k.insemType === 'et' : /ET/.test(m), ivf: _embIvfOf(k, r) === true, gest: k && k.insemDate && k.insemType === 'et' ? diffDays(r.date, k.insemDate) + 7 : k && k.insemDate ? diffDays(r.date, k.insemDate) : null, sex: r.sex || (k && k.sex) || '', size: +(r.sizeScore || r.size || (k && k.size)) || 0, still: /死産/.test(m) || (k && /死産/.test(k.deathMemo || '')), breech: /逆子/.test(m), neg: /ネグレクト/.test(m), damBreed: ((cows.find(c => c.id === r.cowId) || {}).breed) || '' }; });
 }
 function calvEaseHTML(Y) {
   const A = _calvEaseRows(), E = _stEsc, KS = ['自然分娩', '介助', '難産', '帝王切開'];
   const box = t => `<div class="nui-card" style="padding:10px 12px;margin-bottom:10px;">${t}</div>`, sec = t => `<div class="st-sec" style="margin:18px 0 8px;color:#94a3b8;">${t}</div>`;
   const bar = (L) => { const k = L.filter(x => x.ease); if (!k.length) return '<span style="color:#94a3b8;">記録なし</span>'; const n = v => k.filter(x => x.ease === v).length, pc = v => Math.round(n(v) / k.length * 100);
-    return `${KS.map(v => n(v) ? `${v} <b>${n(v)}</b>（${pc(v)}%）` : '').filter(Boolean).join('　')}<span style="color:#94a3b8;">　記録 ${k.length}件${L.length > k.length ? `・ようすの記録なし ${L.length - k.length}件` : ''}</span>`; };
+    return `${KS.map(v => n(v) ? `${v} <b>${n(v)}</b>（${pc(v)}%）` : '').filter(Boolean).join('　')}<span style="color:#94a3b8;">　計 ${k.length}件${k.some(x => x.assumed) ? `（うち${k.filter(x => x.assumed).length}件は記録がないので自然分娩として数えています）` : ''}</span>`; };
   const tough = x => x.ease === '難産' || x.ease === '帝王切開', help = x => x.ease && x.ease !== '自然分娩';
   const line = (lab, L) => { const k = L.filter(x => x.ease); if (!k.length) return ''; const r = k.length ? Math.round(k.filter(help).length / k.length * 100) : null;
     return `<div style="display:flex;gap:8px;align-items:baseline;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.06);"><span style="flex:1;min-width:0;">${lab}</span><span class="nui-mono" style="font-weight:800;">${r == null ? '—' : r + '%'}</span><span style="font-size:11px;color:#94a3b8;width:86px;text-align:right;">${k.length ? `${k.filter(help).length}/${k.length}件` : 'ようすの記録なし'}</span></div>`; };
@@ -28627,8 +28627,21 @@ function _askMarkCalfCertsAfterPrint() {
     }, 1200);
     return;
   }
-  const ids = (window._calfCertCalfIds || []).filter(id => { const c = calves.find(x => x.id === id); return c && !c.authCertIssued; });
-  if (!ids.length) return;
+  let ids = (window._calfCertCalfIds || []).filter(id => { const c = calves.find(x => x.id === id); return c && !c.authCertIssued; });
+  /* ★ 12/05：授精簿から印刷したとき（子牛タブからでないとき）は、何も「発行済み」にならず一覧に残っていた。
+     印刷した授精簿の行に印を付けて、その授精で生まれた子牛も発行済みにする */
+  if (!ids.length) {
+    const R = (window._lastCertRows || []).slice(); window._lastCertRows = [];
+    if (!R.length) return;
+    const cids = (window._cpCalvesForRows ? window._cpCalvesForRows(R) : []).filter(id => { const c = calves.find(x => x.id === id); return c && !c.authCertIssued; });
+    setTimeout(async () => {
+      if (!await appConfirm(`印刷できましたか？\n「はい」で ${R.length}枚を「授精証明書 発行済み」にします。${cids.length ? `\n（生まれている子牛 ${cids.length}頭も発行済みになります）` : ''}`)) return;
+      const d = today(); R.forEach(r => _setInsemCertAt(r.src, r.idx, d));
+      cids.forEach(id => { const c = calves.find(x => x.id === id); if (c) c.authCertIssued = d; });
+      save(); try { renderInsemBook(); } catch (e) {} try { renderCalves(); } catch (e) {}
+    }, 1200);
+    return;
+  }
   setTimeout(() => {
     if (!confirm(`子牛タブで選んだ ${ids.length}頭を「授精証明書 発行済み」にしますか？`)) return;
     const d = today();
@@ -39768,7 +39781,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120268';
+const APP_BUILD = '2026120270';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -41570,7 +41583,9 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
         .map(r => ({ key: r._src + ':' + r._idx, row: r, ai: [r], c: null, ins: true }));
     }
     if (tab === 'ai') {
-      const L = calves.filter(c => c.status !== 'dead' && (done ? c.authCertIssued && (String(c.authCertIssued) >= yAgo() || (c.dob || '') >= yAgo()) : calfNeedsCert(c)));
+      /* ★ 12/05：授精簿から印刷して「発行済み」にした行（certAt）の子も、発行済みとして数える */
+      const rowIss = c => { const r = cpRowOf(c, B); return r && r.certAt ? r.certAt : ''; };
+      const L = calves.filter(c => c.status !== 'dead' && (done ? (c.authCertIssued || rowIss(c)) && (String(c.authCertIssued || rowIss(c)) >= yAgo() || (c.dob || '') >= yAgo()) : calfNeedsCert(c) && !rowIss(c)));
       return L.sort((a, b) => (a.dob || '').localeCompare(b.dob || '') || _tagCmpAsc(a, b)).map(c => ({ key: c.id, c, row: cpRowOf(c, B), ai: cpAiRows(c, B), et: cpIsEtCalf(c) }));
     }
     if (tab === 'req') {   // ほかの術者が授精した子：その人に証明書を送ってもらう
@@ -41666,7 +41681,8 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     const n = CP.sel.size, blank = CP.tab === 'ai' && !CP.done ? cpBlank().length : 0;
     return `${blank ? `<button onclick="nuiCpFill()" style="width:100%;height:42px;border-radius:10px;border:1.5px solid #b45309;background:#1a0f00;color:#fbbf24;font-size:14px;font-weight:700;margin-bottom:8px;font-family:inherit;cursor:pointer;">No. を続き番号で入れる（${blank}か所）</button>` : ''}
       <button id="cp-print" onclick="nuiCpPrint()" ${n ? '' : 'disabled'} style="width:100%;height:52px;border-radius:12px;border:none;background:${n ? '#16a34a' : '#1e2333'};color:${n ? '#fff' : '#64748b'};font-size:17px;font-weight:900;font-family:inherit;cursor:${n ? 'pointer' : 'default'};">📄 ${n ? n + '枚を印刷する' : '印刷するものを選んでください'}</button>
-      <div style="font-size:11px;color:#64748b;text-align:center;margin-top:6px;">${CP.done ? '発行済みのものをもう一度印刷できます' : CP.tab === 'egg' ? '選んだ胚の受精卵証明書を印刷します' : '印刷すると発行済みになり、この一覧から消えます'}</div>`;
+      <div style="font-size:11px;color:#64748b;text-align:center;margin-top:6px;">${CP.done ? '発行済みのものをもう一度印刷できます' : CP.tab === 'egg' ? '選んだ胚の受精卵証明書を印刷します' : '印刷すると発行済みになり、この一覧から消えます'}</div>
+      ${!CP.done && n && (CP.tab === 'ai' || CP.tab === 'et') ? `<button onclick="nuiCpMarkSel()" style="width:100%;height:40px;margin-top:8px;border-radius:10px;border:1px solid #2a3050;background:transparent;color:#cbd5e1;font-size:13px;font-weight:700;font-family:inherit;cursor:pointer;">もう出したので、印刷しないで発行済みにする（${n}件）</button>` : ''}`;
   }
   function cpBlank() {   // 番号が空の授精簿の行（同じ行は1回）
     const seen = new Set(), out = [];
@@ -41804,6 +41820,16 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     try { await navigator.clipboard.writeText(txt); ok = true; } catch (e) {}
     if (!ok) { try { const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select(); ok = document.execCommand('copy'); t.remove(); } catch (e) {} }
     appAlert((ok ? 'コピーしました。LINEやメールに貼り付けて送ってください。\n\n' : 'コピーできませんでした。下の文を長押しでコピーしてください。\n\n') + txt);
+  };
+  window._cpCalvesForRows = rows => { const B = cpBook(); return calves.filter(c => { const r = cpRowOf(c, B); return r && rows.some(x => x.src === r._src && +x.idx === +r._idx); }).map(c => c.id); };
+  /* ★ 12/05：紙で出した・前に出したなど、印刷しないで「発行済み」にする（選んだものまとめて） */
+  window.nuiCpMarkSel = async function () {
+    const ks = [...CP.sel]; if (!ks.length) return;
+    if (!await appConfirm(`選んだ ${ks.length}件を、印刷しないで「発行済み」にして一覧から消しますか？\n（もう紙で出したもの用。あとで「発行済みを見る」から「まだに戻す」もできます）`)) return;
+    const d = today();
+    ks.forEach(k => { if (((CP.tab === 'ai' && aiCertOnInsem()) || (CP.tab === 'et' && etCertOnEt())) && String(k).includes(':')) { const [src, i] = String(k).split(':'); _setInsemCertAt(src, +i, d); }
+      else { const c = calves.find(x => x.id === k); if (c) { if (CP.tab === 'ai') c.authCertIssued = d; else c.etCertIssued = d; } } });
+    CP.sel = new Set(); save(); try { renderCalves(); } catch (e) {} vCert(true);
   };
   window.nuiCpMark = async function (k) {
     if (!await appConfirm('この子牛を「発行済み」にして、一覧から消しますか？')) return;
@@ -42556,7 +42582,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
         ${calvSireBox(c, C, li)}
         <div class="nui-box"><label for="nui-tag" class="nui-lb">子牛の耳標</label><input id="nui-tag" class="nui-in" placeholder="あとでもOK" value="${esc(C.tag)}" oninput="S_nuiTag(this.value)"></div>
         <div class="nui-box"><div class="nui-lb">体格（1小〜5大）</div><div style="display:flex;gap:6px;">${sizes}</div></div>
-        <div class="nui-box"><div class="nui-lb">お産のようす</div><div style="display:flex;gap:6px;">${CALV_EASE.map(([v, l]) => `<button class="${chip(C.ease === v)}" style="flex:1;" onclick="nuiCV({ease:'${C.ease === v ? '' : v}'})">${l}</button>`).join('')}</div><div style="font-size:11px;color:#94a3b8;margin-top:6px;line-height:1.6;">介助＝お産を手伝った　難産＝引っぱっても出なかった　帝王切開＝お腹を切って出した</div></div>
+        <div class="nui-box"><div class="nui-lb">お産のようす</div><div style="display:flex;gap:6px;">${CALV_EASE.map(([v, l]) => `<button class="${chip(C.ease === v)}" style="flex:1;" onclick="nuiCV({ease:'${C.ease === v ? '' : v}'})">${l}</button>`).join('')}</div><div style="font-size:11px;color:#94a3b8;margin-top:6px;line-height:1.6;">介助＝お産を手伝った　難産＝介助で出ず、獣医か大人数で出した　帝王切開＝お腹を切って出した</div></div>
         <details class="nui-box" ${C.chips.length || C.memo || CHED === 'calv' ? 'open' : ''}><summary style="cursor:pointer;font-size:13px;font-weight:700;">📝 そのほかのようす・メモ（なくてもOK） ▼</summary>
           ${chipBlock('calv', C.chips, 'nuiCVChip')}
           <input class="nui-in" style="margin-top:8px;" placeholder="そのほかのメモ" value="${esc(C.memo)}" oninput="S_nuiCMemo(this.value)"></details>
