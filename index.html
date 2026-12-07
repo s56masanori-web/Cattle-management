@@ -4579,7 +4579,7 @@ function syncRecipientPlaceholders() {
     const rec = tasks.filter(r => r !== t && t.etRecipients.includes(r.cowId) && r.date === t.date && String(r.action || '').includes('CIDR'));
     if (!rec.length) return;
     const allDone = rec.every(r => r.done);
-    if (allDone && !t.done) { t.done = true; t.doneAt = new Date().toISOString(); t._autoDone = true; }
+    if (allDone && !t.done && !t._undoneAt) { t.done = true; t.doneAt = new Date().toISOString(); t._autoDone = true; }
     else if (!allDone && t.done && t._autoDone) { t.done = false; t.doneAt = null; delete t._autoDone; }
   });
 }
@@ -4587,7 +4587,7 @@ function syncRecipientPlaceholders() {
 // （タスクのチェック→記録画面で保存したあと、もう一度チェックし直さなくていいように）
 function syncInsemTasks() {
   tasks.forEach(t => {
-    if (t.done) return;
+    if (t.done || t._undoneAt) return;   // ★ 12/07：自分でチェックを外した予定は、自動で済にしない
     const act = String(t.action || '');
     const isAi = act === '人工授精（AI）' || act === '発情確認・AI実施';
     const isEt = act === '胚移植（ET）' || act.startsWith('胚移植（ET）');
@@ -4615,7 +4615,7 @@ function ensureSanshitsuTasks() {
     const inRoom = _isMaternity(loc);
     const t = tasks.find(x => x.cowId === c.id && x.action === '🏠 産室移動' && x.date >= addDays(c.dueDate, -60) && x.date <= addDays(c.dueDate, 10));
     if (t && !t.done) { const m = String(t.detail || '').match(/の(\d+)日前/), want = c.twin ? _sd + 10 : _sd; if (m && +m[1] !== want && t.date === addDays(c.dueDate, -(+m[1]))) { t.date = addDays(c.dueDate, -want); t.detail = t.detail.replace(/の\d+日前/, `の${want}日前`); ch = true; } }   /* ★ 12/03：設定の日数が変わったら、自動で作った予定（手で日付を変えていないもの）の日付も合わせる */
-    if (t) { if (!t.done && inRoom) { t.done = true; t.doneAt = new Date().toISOString(); t._autoDone = true; ch = true; } return; }
+    if (t) { if (!t.done && !t._undoneAt && inRoom) { t.done = true; t.doneAt = new Date().toISOString(); t._autoDone = true; ch = true; } return; }
     tasks.push({ id: 'san_' + c.id + '_' + c.dueDate, cowId: c.id, date: mv, action: '🏠 産室移動', detail: `分娩予定日（${fmtDate(c.dueDate)}）の${c.twin ? _sd + 10 : _sd}日前`, color: '#a78bfa', priority: 'high',
       done: inRoom, ...(inRoom ? { doneAt: new Date().toISOString(), _autoDone: true } : {}), timeOfDay: '' });
     ch = true;
@@ -16828,7 +16828,7 @@ function reconcileCow(c) {
       if (t.cowId !== c.id || t.done || (t.action !== '分娩予定' && t.action !== '🏠 産室移動')) return;
       // 予定日の前100日〜予定日後60日の間に分娩・流産があれば、その妊娠は終わっている
       const hit = ends.find(d => d && diffDays(t.date, d) <= 100 && diffDays(d, t.date) <= 60);
-      if (hit) { t.done = true; t.doneAt = t.doneAt || new Date().toISOString(); t.autoClosed = '分娩・流産済み'; changed = true; }
+      if (hit && !t._undoneAt) { t.done = true; t.doneAt = t.doneAt || new Date().toISOString(); t.autoClosed = '分娩・流産済み'; changed = true; }
     });
   }
   return changed;
@@ -32014,7 +32014,7 @@ function closeStalePregTasks() {
     const neg = res.some(e => e.type === 'preg_negative');
     // 1回目の「妊娠鑑定」（2回目・3回目の「再妊娠鑑定」ではない）は、その授精の結果がもう入っていれば終わり
     const firstDone = t.action === '妊娠鑑定' && res.length > 0;
-    if (later || neg || firstDone) { t.done = true; t.doneAt = t.doneAt || new Date().toISOString(); t.autoClosed = later ? (nextIns !== '9999' && nextIns <= today() ? 'そのあと授精・移植したため' : '再発情が来たため') : neg ? '陰性が出たため' : '結果が入っているため'; t._mt = Date.now(); }
+    if ((later || neg || firstDone) && !t._undoneAt) { t.done = true; t.doneAt = t.doneAt || new Date().toISOString(); t.autoClosed = later ? (nextIns !== '9999' && nextIns <= today() ? 'そのあと授精・移植したため' : '再発情が来たため') : neg ? '陰性が出たため' : '結果が入っているため'; t._mt = Date.now(); }
   });
 }
 
@@ -32059,7 +32059,7 @@ function syncNonReturn() {
     const ended = ev.some(e => e.date > ins.date && ((['estrus', 'heat', 'estrus_et'].includes(e.type) && diffDays(e.date, ins.date) >= 5) || e.type === 'preg_negative' || e.type === 'abortion' || e.type === 'miscarriage'));
     if (ended) {
       const hd = ev.filter(e => e.date > ins.date && ['estrus', 'heat', 'estrus_et'].includes(e.type)).map(e => e.date).sort()[0];
-      if (hd) tasks.forEach(t => { if (!t.done && t.cowId === cow.id && /再発情確認/.test(t.action || '') && t.date > ins.date) { t.done = true; t.doneAt = new Date().toISOString(); t.autoClosed = '再発情が来たため'; } });
+      if (hd) tasks.forEach(t => { if (!t.done && !t._undoneAt && t.cowId === cow.id && /再発情確認/.test(t.action || '') && t.date > ins.date) { t.done = true; t.doneAt = new Date().toISOString(); t.autoClosed = '再発情が来たため'; } });
       if (cow._nr) { if (cow.status === 'pregnant') { cow.status = 'open'; cow.dueDate = null; cow.twin = false; } dropDue(cow.id); delete cow._nr; } return; }
     // 妊鑑で妊娠とした牛はそのまま（その妊娠よりあとに授精し直していれば書きかえる）
     if (cow.status === 'pregnant' && !cow._nr && cow.dueDate && ins.date <= addDays(cow.dueDate, -270)) return;
@@ -32078,7 +32078,7 @@ function syncNonReturn() {
      分娩予定日を14日過ぎても分娩の記録がない妊娠中の牛に、確認のタスクを1回だけ出す */
   // 分娩した・空胎に戻した・予定日が変わった牛の確認タスクは、自動で閉じる
   tasks.forEach(t => { if (t.done || t.action !== '⚠ 予定日を過ぎています') return; const c = (cows || []).find(x => x.id === t.cowId);
-    if (!c || c.status !== 'pregnant' || c.dueDate !== t.dueRef) { t.done = true; t.doneAt = new Date().toISOString(); t.autoClosed = '分娩・空胎の記録があったため'; } });
+    if ((!c || c.status !== 'pregnant' || c.dueDate !== t.dueRef) && !t._undoneAt) { t.done = true; t.doneAt = new Date().toISOString(); t.autoClosed = '分娩・空胎の記録があったため'; } });
   (cows || []).forEach(cow => {
     if (cow.status !== 'pregnant' || !cow.dueDate) return;
     const d = addDays(cow.dueDate, 14); if (d > T || cow.dueDate < addDays(T, -120)) return;   // 何か月も前の予定日（記録ちがい）にはまとめて出さない
@@ -32103,7 +32103,7 @@ function closeEndedPregTasks() {
     const abo = evs.filter(e => e.type === 'abortion' || e.type === 'miscarriage').map(e => e.date)
       .some(d => d && diffDays(due, d) <= 290 && d <= due && d <= today()
         && !evs.some(e => ['ai_done', 'et_done', 'estrus_ai'].includes(e.type) && e.date > d));   // 流産のあと授精し直した妊娠の予定は消さない
-    if (calv || abo) { t.done = true; t.doneAt = t.doneAt || new Date().toISOString(); t.autoClosed = calv ? '分娩済み' : '流産済み'; changed = true; }
+    if ((calv || abo) && !t._undoneAt) { t.done = true; t.doneAt = t.doneAt || new Date().toISOString(); t.autoClosed = calv ? '分娩済み' : '流産済み'; changed = true; }
   });
   return changed;
 }
@@ -32159,7 +32159,7 @@ function syncHeiferTasks() {
     let hold = false; try { hold = typeof activeHold === 'function' && !!activeHold(c); } catch (e) {}
     const mine = tasks.filter(t => t.cowId === c.id && (t.action === _HF_A1 || t.action === _HF_A2));
     if (!heifer || insem || hold || ['pregnant', 'program', 'donor'].includes(c.status)) {
-      mine.forEach(t => { if (!t.done) { t.done = true; t.doneAt = new Date().toISOString(); t.autoClosed = '授精・分娩などの記録があったため'; } }); return;
+      mine.forEach(t => { if (!t.done && !t._undoneAt) { t.done = true; t.doneAt = new Date().toISOString(); t.autoClosed = '授精・分娩などの記録があったため'; } }); return;
     }
     const from = _heiferFrom(c); if (!from) return;
     const late = addDays(from, 30), m = +c.firstAiMonths > 0 ? +c.firstAiMonths : _heiferAge(c.breed);
@@ -39999,7 +39999,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120292';
+const APP_BUILD = '2026120293';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -40377,7 +40377,7 @@ function syncCalfFlagTasks() {
       const id = `${key}_${c.id}`, t = tasks.find(x => x.id === id);
       const gone = c.status === 'dead' || c.deathDate || c.shipDate;
       if (t) {
-        if (!t.done && c[flag]) { t.done = true; t.doneAt = new Date().toISOString(); changed = true; }
+        if (!t.done && !t._undoneAt && c[flag]) { t.done = true; t.doneAt = new Date().toISOString(); changed = true; }
         else if (!t.done && gone) { tasks = tasks.filter(x => x.id !== id); changed = true; }
         return;
       }
@@ -41085,11 +41085,23 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     if (/人工授精|AI実施|授精/.test(a) && !/ドナー|採卵/.test(a)) return ['記録', '#4ade80', `nuiRec('${id}','ai')`];
     return '';
   }
+  /* ★ 2026/12/07：済にした妊娠鑑定の ✓ を押したら、結果（＋・−・？保留）を取り消して「まだ」に戻す（授精簿で同じボタンをもう一度押したときと同じ処理） */
+  window.nuiPregUndo = async function (tid) {
+    const t = tasks.find(x => x.id === tid); if (!t) return;
+    const lb = { positive: '＋（陽性）', negative: '−（陰性）', unclear: '？保留', twin: '＋（双子）' }[t.pregResult] || '済';
+    if (!await appConfirm(`${t.cowId} ${nm(t.cowId) || ''} の妊鑑「${lb}」を取り消して、まだに戻しますか？`, { ok: '取り消す' })) return;
+    if (t.pregResult === 'unclear' || !t.insemDate) {
+      t.done = false; delete t.pregResult; delete t.pregResultDate; t.doneAt = null; t._mt = Date.now(); t._undoneAt = t._mt;
+      if (t.insemDate) tasks = tasks.filter(x => !(x.cowId === t.cowId && !x.done && x.insemDate === t.insemDate && x !== t && (x.pregRecheckOf === 'unclear' || (x.holdCidr && x.holdCidr.ins === t.insemDate))));   // 保留で出した再確認・CIDRの予定も消す
+      save(); renderAll(); return;
+    }
+    clearPregFromInsemBook(t.cowId, t.insemDate);
+  };
   function taskRow(t, showDate) {
     const done = !!(t.done || t.pregResult);
     const isPreg = /妊娠鑑定/.test(t.action || '');
     const g = goFor(t);
-    const ck = isPreg && !done ? `nuiPreg('${jsq(t.cowId)}')` : isPreg ? '' : `toggleTask('${jsq(t.id)}')`;
+    const ck = isPreg && !done ? `nuiPreg('${jsq(t.cowId)}')` : isPreg ? `nuiPregUndo('${jsq(t.id)}')` : `toggleTask('${jsq(t.id)}')`;   // ★ 12/07：済の妊鑑も ✓ を押せば取り消せる
     const _tk = cowOf(t.cowId) ? null : taskCalfOf(t.cowId, t.calfId);
     const open = isPreg && cowOf(t.cowId) ? `openPregTaskIb('${jsq(t.id)}')` : cowOf(t.cowId) ? `showCowDetail('${jsq(t.cowId)}')` : _tk ? `showCalfStory('${jsq(_tk.id)}')` : `openCowQuickView('${jsq(t.cowId)}','${jsq(t.date)}')`;
     let sub = String(t.detail || '').replace(/<[^>]*>/g, '');
