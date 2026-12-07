@@ -4464,6 +4464,42 @@ function _pregLastUnclear(cowId, ins) {
   return tasks.filter(t => t.cowId === cowId && t.done && t.pregResult === 'unclear' && t.insemDate === ins && t.pregResultDate)
     .map(t => t.pregResultDate).sort().pop() || null;
 }
+/* ★ 2026/12/07（小原農場だけ）：妊鑑を「？保留」にしたとき、CIDRを入れるか選べる。
+   入れる → 次の妊鑑日の9日前（CIDRプログラム開始（AI用）D0 の日程で、次の妊鑑日がちょうどPGの日＝D9 になる）に「CIDR挿入（？保留）」。
+            妊娠しているかもしれないので、挿入の日は PG も E2 も打たない（CIDRだけ）。
+   次の妊鑑で ＋ → CIDRを抜いて終わり。 − → その日にPG（D9）→ 翌日CIDR抜去（D10）→ E2（D11）→ AI（D12）。AI・ETどちらの授精でも */
+function _holdCidrOn() { const C = window.FARM_CFG || {}; if (typeof _nrOn === 'function' && _nrOn()) return false; return C.pregHoldCidr !== undefined ? !!C.pregHoldCidr : C.farmId === 'obara'; }
+async function _holdCidrAsk(cowId, ins, nx) {
+  const cow = cows.find(c => c.id === cowId); if (!cow) return;
+  const base = _pregBase(cow, ins); let d = addDays(nx.d, -9); const td = today(); if (d < td) d = td;
+  const ok = await appConfirm(`${cowId} ${cowDisplayName(cowId) || ''}：次の妊鑑は ${fmtDate(nx.d)}（${nx.label}）です。\nそれまでにCIDRを入れておきますか？\n\n入れる → ${fmtDate(d)} にCIDR挿入（妊娠しているかもしれないので PG・E2 は打たない）。\n${fmtDate(nx.d)} の妊鑑で ＋ならCIDRを抜いて終わり、−ならその日にPG → 翌日CIDR抜去 → E2 → AI。`, { ok: 'CIDRを入れる', cancel: '入れない' });
+  if (!ok) return;
+  const id = `phc_${cowId}_${ins}`;
+  tasks = tasks.filter(t => t.id !== id);
+  tasks.push({ id, cowId, date: d, action: 'CIDR挿入（？保留）', detail: `妊鑑「？保留」のため。妊娠しているかもしれないので PG・E2 は打たず、CIDRだけ入れる。${fmtDate(nx.d)} の妊鑑で ＋ならCIDRを抜いて終わり／−ならその日にPG → 翌日CIDR抜去 → E2 → AI`,
+    color: '#60a5fa', priority: 'high', done: false, timeOfDay: '', holdCidr: { ins, check: nx.d } });
+  const rc = tasks.find(t => t.cowId === cowId && !t.done && /妊娠鑑定/.test(String(t.action || '')) && t.insemDate === ins);
+  if (rc && !/CIDR入り/.test(rc.detail || '')) rc.detail = (rc.detail || '') + '　★CIDR入り：＋ならCIDR抜去で終わり／−ならPGから続ける';
+  save(); renderAll();
+}
+// 妊鑑の結果が出たら、？保留で入れたCIDRの続きを作る（_pregApplyResult から呼ぶ）
+function _holdCidrFollow(cow, ins, isPositive, pregDate) {
+  if (!cow || !ins) return;
+  const ht = tasks.find(t => t.cowId === cow.id && t.holdCidr && t.holdCidr.ins === ins && !t.holdCidr.followed);
+  if (!ht) return;
+  if (!ht.done) { tasks = tasks.filter(t => t !== ht); setTimeout(() => appAlert('「CIDR挿入（？保留）」が済になっていなかったので、CIDRは入っていないとして、続きの予定は作りませんでした。入れていた場合は、手でCIDR抜去などの予定を入れてください。'), 400); return; }
+  ht.holdCidr.followed = isPositive ? 'pos' : 'neg';
+  const rid = () => Math.random().toString(36).slice(2);
+  if (isPositive) {
+    tasks.push({ id: rid(), cowId: cow.id, date: pregDate, action: 'CIDR抜去', detail: '妊娠＋なので、？保留のときに入れたCIDRを抜いて終わり（PGは打たない）', color: '#4ade80', priority: 'high', done: false, timeOfDay: '' });
+  } else {
+    const start = addDays(pregDate, -9);   // 今日を D9（PG）にそろえる
+    generateSchedule('cidr_ai', start, cow.id).filter(x => x.day >= 9).forEach(x => { if (!tasks.some(t => t.cowId === cow.id && !t.done && t.action === x.action && t.date === x.date)) tasks.push({ ...x, id: rid(), detail: x.detail + '（？保留で入れたCIDRの続き）' }); });
+    cow.events = cow.events || [];
+    if (!cow.events.some(e => e.type === 'cidr_ai_start' && e.date === ht.date)) cow.events.push({ type: 'cidr_ai_start', date: ht.date, memo: '？保留のときに入れたCIDR（妊鑑−のため続き）' });
+    if (cow.status !== 'pregnant') cow.status = 'program';
+  }
+}
 function recordPregUnclear(cowId, taskId) {
   const cow = cows.find(c => c.id === cowId); const t = tasks.find(x => x.id === taskId);
   if (!cow || !t) return;
@@ -4480,6 +4516,7 @@ function recordPregUnclear(cowId, taskId) {
     if (!tasks.some(x => x.id === id)) tasks.push({ id, cowId, date: nx.d, day: nx.st || 0, action: '妊娠鑑定',
       detail: `？保留の再確認（${nx.label}） (${isEt ? 'ET' : 'AI'}日:${fmtDate(ins)})`, color: '#f59e0b', priority: 'high',
       done: false, timeOfDay: '', insemDate: ins, pregStage: nx.st || 60, pregRecheckOf: 'unclear' });
+    if (_holdCidrOn()) setTimeout(() => _holdCidrAsk(cowId, ins, nx), 300);
   }
   save(); renderAll();
   const pp = document.getElementById('page-preg');
@@ -6777,6 +6814,7 @@ function _pregApplyResult(cow, insemDate, isPositive, isTwin, pregDate, result, 
   // 済みにした妊鑑予定の結果表示をそろえる（同じ授精の済みの妊鑑にも結果を付ける）
   // 同じ日に押し直したときは付け直す（前の段階の妊鑑の結果＝30日で陽性 などは、そのまま残す）
   if (insemDate) tasks.forEach(t => { if (t.cowId === cowId && t.done && isThisInsem(t) && (!t.pregResult || t.pregResultDate === pregDate)) { t.pregResult = res; t.pregResultDate = pregDate; } });
+  try { _holdCidrFollow(cow, insemDate, isPositive, pregDate); } catch (e) { console.error('holdCidr', e); }   // ★ 12/07
   return cow.dueDate;
 }
 function recordPreg(cowId, taskId, result) {
@@ -6994,10 +7032,10 @@ function cowCalvingIntervalText(cow) {
   return p.length ? `<div class="nui-cc-key" style="font-size:12px;color:var(--muted);">📏 分娩間隔 ${p.join(' ・ ')}</div>` : '';
 }
 // タグの札の色（同じタグはいつも同じ色）。個体カードを描くときに使うので、ここで先に決めておく
-// ★ 2026/11/22：タグの色を選べる（黄・赤・水・紫・白）。選んでいないタグは今までどおり名前から自動で決まる色
-const TAG_COLORS = { y: ['黄', '#fbbf24', '#1f1600'], r: ['赤', '#f87171', '#2a0f0f'], b: ['水', '#22d3ee', '#06232a'], p: ['紫', '#c4a5f5', '#1c1230'], w: ['白', '#e2e8f0', '#1e2333'] };   // ★ 12/07：紫（自動で付く色と同じ）を足した
+// ★ 2026/11/22：タグの色を選べる（黄・赤・水・緑・紫・白）。選んでいないタグは今までどおり名前から自動で決まる色
+const TAG_COLORS = { y: ['黄', '#fbbf24', '#1f1600'], r: ['赤', '#f87171', '#2a0f0f'], b: ['水', '#22d3ee', '#06232a'], g: ['緑', '#4ade80', '#0d2a1a'], p: ['紫', '#c4a5f5', '#1c1230'], w: ['白', '#e2e8f0', '#1e2333'] };   // ★ 12/07：緑も   // ★ 12/07：紫（自動で付く色と同じ）を足した
 // 色ごとにまとめて並べる順（黄→赤→水→白→色を選んでいないもの）
-function tagColorRank(t) { const k = tagColorOf(t); return k ? ['y', 'r', 'b', 'p', 'w'].indexOf(k) : 9; }
+function tagColorRank(t) { const k = tagColorOf(t); return k ? ['y', 'r', 'b', 'g', 'p', 'w'].indexOf(k) : 9; }
 function sortTagsByColor(list, cnt) { return list.slice().sort((a, b) => tagColorRank(a) - tagColorRank(b) || (cnt ? (cnt[b] || 0) - (cnt[a] || 0) : 0) || a.localeCompare(b, 'ja')); }
 function tagColorOf(t) { try { return ((typeof farmTargets !== 'undefined' && farmTargets._tagColors) || {})[t] || ''; } catch (e) { return ''; } }
 function nuiTagStyle(t) {
@@ -7064,7 +7102,8 @@ function renderCowList() {
     if (cowQueryMatch(search, { id: c.id, name, nationalId })) return true;
     // 🏷 タグでも探す（ストーリーで付けたタグ。一部の文字でも当たる）
     const q = search.replace(/^[#＃🏷\s]+/, '').toLowerCase();
-    return !!q && (c.tags || []).some(t => String(t).toLowerCase().includes(q));
+    let at = []; try { at = _cowAutoTags(c); } catch (e) {}   // ★ 12/07：記録から自動で付くタグでも探す
+    return !!q && [...(c.tags || []), ...at].some(t => String(t).toLowerCase().includes(q));
   }) : cows.filter(c => c.status !== 'retired');
 
   // 品種サマリーボタンを生成
@@ -7479,7 +7518,10 @@ function renderCowList() {
       // ★ 2026/11/28：妊娠中でない経産牛は「最終分娩日（分娩後◯日）」を出す（空胎の牛は日数を色分け）
       else if (openDays !== null && openDays >= 0) { const _op = cow.status === 'open' && !isPregWaiting; _key = `<div class="nui-cc-key">🐄 最終分娩 <b>${fmtDate(cow.calvingDate)}</b> <span style="color:var(--muted);">（分娩後</span><b style="color:${_op && openDays > 90 ? 'var(--danger)' : _op && openDays > 60 ? 'var(--warn)' : 'var(--text)'};">${openDays}日</b><span style="color:var(--muted);">）</span>${_op && nextEstrusLabel ? ' ・ ' + nextEstrusLabel.replace(/<\/?div[^>]*>/g, '') : ''}</div>`; }
       return `<div class="cow-card nui-cc" data-cowid="${cow.id}" style="${cardStyle}cursor:pointer;" onclick="cowCardClick('${cow.id}')">
-        ${(cow.tags || []).length ? `<div class="nui-tags nui-tags-top" onclick="event.stopPropagation()">${sortTagsByColor(cow.tags).map(t => `<button class="nui-tagc" style="${nuiTagStyle(t)}" onclick="nuiTagFilter('${String(t).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;')}')">🏷 ${_stEsc(t)}</button>`).join('')}</div>` : ''}
+        ${(() => { /* ★ 12/07：記録から自動で付くタグ（ネグレクト・後産停滞など）も、カードの上に出す。手で付けたタグと同じ見た目で、名前の前に「自動」の印 */
+          let at = []; try { at = _cowAutoTags(cow).filter(t => !(cow.tags || []).includes(t)); } catch (e) {}
+          const all = [...sortTagsByColor(cow.tags || []).map(t => [t, false]), ...at.map(t => [t, true])];
+          return all.length ? `<div class="nui-tags nui-tags-top" onclick="event.stopPropagation()">${all.map(([t, au]) => `<button class="nui-tagc" style="${nuiTagStyle(t)}${au ? 'border-style:dashed;' : ''}" ${au ? 'title="記録から自動で付いたタグ"' : ''} onclick="nuiTagFilter('${String(t).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;')}')">🏷 ${_stEsc(t)}${au ? '<span style="font-size:10px;opacity:.75;margin-left:3px;">自動</span>' : ''}</button>`).join('')}</div>` : ''; })()}
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
           <div class="nui-cc-name"><span class="cow-id">${cow.id}</span><span style="font-size:15px;font-weight:700;">${cowName}</span>${(() => { const m = getMasterCow(cow.id); const d = String((m && m.nationalId) || cow.nationalId || '').replace(/\D/g, ''); return d.length >= 5 ? ` <span class="nui-nid">${d.slice(-5, -1)}-${d.slice(-1)}</span>` : ''; })()}${breedBadge}${roleBadge}${abortionRiskBadge(cow.id)}</div>
           ${(() => { const t = String(displayStatus || ''), m = t.match(/^([^（(<]+)[（(](.+)[）)]$/); return `<div class="nui-cc-st"><span style="white-space:nowrap;"><span class="cow-status-dot ${displayDot}"></span>${m ? m[1] : t}</span>${m ? `<div style="font-size:11px;color:var(--muted);">${m[2].replace(/^授精可能[:：]\s*/, '授精可能 ').replace(/\d{4}\//, '')}</div>` : ''}</div>`; })()}
@@ -8178,7 +8220,7 @@ function buildCowStory(cowId) {
     // ★ 2026/11/26：移植の黄体（あとからでも入れられる）
     if (ins.isEt && !ins.donorAI && !isRetired && typeof _isObaraFarm === 'function' && _isObaraFarm()) {
       const sc = typeof _scanForET === 'function' ? _scanForET(cowId, ins.date) : null;
-      if (sc && sc.sum) descs.push(`🔬 黄体 組織${sc.sum.tis}cm²${sc.sum.cav ? '・腔' + sc.sum.ratio + '%' : ''}`);
+      if (sc && sc.sum) descs.push(`🔬 黄体 ${_clGradeLb(_clGrade(sc.sum))}・組織${sc.sum.tis}cm²${sc.sum.cav ? '・腔' + sc.sum.ratio + '%' : ''}`);
       else acts.push(`<button class="st-act" onclick="openEchoScan('${_stEsc(cowId)}','${ins.date}','et',()=>showCowDetail('${_stEsc(cowId)}'))">🔬 この移植の黄体を入れる</button>`);
     }
     items.push({
@@ -8319,7 +8361,7 @@ function buildCowStory(cowId) {
   // ★ 2026/11/25：🔬 卵巣エコー（測った形を図で描き直す）
   if (cow && Array.isArray(cow.scans)) cow.scans.forEach(sc => { try {
     const J = _echoJudge(sc), etL = { ok: '◎移植してよい', mid: '△境目', ng: '✕小さい' }[sc.et] || '';
-    items.push({ date: sc.date, cat: 'breed', color: '#38bdf8', title: `🔬 卵巣エコー：${(OV_LABEL[sc.k] || '—')}${etL ? '（黄体 ' + etL + '）' : ''}`, badge: null, descHtml: true,
+    items.push({ date: sc.date, cat: 'breed', color: '#38bdf8', title: `🔬 卵巣エコー：${(OV_LABEL[sc.k] || '—')}${etL ? '（黄体 ' + (sc.sum ? 'グレード' + _clGrade(sc.sum) + '・' : '') + etL + '）' : ''}`, badge: null, descHtml: true,
       desc: `<div style="margin-top:4px;">${_echoSvg(sc, 280)}</div>${_echoSumHTML(sc, J)}`, kv: [], memo: '',
       acts: isRetired ? [] : [`<button class="st-act del" onclick="deleteEchoScan('${_stEsc(cowId)}','${sc.id}')">🗑 削除</button>`] }); } catch (e) { console.error('scanStory', e); } });
   // ★ 2026/11/24：在籍牛の一覧から取り込んだときの記録（その日の時点の数）
@@ -17692,7 +17734,17 @@ function quickReg(cowId, event) {
   }, 50);
 }
 // ===== ★ 2026/11/25：🔬 卵巣エコー（小原農場）：スクショから目盛りと黒い所（腔・卵胞）を自動で見つけ、黄体は4点タップ。図形だけ保存 =====
-var ECHO_RULE_DEF = { tisOk: 2.4, tisMin: 1.6, dMin: 1.4, cavMax: 50, wallMin: 0.3, cavDiaMax: 2.0, cyst: 2.5, cystMaybe: 2.0, staticFol: 1.0, recheckDays: 7 };
+var ECHO_RULE_DEF = { gradeA: 3.5, tisOk: 2.4, tisMin: 1.6, dMin: 1.4, cavMax: 50, wallMin: 0.3, cavDiaMax: 2.0, cyst: 2.5, cystMaybe: 2.0, staticFol: 1.0, recheckDays: 7 };
+/* ★ 2026/12/07：黄体のグレード（組織の面積＝腔をのぞいた面積）。A：3.5cm²以上／B：2.4〜3.5／C：1.6〜2.4／D：1.6未満か直径1.4cm未満（移植しない）。
+   決まった公の基準はないので、今の判定（◎2.4・△1.6）と全農ET研の白澤らの「大」（3.5cm²以上）で分けた。設定 echoRule の gradeA・tisOk・tisMin・dMin で変えられる。
+   記録した数字から毎回決めるので、前に記録したエコーにもそのまま付く */
+function _clGrade(sum) {
+  if (!sum || sum.tis == null) return '';
+  const R = _echoRule(), t = +sum.tis;
+  if (t < R.tisMin || (sum.d1 != null && +sum.d1 < R.dMin)) return 'D';
+  return t >= R.gradeA ? 'A' : t >= R.tisOk ? 'B' : 'C';
+}
+function _clGradeLb(g) { return g ? `グレード${g}${g === 'D' ? '（移植しない）' : ''}` : ''; }
 function _echoRule() { return Object.assign({}, ECHO_RULE_DEF, (window.FARM_CFG && FARM_CFG.echoRule) || {}); }
 var _EC = null;   // 開いている測定画面の状態（画像はここにだけ置いて、保存しない）
 function _ecR(n, d) { const p = Math.pow(10, d == null ? 1 : d); return Math.round(n * p) / p; }
@@ -17798,6 +17850,8 @@ function _echoJudge(scan) {
     k = 'cl'; bestCL = allCL.slice().sort((a, b) => b.tis - a.tis)[0];
     const c = bestCL;
     et = c.tis >= Rl.tisOk && !c.lcyst ? 'ok' : (c.tis >= Rl.tisMin && c.d1 >= Rl.dMin) ? 'mid' : 'ng';
+    const gr = _clGrade({ tis: c.tis, d1: c.d1 });
+    lines.push(['info', `${_clGradeLb(gr)}（A：${Rl.gradeA}cm²以上／B：${Rl.tisOk}〜${Rl.gradeA}／C：${Rl.tisMin}〜${Rl.tisOk}／D：${Rl.tisMin}未満か直径${Rl.dMin}cm未満）`]);
     lines.unshift([et === 'ok' ? 'ok' : et === 'mid' ? 'warn' : 'ng', et === 'ok' ? `移植してよい黄体です（${c.side}・組織 ${_ecR(c.tis)}cm²）`
       : et === 'mid' ? `境目の黄体です（${c.side}・組織 ${_ecR(c.tis)}cm²）。子宮の所見や同じ卵巣の大きな卵胞も見て決めてください`
       : `小さい黄体です（${c.side}・組織 ${_ecR(c.tis)}cm²／直径 ${_ecR(c.d1)}cm）。移植は見送りをすすめます`]);
@@ -17842,6 +17896,8 @@ function _echoRuleNote() {
   return `<details style="margin-top:10px;border:1px solid #2a3050;border-radius:10px;padding:6px 10px;"><summary style="cursor:pointer;font-size:12.5px;color:#94a3b8;">📏 判定の決まり（どの数字で決めているか）</summary>
     <div style="font-size:12px;color:#cbd5e1;line-height:1.6;margin-top:4px;">
       <div style="font-weight:700;color:#94a3b8;margin:6px 0 2px;">黄体（移植してよいか）　※面積は腔をのぞいた黄体の組織</div>
+      ${li('グレードA', `組織 ${R.gradeA}cm²以上`)}${li('グレードB', `組織 ${R.tisOk}〜${R.gradeA}cm²`)}${li('グレードC', `組織 ${R.tisMin}〜${R.tisOk}cm²`)}${li('グレードD（移植しない）', `組織 ${R.tisMin}cm²未満、または直径 ${R.dMin}cm未満`)}
+      <div style="font-size:11px;color:#64748b;margin:2px 0 6px;">グレードの公の決まりはないので、今の判定の数字と、全農ET研の報告の「大」（3.5cm²以上）で分けています</div>
       ${li('◎ 移植してよい', `組織 ${R.tisOk}cm²以上（黄体化嚢腫の疑いがないとき）`)}
       ${li('△ 境目', `組織 ${R.tisMin}〜${R.tisOk}cm²、黄体の直径 ${R.dMin}cm以上`)}
       ${li('✕ 見送り', `組織 ${R.tisMin}cm²未満、または直径 ${R.dMin}cm未満`)}
@@ -18127,12 +18183,13 @@ function echoEtStatsHTML(from, to) {
   const TB = (typeof transferBook !== 'undefined' ? transferBook : []).filter(t => t.transferDate >= from && t.transferDate <= to);
   TB.filter(t => t.scan && t.scan.sum && (t.pregResult === '+' || t.pregResult === '-')).forEach(t => M.push({ o: { cowId: `🏠${t.farmName || ''} ${tbEarTag(t) || t.recipientEarTag || ''}`, rec: { date: t.transferDate }, pos: t.pregResult === '+' }, s: t.scan }));
   const Rl = _echoRule();
-  const B1 = [[`${Rl.tisMin}cm²未満`, x => x.tis < Rl.tisMin], [`${Rl.tisMin}〜${Rl.tisOk}cm²`, x => x.tis >= Rl.tisMin && x.tis < Rl.tisOk], [`${Rl.tisOk}〜3.5cm²`, x => x.tis >= Rl.tisOk && x.tis < 3.5], ['3.5cm²以上', x => x.tis >= 3.5]];
+  // ★ 12/07：グレード別（A〜D）。前は面積の幅で分けていた（数え方は同じで、Dに直径の条件が入った）
+  const B1 = [[`A（${Rl.gradeA}cm²以上）`, x => _clGrade(x) === 'A'], [`B（${Rl.tisOk}〜${Rl.gradeA}cm²）`, x => _clGrade(x) === 'B'], [`C（${Rl.tisMin}〜${Rl.tisOk}cm²）`, x => _clGrade(x) === 'C'], [`D（${Rl.tisMin}cm²未満か直径${Rl.dMin}cm未満）`, x => _clGrade(x) === 'D']];
   const B2 = [['腔なし', x => !x.cav], ['25%未満', x => x.cav && x.ratio < 25], ['25〜50%', x => x.cav && x.ratio >= 25 && x.ratio <= 50], ['50%こえ', x => x.cav && x.ratio > 50]];
   const row = ([l, f]) => { const a = M.filter(x => f(x.s.sum)), p = a.filter(x => x.o.pos).length; return `<div style="display:flex;justify-content:space-between;font-size:13px;padding:6px 0;border-top:1px solid rgba(255,255,255,.06);"><span>${l}</span><span>${a.length ? `<b class="nui-mono">${Math.round(p / a.length * 100)}%</b><span style="color:#94a3b8;font-size:12px;">（${p}/${a.length}回）</span>` : '<span style="color:#475569;">—</span>'}</span></div>`; };
   const pics = M.slice().sort((a, b) => String(b.s.date).localeCompare(String(a.s.date))).slice(0, 30).map(x => `<div style="border-top:1px solid rgba(255,255,255,.06);padding:6px 0;"><div style="display:flex;justify-content:space-between;font-size:12.5px;"><span><b class="nui-mono">${x.o.cowId}</b> ${fmtDate(x.o.rec.date || x.o.rec.d)} 移植</span><b style="color:${x.o.pos ? '#4ade80' : '#94a3b8'};">${x.o.pos ? '受胎' : '不受胎'}</b></div>${_echoSvg(x.s, 260)}<div style="font-size:11.5px;color:#94a3b8;">組織 ${x.s.sum.tis}cm²${x.s.sum.cav ? `・腔 ${x.s.sum.ratio}%` : '・腔なし'}</div></div>`).join('');
   return `<div class="stats-title" style="font-size:13px;font-weight:700;color:#94a3b8;margin-bottom:6px;">🔬 移植した日の黄体と受胎率</div>
-    ${M.length ? `<div style="font-size:12px;color:#94a3b8;margin-top:4px;">黄体の組織の面積（腔をのぞく）</div>${B1.map(row).join('')}
+    ${M.length ? `<div style="font-size:12px;color:#94a3b8;margin-top:4px;">黄体のグレード（組織の面積＝腔をのぞく）</div>${B1.map(row).join('')}
       <div style="font-size:12px;color:#94a3b8;margin-top:10px;">腔のしめる割合</div>${B2.map(row).join('')}
       <details style="margin-top:8px;"><summary style="cursor:pointer;font-size:12.5px;color:#94a3b8;">受胎した黄体・しなかった黄体の図を見る（${M.length}回）</summary>${pics}</details>`
       : '<div style="font-size:12.5px;color:#94a3b8;line-height:1.6;">まだ黄体を測った移植がありません。移植の日（か前日）に「🔬 卵巣エコー」で黄体を測っておくと、ここに出ます。</div>'}
@@ -27310,7 +27367,7 @@ function renderTransferBook(){
               <div style="margin-top:2px;">🔄 ${chip('戻り発情', e1, le1, 'var(--purple)')}${chip('2回目', e2, le2, 'var(--purple)')}
               <span style="font-size:9px;color:var(--muted);">発情が来たら不受胎の可能性</span></div>`;
           })()}
-          ${t.scan && t.scan.sum ? `<div style="font-size:11.5px;color:var(--text);margin-top:4px;">🔬 黄体 ${t.scan.sum.side||''} 組織${t.scan.sum.tis}cm²${t.scan.sum.cav ? '・腔'+t.scan.sum.ratio+'%' : '・腔なし'} <button class="btn btn-secondary" style="font-size:11px;padding:2px 8px;margin-left:4px;" onclick="event.stopPropagation();openEchoScan('','${t.transferDate||today()}','et',null,{tb:'${t.id}'})">直す</button></div>`
+          ${t.scan && t.scan.sum ? `<div style="font-size:11.5px;color:var(--text);margin-top:4px;">🔬 黄体 ${_clGradeLb(_clGrade(t.scan.sum))} ${t.scan.sum.side||''} 組織${t.scan.sum.tis}cm²${t.scan.sum.cav ? '・腔'+t.scan.sum.ratio+'%' : '・腔なし'} <button class="btn btn-secondary" style="font-size:11px;padding:2px 8px;margin-left:4px;" onclick="event.stopPropagation();openEchoScan('','${t.transferDate||today()}','et',null,{tb:'${t.id}'})">直す</button></div>`
             : `<div style="margin-top:5px;"><button class="btn btn-secondary" style="font-size:11.5px;padding:4px 10px;" onclick="event.stopPropagation();openEchoScan('','${t.transferDate||today()}','et',null,{tb:'${t.id}'})">🔬 移植したときの黄体を入れる</button></div>`}
           <div style="font-size:10px;color:var(--muted);margin-top:2px;">術者: ${t.vet||''}${t.vetLicense?'（'+t.vetLicense+'）':''} ・ タップで編集</div>
         </div>`;
@@ -39942,7 +39999,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120289';
+const APP_BUILD = '2026120292';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -42910,7 +42967,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
   function tagBar() {
     const box = $('cow-list-container'); if (!box) return;
     let bar = $('nui-tagbar');
-    const cnt = {}; cows.forEach(c => (c.tags || []).forEach(t => { cnt[t] = (cnt[t] || 0) + 1; }));
+    const cnt = {}; cows.forEach(c => { let at = []; try { at = _cowAutoTags(c); } catch (e) {} new Set([...(c.tags || []), ...at]).forEach(t => { cnt[t] = (cnt[t] || 0) + 1; }); });   // ★ 12/07：自動のタグも数える
     const names = sortTagsByColor(Object.keys(cnt), cnt);   // ★ 2026/11/22：色ごとにまとめる（同じ色の中は頭数の多い順）
     if (!names.length) { if (bar) bar.remove(); return; }
     if (!bar) { bar = document.createElement('div'); bar.id = 'nui-tagbar'; bar.className = 'nui-tagbar'; box.parentNode.insertBefore(bar, box);
