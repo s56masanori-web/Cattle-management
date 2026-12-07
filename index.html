@@ -8713,6 +8713,7 @@ function showCowStory(cowId) {
     ${isRet ? ((cow.tags || []).length ? `<div style="margin-bottom:10px;">${cow.tags.map(t => `<span class="herd-tag">${esc(t)}</span>`).join('')}</div>` : '') + (cow.memo ? `<div class="tl-memo" style="margin-bottom:10px;">📌 ${esc(cow.memo)}</div>` : '') : `
     <div style="display:flex;align-items:center;flex-wrap:wrap;gap:2px;margin-bottom:10px;">
       ${(cow.tags || []).map(t => `<span class="herd-tag">${esc(t)}</span>`).join('')}
+      ${(() => { try { return _cowAutoTags(cow).filter(t => !(cow.tags || []).includes(t)).map(t => `<span class="herd-tag auto" title="記録から自動">${esc(t)}</span>`).join(''); } catch (e) { return ''; } })()}
       <button class="herd-tagbtn" style="color:var(--muted);" onclick="openTagEditor('cow','${esc(cowId)}')">🏷 ${(cow.tags || []).length ? '編集' : 'タグを付ける'}</button>
       ${cow.status === 'pregnant' && typeof _nrOn === 'function' && _nrOn() ? `<button class="herd-tagbtn" style="color:var(--warn);border-color:var(--warn);" onclick="nrNotPregnant('${esc(cowId)}')">実は空胎だった</button>` : ''}
       ${(() => { const h = activeHold(cow); if (!h && cow.status === 'pregnant') return ''; return `<button class="herd-tagbtn" style="color:${h ? 'var(--warn)' : 'var(--muted)'};${h ? 'border-color:var(--warn);' : ''}" onclick="openHoldForm('${esc(cowId)}')">⏸ ${h ? '繁殖対象外：' + esc(h.reason) + (h.to ? '（〜' + fmtDateShort(h.to) + '）' : '') : '繁殖対象外にする'}</button>`; })()}
@@ -11689,6 +11690,28 @@ function _herdSaveLists() {
 }
 
 // 子牛の自動タグ（父・AI/ET・品種）
+/* ★ 2026/12/07：母牛の自動タグ。分娩の記録（ネグレクト・胎盤停滞）、後産停滞の記録、分娩から30日以内の治療の病名から付ける（手では付け外しできない。記録を消せば消える） */
+const COW_AUTO_TAGS = ['ネグレクト', '後産停滞', '子宮の病気', '乳房炎', '起立不能・低カルシウム', 'ケトーシス・食欲不振', '第四胃変位'];
+let _catCache = null;
+function _cowAutoTags(c) {
+  if (!c) return [];
+  const now = Date.now();
+  if (!_catCache || now - _catCache.t > 2000) {
+    const tx = new Map(); try { Object.values((typeof _vetData !== 'undefined' && _vetData && _vetData.treatments) || {}).forEach(t => { if (!t || !t.cowId) return; const k = String(t.cowId); (tx.get(k) || tx.set(k, []).get(k)).push(t); }); } catch (e) {}
+    _catCache = { t: now, tx, m: new Map() };
+  }
+  if (_catCache.m.has(c.id)) return _catCache.m.get(c.id);
+  const S = new Set(), ev = c.events || [];
+  const calvD = ev.filter(e => e.type === 'calving').map(e => e.date);
+  (typeof calvingRecords !== 'undefined' ? calvingRecords : []).forEach(r => { if (!r || r.cowId !== c.id) return; const m = String(r.memo || ''); if (!calvD.includes(r.date)) calvD.push(r.date);
+    if (/ネグレクト/.test(m)) S.add('ネグレクト'); if (/胎盤停滞|後産停滞/.test(m)) S.add('後産停滞'); });
+  if (ev.some(e => e.type === 'retained_placenta')) S.add('後産停滞');
+  (_catCache.tx.get(String(c.id)) || []).forEach(t => { const d = t.date || ''; if (!calvD.some(cd => cd && d >= cd && diffDays(d, cd) <= 30)) return;
+    const txt = [t.diseaseName, t.complaint].filter(Boolean).join(' ');
+    PP_CATS.forEach(([n, re]) => { if (re.test(txt)) S.add(n); }); });
+  const out = COW_AUTO_TAGS.filter(n => S.has(n));
+  _catCache.m.set(c.id, out); return out;
+}
 function _calfAutoTags(c) {
   const t = [];
   if (c.sire) t.push(String(normalizeSireName(c.sire)).replace(/[♂♀]$/, ''));
@@ -11742,7 +11765,7 @@ function _herdRows() {
       dueIn: c.status === 'pregnant' && (m ? m.dueDate : c.dueDate) ? diffDays(m ? m.dueDate : c.dueDate, todayStr) : null,
       months, ageDays, breed: c.breed || '', wait,
       sire: m && (m.concIns || m.lastIns) ? m.insemLabel(m.concIns || m.lastIns) : '',
-      tags: c.tags || [], autoTags: [], wd: wdMap[c.id] || null, tx: txMap[c.id] ? _vfTxBadge(c.id) : '',
+      tags: c.tags || [], autoTags: (() => { try { return _cowAutoTags(c).filter(t => !(c.tags || []).includes(t)); } catch (e) { return []; } })(), wd: wdMap[c.id] || null, tx: txMap[c.id] ? _vfTxBadge(c.id) : '',
     };
   });
 }
@@ -11820,13 +11843,15 @@ function openTagEditor(kind, key) {
   const label = kind === 'calf' ? (obj.earTagId || obj.nationalId || '子牛') : `${obj.id} ${cowDisplayName(obj.id) || ''}`;
   const cur = new Set(obj.tags || []);
   const draw = () => {
-    const known = sortTagsByColor([...new Set([...allHerdTags(), ...cur])]);
+    const auto = kind === 'cow' ? (() => { try { return _cowAutoTags(obj); } catch (e) { return []; } })() : [];
+    const known = sortTagsByColor([...new Set([...allHerdTags(), ...cur, ...(kind === 'cow' ? COW_AUTO_TAGS : [])])]).filter(t => !auto.includes(t) || cur.has(t));   // ★ 12/07：ネグレクト・後産停滞なども選べる
     document.getElementById('confirm-title').innerHTML = `🏷 タグ — ${_stEsc(label)}`;
     document.getElementById('confirm-body').innerHTML = `
       <div style="font-size:11px;color:var(--muted);margin-bottom:8px;">タップで付け外し。新しいタグは下の欄に入力して追加</div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;">
         ${known.map(t => `<button class="st-chip ${cur.has(t) ? 'on' : ''}" data-tag="${_stEsc(t)}" style="${nuiTagStyle(t)}${cur.has(t) ? 'box-shadow:0 0 0 2px #4ade80;' : 'opacity:.75;'}">${cur.has(t) ? '✓ ' : ''}${_stEsc(t)}</button>`).join('') || '<span style="font-size:12px;color:var(--muted);">まだタグがありません</span>'}
       </div>
+      ${auto.length ? `<div style="font-size:11px;color:var(--muted);margin:-4px 0 10px;">記録から自動で付いているタグ：${auto.map(t => `<span class="herd-tag auto">${_stEsc(t)}</span>`).join('')}<br>（分娩・後産停滞・治療の記録から付きます。記録を直すと外れます）</div>` : ''}
       <div style="display:flex;gap:6px;">
         <input type="text" id="tag-new-input" placeholder="例: 自然分娩、共励会候補" style="flex:1;font-size:13px;">
         <button class="btn btn-secondary" id="tag-add-btn" style="margin-top:0;white-space:nowrap;">追加</button>
@@ -21138,11 +21163,11 @@ function _progPlanInfo(c) {
   if (!L.length) return null;
   const dL = L.filter(t => RE_DONOR.test(A(t)));
   if (dL.length) { const op = dL.find(t => RE_COLLECT.test(A(t)));
-    return { donor: true, date: (op || dL[0]).date, text: op ? `採卵プログラム中・採卵 ${fmtDateShort(op.date)}（${dd(op.date)}）` : `採卵プログラム中・次は ${fmtDateShort(dL[0].date)} ${_stEsc(A(dL[0]).replace(/^ドナー\s*/, '').slice(0, 12))}` }; }
+    return { donor: true, lbl: op ? '採卵' : '採卵処置', date: (op || dL[0]).date, text: op ? `採卵プログラム中・採卵 ${fmtDateShort(op.date)}（${dd(op.date)}）` : `採卵プログラム中・次は ${fmtDateShort(dL[0].date)} ${_stEsc(A(dL[0]).replace(/^ドナー\s*/, '').slice(0, 12))}` }; }
   const n = L.find(t => RE_INSEM.test(A(t)));
-  if (n) { const kind = /^胚移植/.test(A(n)) ? 'ET' : 'AI'; return { date: n.date, text: `${fmtDateShort(n.date)} ${kind}予定（${dd(n.date)}）` }; }
+  if (n) { const kind = /^胚移植/.test(A(n)) ? 'ET' : 'AI'; return { lbl: kind + '予定', date: n.date, text: `${fmtDateShort(n.date)} ${kind}予定（${dd(n.date)}）` }; }
   const st = L.find(t => RE_STEP.test(A(t)));
-  if (st) return { date: st.date, text: `プログラム中・次は ${fmtDateShort(st.date)} ${_stEsc(A(st).slice(0, 12))}` };
+  if (st) return { lbl: 'プログラム', date: st.date, text: `プログラム中・次は ${fmtDateShort(st.date)} ${_stEsc(A(st).slice(0, 12))}` };
   return null;
 }
 function renderKyoreikaiAlert() {
@@ -39917,7 +39942,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120285';
+const APP_BUILD = '2026120288';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -40919,25 +40944,37 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
         const tag = st.key === 'donor' ? '採卵ドナー' : st.key === 'program' ? 'プログラム中' : st.abort ? '流産のあと' : st.key === 'fresh' || (cd && diffDays(T, cd) < (+((window.FARM_CFG || {}).vwp) || 45)) ? (() => { /* ★ 12/07：いつから授精できるかも出す */ if (!cd) return '産後'; const fr = addDays(cd, +((window.FARM_CFG || {}).vwp) || 45), n = diffDays(fr, T); return n > 0 ? `産後・${fmtDateShort(fr)}から授精可（あと${n}日）` : '産後・授精できます'; })() : nIns ? '授精' + nIns + '回' : cd ? '発情待ち' : _heiferTag(c, nIns);
         /* ★ 12/05：採卵プログラム・AI/ETプログラムを組んでいる牛は、次の予定（採卵日・AI/ET日）を出す */
         let P = null; try { P = _progPlanInfo(c); } catch (e) {}
-        G.open.push({ c, cd, days: cd ? diffDays(T, cd) : null, tag: P ? P.text : tag }); } });
+        /* ★ 12/07：右側を「分娩後・状態・日付・あと」の列にそろえる */
+        const V = +((window.FARM_CFG || {}).vwp) || 45, rel = d => { const n = diffDays(d, T); return n === 0 ? '今日' : n > 0 ? n + '日後' : ''; };
+        let k;
+        if (P) k = { s: P.lbl || 'プログラム', d: fmtDateShort(P.date), r: rel(P.date), blue: true };
+        else if (st.key === 'donor') k = { s: '採卵ドナー', d: '', r: '', blue: true };
+        else if (st.key === 'program') k = { s: 'プログラム中', d: '', r: '', blue: true };
+        else if (st.abort) k = { s: '流産後', d: st.abort.avail ? fmtDateShort(st.abort.avail) + '〜' : '', r: st.abort.left > 0 ? 'あと' + st.abort.left + '日' : '授精可' };
+        else if (cd && (st.key === 'fresh' || diffDays(T, cd) < V)) { const fr = addDays(cd, V), n = diffDays(fr, T); k = n > 0 ? { s: '産後', d: fmtDateShort(fr) + '〜', r: 'あと' + n + '日' } : { s: '産後', d: '', r: '授精可' }; }
+        else if (cd) k = { s: nIns ? '授精' + nIns + '回' : '発情待ち', d: '', r: '' };
+        else { const fr = _heiferFrom(c), n = fr ? diffDays(fr, T) : null; k = nIns ? { s: '未経産', d: '', r: '授精' + nIns + '回' } : fr && n > 0 ? { s: '未経産', d: fmtDateShort(fr) + '〜', r: 'あと' + n + '日' } : { s: '未経産', d: '', r: fr ? '授精可' : '' }; }
+        G.open.push({ c, cd, days: cd ? diffDays(T, cd) : null, tag: P ? P.text : tag, k }); } });
     G.open.sort((a, b) => (b.days == null ? -1 : b.days) - (a.days == null ? -1 : a.days));
     const total = G.open.length + G.wait.length + G.preg.length; if (!total) return '';
     const box = (n, l, js, on) => `<div class="nui-a" onclick="${js}" style="border:${on ? '2px solid #4ade80' : '1px solid #2a3050'};border-radius:10px;padding:6px 4px;text-align:center;"><div class="nui-mono" style="font-size:22px;font-weight:900;">${n}</div><div style="font-size:12px;color:#cbd5e1;">${l}</div></div>`;
     const L = HO_ALL || full ? G.open : G.open.slice(0, 3);
-    const lastIns = c => (c.events || []).filter(e => ['ai_done', 'et_done', 'estrus_ai'].includes(e.type)).map(e => ({ d: e.date, t: e.type === 'et_done' ? 'ET' : e.donorAI ? 'ドナーAI' : 'AI' }))   // ★ 12/07：ドナーAIのあと妊鑑待ちの牛（採卵後PGなし）も日付を出す.sort((a, b) => a.d.localeCompare(b.d)).pop();
+    const lastIns = c => (c.events || []).filter(e => ['ai_done', 'et_done', 'estrus_ai'].includes(e.type)).map(e => ({ d: e.date, t: e.type === 'et_done' ? 'ET' : e.donorAI ? 'ドナーAI' : 'AI' })).sort((a, b) => a.d.localeCompare(b.d)).pop();   /* ★ 12/07：ドナーAIのあと妊鑑待ちの牛（採卵後PGなし）も日付を出す */
     /* ★ 12/05：このカードの牛をタップしたら、ストーリーではなく ＋記録（その牛を選んだ入力画面）を開く */
+    const GC = 'display:grid;grid-template-columns:minmax(0,1fr) 40px 78px 46px 58px;column-gap:6px;align-items:baseline;';
+    const cell = (t, st) => `<span style="text-align:right;white-space:nowrap;font-size:12px;${st || 'color:#cbd5e1;'}">${t || ''}</span>`;
+    const head = (a, b, c2, d) => `<div style="${GC}font-size:11px;color:#64748b;padding:2px 0;"><span></span>${[a, b, c2, d].map(x => `<span style="text-align:right;white-space:nowrap;">${x}</span>`).join('')}</div>`;
+    const grow = (c, a, b, c2, d) => `<div class="nui-a" onclick="nuiRec('${jsq(c.id)}')" style="${GC}padding:7px 0;border-top:1px solid rgba(255,255,255,.06);font-size:13px;"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><span class="nui-mono" style="font-weight:700;">${esc(c.id)}</span> <span style="color:#4ade80;">${esc(nm(c.id))}</span></span>${a}${b}${c2}${d}</div>`;
     const row = (c, right) => `<div class="nui-a" onclick="nuiRec('${jsq(c.id)}')" style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid rgba(255,255,255,.06);font-size:13px;"><span style="min-width:0;"><span class="nui-mono" style="font-weight:700;">${esc(c.id)}</span> <span style="color:#4ade80;">${esc(nm(c.id))}</span></span><span style="white-space:nowrap;color:#cbd5e1;">${right}</span></div>`;
     const waitL = G.wait.map(c => ({ c, li: lastIns(c) })).sort((a, b) => ((a.li && a.li.d) || '').localeCompare((b.li && b.li.d) || ''));
     const pregL = G.preg.slice().sort((a, b) => String(a.dueDate || '9').localeCompare(String(b.dueDate || '9')));
-    const grpHTML = HO_G === 'wait' ? `<div style="font-size:12px;color:#94a3b8;margin-bottom:2px;">${_nrOn() ? '再発待ち' : '妊鑑待ち'}の牛（授精・移植が早い順）</div>${waitL.map(o => row(o.c, o.li ? `${o.li.t} ${fmtDateShort(o.li.d)}・${diffDays(T, o.li.d)}日目` : '')).join('') || '<div style="font-size:13px;color:#94a3b8;">いません</div>'}`
-      : HO_G === 'preg' ? `<div style="font-size:12px;color:#94a3b8;margin-bottom:2px;">妊娠中の牛（分娩予定が早い順）</div>${pregL.map(c => row(c, c.dueDate ? `分娩予定 ${fmtDateShort(c.dueDate)}` : '')).join('') || '<div style="font-size:13px;color:#94a3b8;">いません</div>'}<div class="nui-a" onclick="switchTab('preg')" style="font-size:12px;color:#94a3b8;padding-top:6px;">お産予定の画面を開く ›</div>` : '';
+    const grpHTML = HO_G === 'wait' ? `<div style="font-size:12px;color:#94a3b8;margin-bottom:2px;">${_nrOn() ? '再発待ち' : '妊鑑待ち'}の牛（授精・移植が早い順）</div>${waitL.length ? head('', '種類', '日付', '何日目') : ''}${waitL.map(o => grow(o.c, cell(''), cell(o.li ? o.li.t : ''), cell(o.li ? fmtDateShort(o.li.d) : ''), cell(o.li ? diffDays(T, o.li.d) + '日目' : ''))).join('') || '<div style="font-size:13px;color:#94a3b8;">いません</div>'}`
+      : HO_G === 'preg' ? `<div style="font-size:12px;color:#94a3b8;margin-bottom:2px;">妊娠中の牛（分娩予定が早い順）</div>${pregL.length ? head('', '', '分娩予定', 'あと') : ''}${pregL.map(c => grow(c, cell(''), cell(''), cell(c.dueDate ? fmtDateShort(c.dueDate) : ''), cell(c.dueDate ? (diffDays(c.dueDate, T) >= 0 ? diffDays(c.dueDate, T) + '日' : '過ぎた') : ''))).join('') || '<div style="font-size:13px;color:#94a3b8;">いません</div>'}<div class="nui-a" onclick="switchTab('preg')" style="font-size:12px;color:#94a3b8;padding-top:6px;">お産予定の画面を開く ›</div>` : '';
     return `<section class="nui-card" id="nui-hostat" style="padding:12px 14px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><span style="font-size:14px;font-weight:700;">🐄 繁殖の状態　${total}頭</span>${inSc ? '<button class="nui-chip" style="font-size:11px;padding:3px 10px;" onclick="nuiRepro()">閉じる</button>' : ''}</div>
       <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:8px;">${box(G.open.length, '空胎', full ? '' : 'nuiHoAll()', HO_G === 'open')}${box(G.wait.length, _nrOn() ? '再発待ち' : '妊鑑待ち', "nuiHoGrp('wait')", HO_G === 'wait')}${box(G.preg.length, '妊娠中', "nuiHoGrp('preg')", HO_G === 'preg')}</div>
       ${grpHTML ? grpHTML : G.open.length ? `<div style="font-size:12px;color:#94a3b8;margin-bottom:2px;">空胎の牛（分娩から長い順）</div>
-      ${L.map(o => `<div class="nui-a" onclick="nuiRec('${jsq(o.c.id)}')" style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid rgba(255,255,255,.06);font-size:13px;">
-        <span style="min-width:0;white-space:nowrap;"><span class="nui-mono" style="font-weight:700;">${esc(o.c.id)}</span> <span style="color:#4ade80;">${esc(nm(o.c.id))}</span></span>
-        <span style="text-align:right;">${o.days != null ? `<span style="white-space:nowrap;${o.days > LIM ? 'color:#fbbf24;font-weight:700;' : 'color:#cbd5e1;'}">分娩から ${o.days}日</span>・` : ''}<span style="color:${/ドナー|プログラム|予定/.test(o.tag) ? '#93c5fd' : '#94a3b8'};">${esc(o.tag)}</span></span></div>`).join('')}
+      ${head('分娩後', '状態', '日付', 'あと')}${L.map(o => grow(o.c, cell(o.days != null ? o.days + '日' : '', o.days > LIM ? 'color:#fbbf24;font-weight:700;' : 'color:#cbd5e1;'), cell(esc(o.k.s), o.k.blue ? 'color:#93c5fd;' : 'color:#94a3b8;'), cell(o.k.d), cell(o.k.r, o.k.r === '授精可' ? 'color:#4ade80;' : 'color:#94a3b8;'))).join('')}
       ${G.open.length > 3 && !full ? `<div class="nui-a" onclick="nuiHoAll()" style="font-size:12px;color:#94a3b8;padding-top:6px;">${HO_ALL ? '▲ たたむ' : `… ほか${G.open.length - 3}頭　▼ 全部見る`}</div>` : ''}` : '<div style="font-size:13px;color:#4ade80;">✓ 空胎の牛はいません</div>'}
     </section>`;
   }
