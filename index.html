@@ -3615,8 +3615,9 @@ const _store = (() => {
   };
   // ★ 2026/11/21b：「消した印」（delMarks）。この端末で記録を消したとき（自分の操作・この版の自動の片づけ）だけ印を付ける。
   //   同期では、印のない記録は消さない（古い版の画面や、まとめちがいで記録が消えることをなくす）
-  const TK = ['cows', 'retiredCows', 'calves', 'calvingRecords', 'tasks', 'miscarriageRecords', 'transferBook', 'collectionRecordsNew'];
-  const SUBF = ['events', 'moves'];
+  // ★ 2026/12/08：精液・受精卵の在庫（入出庫の記録＝history）と授精簿も「消した印」を付ける（同期で消えた記録を戻すときに、自分で消したものを戻さないため）
+  const TK = ['cows', 'retiredCows', 'calves', 'calvingRecords', 'tasks', 'miscarriageRecords', 'transferBook', 'collectionRecordsNew', 'semenInventory', 'embryoInventory', 'insemBookRecords'];
+  const SUBF = ['events', 'moves', 'history'];
   const hh = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36); };
   const ik = x => (x && typeof x === 'object' && x.id != null) ? 'i:' + x.id : 'h:' + hh(JSON.stringify(x));
   const tombRec = (k, oldS, newS) => {
@@ -4274,7 +4275,11 @@ function mergeInsemRecordsJSON(remoteStr, localStr) {
       m: lr.m !== undefined ? lr.m : rr.m,
       op: lr.op !== undefined && lr.op !== '' ? lr.op : rr.op };
   });
-  if (localRecs.length > remoteRecs.length) localRecs.slice(remoteRecs.length).forEach(lr => merged.push(lr));
+  // ★ 2026/12/08：前は「手元の方が行が多いときだけ、多い分の最後の行を足す」だったので、両方の端末で行を足すと手元の行が消えていた。
+  //   手元にあってクラウドに無い行は、消した記録（insemBookDelLog）が無ければ全部残す
+  const kk = r => `${r.d}|${r.t}|${r.s}|${r._seq || ''}`, have = new Set(merged.map(kk));
+  let TB = {}; try { TB = _ibTombLoad(); } catch (e) {}
+  localRecs.forEach(lr => { if (!lr || have.has(kk(lr))) return; try { if (_ibTombOK(TB, lr, _syncItemKey(lr))) return; } catch (e) {} merged.push(lr); have.add(kk(lr)); });
   return JSON.stringify(merged);
 }
 // この端末の授精簿を「正しいもの」として、ほかの端末に配る（端末ごとに値が食い違ったとき用）
@@ -39695,7 +39700,29 @@ const _syncItemKey = x => (x && typeof x === 'object' && x.id != null) ? 'i:' + 
 // ★ 2026/11/18：牛・子牛・タスクなどは、1頭（1件）の中の欄ごとにも指紋を取っておく。
 //   両方の端末で同じ牛を変えたとき、牛まるごと新しい方にするのではなく、欄ごと（移動・授精などの記録は1件ずつ）にまとめる。
 //   （前は、止まっていた端末が古い中身のまま自動の直しで全部の牛を変えて送ると、ほかの端末で入れた移動などが全部消えていた）
-const _SYNC_FIELD_KEYS = ['cows', 'calves', 'retiredCows', 'calvingRecords'];   // タスクは数が多いので1件ずつ（済みのチェックは別に守っている）
+const _SYNC_FIELD_KEYS = ['cows', 'calves', 'retiredCows', 'calvingRecords', 'semenInventory', 'embryoInventory'];   // ★ 12/08：在庫も入出庫の記録を1件ずつまとめる
+/* ★ 2026/12/08：在庫の1種類（精液・受精卵）を2つの端末の内容からまとめる。入出庫の記録（history）は両方にあるものを全部残し（base で消したとわかるものは消す）、
+   本数（stock）は手元の本数に、まとめて増えた・減った記録の分を足し引きする。
+   （前は、片方の中身で丸ごと置きかえていたので、古い中身の端末が送ると、ほかの端末で入れた使用・入庫の記録と本数が消えていた） */
+const _INV_KEYS = ['semenInventory', 'embryoInventory'];
+function _invSign(h) { const t = h && h.type; return ['restock', 'selfcollect', 'carryover', 'receive', 'in'].includes(t) ? 1 : ['use', 'transfer', 'discard', 'out'].includes(t) ? -1 : 0; }
+function _invMergeItem(r, l, bHist) {
+  if (!(r && l && typeof r === 'object' && typeof l === 'object')) return l || r;
+  const H = x => _syncHash(JSON.stringify(x)), bset = new Set(Array.isArray(bHist) ? bHist : []);
+  const rh = (r.history || []), lh = (l.history || []), rs = new Set(rh.map(H)), ls = new Set(lh.map(H));
+  const out = [], seen = new Set();
+  lh.forEach(x => { const h = H(x); if (seen.has(h)) return; seen.add(h); if (bset.has(h) && !rs.has(h)) return; out.push(x); });
+  rh.forEach(x => { const h = H(x); if (seen.has(h)) return; seen.add(h); if (bset.has(h) && !ls.has(h)) return; out.push(x); });
+  out.sort((a, b) => String((a && a.date) || '').localeCompare(String((b && b.date) || '')));
+  const os = new Set(out.map(H));
+  let stock = +l.stock || 0;
+  out.forEach(x => { if (!ls.has(H(x))) stock += _invSign(x) * (+x.count || 0); });   // 向こうだけにあった記録の分
+  lh.forEach(x => { if (!os.has(H(x))) stock -= _invSign(x) * (+x.count || 0); });   // 向こうで消した記録の分
+  const base = (r._mt || 0) > (l._mt || 0) ? r : l;
+  const o = Object.assign({}, base, { history: out, stock: Math.max(0, Math.round(stock * 100) / 100) });
+  const mt = Math.max(r._mt || 0, l._mt || 0); if (mt) o._mt = mt;
+  return o;
+}   // タスクは数が多いので1件ずつ（済みのチェックは別に守っている）
 function _syncFieldDigest(x) {
   const f = {};
   Object.keys(x).forEach(p => {
@@ -39792,6 +39819,7 @@ function syncMerge3(k, base, remoteStr, localStr) {
         if (lh === rh) out.push(lx);
         else if (bh !== undefined && bh === lh) out.push(rx);        // 手元は変えていない → クラウドの方
         else if (bh !== undefined && bh === rh) out.push(lx);        // クラウドは変えていない → 手元の方
+        else if (_INV_KEYS.includes(k)) out.push(_invMergeItem(rx, lx, bfm && bfm[key] ? bfm[key].history : null));   // ★ 12/08：在庫は記録を1件ずつまとめる
         else out.push(bfm && bfm[key] ? mergeItem(rx, lx, bfm[key]) : pickBoth(rx, lx));   // 両方で変えた → 欄ごとにまとめる
       } else {
         if (bh !== undefined && bh === lh) {                         // ほかの端末で消した（手元は変えていない）→ 消す
@@ -39880,6 +39908,8 @@ function _watchUnknownWriter(remote) {
   d.innerHTML = '⚠ 古い版のこのツールを開いたままの端末が、どこかで記録を書きかえました（' + new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }) + '）。この端末の記録は消さずに残しています。ほかのスマホ・PC・タブレットで開いているこのツールを、全部いったん閉じて開き直してください。 <button onclick="this.parentNode.remove()" style="margin-left:6px;background:#fff;color:#78350f;border:none;border-radius:6px;padding:2px 8px;font-weight:700;">閉じる</button>';
   (document.body || document.documentElement).appendChild(d);
 }
+// テスト用（同期のまとめ方を確かめる）
+window.__syncT = { hash: _syncHash, invSign: h => _invSign(h), reconcile: (k, r, l) => _syncReconcile(k, r, l), setSynced: (k, v) => { _syncedStr[k] = v; }, setBase: (k, v) => { _syncBase[k] = _syncDigest(v, k); }, clearBase: k => { delete _syncBase[k]; delete _syncedStr[k]; } };
 function _syncPut(k, v) { window._syncWriting = true; try { _store.setItem(k, v); } finally { window._syncWriting = false; } }
 function _syncReconcile(k, rv, lv) {
   if (k === 'changeLog') { const r = _syncHistUnion(rv, lv); return r == null ? r : _histCapStr(r); }
@@ -39905,7 +39935,43 @@ function _syncHistUnion(rv, lv) {
 //   ・1件まるごと、手元より1分以上古い中身に戻る → 手元の方
 //   （ここ10日の記録だけ。ずっと開いていなかった端末で、昔消した記録がよみがえらないように）
 const _NOLOSS_KEYS = ['cows', 'retiredCows', 'calves', 'calvingRecords', 'tasks', 'miscarriageRecords', 'transferBook', 'collectionRecordsNew'];
+/* ★ 2026/12/08：精液・受精卵の在庫と授精簿も、まとめた結果で手元の新しい記録（ここ10日）が「消した印」なしに消えるときは残す。
+   （わかつるの 12/7 のETで、牛の記録は残ったのに、授精簿の行と受精卵の使用の記録が消えた。牛の記録はここで守られていたが、在庫と授精簿は守られていなかった） */
+function _syncNoLossInvBook(k, lv, m) {
+  let L, M; try { L = JSON.parse(lv); M = JSON.parse(m); } catch (e) { return m; }
+  if (!Array.isArray(L) || !Array.isArray(M)) return m;
+  let T = {}; try { T = JSON.parse(_store.getItem('delMarks') || '{}') || {}; } catch (e) {}
+  const lim = addDays(today(), -10), H = x => _syncHash(JSON.stringify(x)), kept = [];
+  if (k === 'insemBookRecords') {
+    let TB = {}; try { TB = _ibTombLoad(); } catch (e) {}
+    const mh = new Set(M.map(H)), mk = new Set(M.map(r => `${r && r.d}|${r && r.t}|${r && r.s}|${(r && r._seq) || ''}`));
+    L.forEach(r => {
+      if (!r || typeof r !== 'object' || String(r.d || '') < lim) return;
+      const h = H(r), key = 'h:' + h;
+      if (mh.has(h) || mk.has(`${r.d}|${r.t}|${r.s}|${r._seq || ''}`) || T[k + '|' + key]) return;
+      try { if (_ibTombOK(TB, r, key)) return; } catch (e) {}
+      M.push(r); mh.add(h); kept.push(`${r.d} ${r.t}`);
+    });
+  } else {
+    const idx = new Map(); M.forEach((x, i) => idx.set(_syncItemKey(x), i));
+    L.forEach(lx => {
+      if (!lx || typeof lx !== 'object') return;
+      const key = _syncItemKey(lx), i = idx.get(key), recentH = (lx.history || []).filter(e => e && String(e.date || '') >= lim);
+      if (i === undefined) { if (!recentH.length || T[k + '|' + key]) return; M.push(lx); idx.set(key, M.length - 1); kept.push('+' + key); return; }
+      const mx = M[i]; const mh = new Set((mx.history || []).map(H));
+      const miss = recentH.filter(e => { const h = H(e); return !mh.has(h) && !T[k + '|' + key + '|history|' + h]; });
+      if (!miss.length) return;
+      mx.history = (mx.history || []).concat(miss).sort((a, b) => String((a && a.date) || '').localeCompare(String((b && b.date) || '')));
+      let st = +mx.stock || 0; miss.forEach(e => { st += _invSign(e) * (+e.count || 0); }); mx.stock = Math.max(0, Math.round(st * 100) / 100);
+      kept.push(key + ' 記録' + miss.length);
+    });
+  }
+  if (!kept.length) return m;
+  _syncLostLog({ k, step: 'keep', kept: kept.length, ids: kept.slice(0, 8) });
+  return JSON.stringify(M);
+}
 function _syncNoSilentLoss(k, lv, m) {
+  if ((_INV_KEYS.includes(k) || k === 'insemBookRecords') && m != null && lv != null && m !== lv) return _syncNoLossInvBook(k, lv, m);
   if (!_NOLOSS_KEYS.includes(k) || m == null || lv == null || m === lv) return m;
   let L, M; try { L = JSON.parse(lv); M = JSON.parse(m); } catch (e) { return m; }
   if (!Array.isArray(L) || !Array.isArray(M)) return m;
@@ -39999,7 +40065,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120293';
+const APP_BUILD = '2026120294';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
