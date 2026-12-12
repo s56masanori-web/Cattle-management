@@ -16028,9 +16028,18 @@ async function openLostRecover() {
       add('cowEvent', c.id, `${c.id} ${cowDisplayName(c.id) || ''}　${fmtDate(e.date)} ${lb}${e.memo ? '　' + String(e.memo).slice(0, 30) : ''}`, e, from);
     });
   });
+  /* ★ 2026/12/08：牛の記録（ストーリー）には授精・移植があるのに、授精簿に行が無いもの（ここ60日）。
+     同期で授精簿の行だけ消えたときは、バックアップに残っていないこともあるので、牛の記録から授精簿の行を作り直す（在庫もわかれば1本引く） */
+  { const lim = addDays(today(), -60), all = [...(typeof INSEM_BOOK_DATA !== 'undefined' ? INSEM_BOOK_DATA : []), ...insemBookRecords];
+    cows.forEach(c => (c.events || []).forEach(e => {
+      if (!e || !['ai_done', 'et_done', 'estrus_ai'].includes(e.type) || String(e.date || '') < lim) return;
+      if (all.some(r => r && String(r.t || '').toLowerCase() === String(c.id).toLowerCase() && r.d === e.date)) return;
+      const isEt = e.type === 'et_done', no = _stMemoVal(String(e.memo || ''), isEt ? '胚番号' : '精液') || '';
+      add('ibFromEv', c.id, `${c.id} ${cowDisplayName(c.id) || ''}　${fmtDate(e.date)} ${isEt ? '🧬 移植' : '💉 AI'}${no ? '　' + no : ''}`, e, '牛の記録（ストーリー）');
+    })); }
   _lostData = items;
   document.getElementById('lost-modal')?.remove();
-  const G = [['cowEvent', '📝 記録（授精・移植・プログラム・妊鑑など）'], ['taskGone', '📅 消えた予定'], ['calving', '🍼 お産（母牛）'], ['calf', '🍼 子牛'], ['calvRec', '📋 分娩記録'], ['cowMove', '🏠 牛舎の移動（親牛）'], ['calfMove', '🏠 牛舎の移動（子牛）'], ['tag', '🏷 タグ（親牛）'], ['calfTag', '🏷 タグ（子牛）'], ['taskDone', '✓ タスクのチェック']];
+  const G = [['ibFromEv', '📒 授精簿に無い授精・移植（牛の記録にはある。戻すと在庫も1本引きます）'], ['cowEvent', '📝 記録（授精・移植・プログラム・妊鑑など）'], ['taskGone', '📅 消えた予定'], ['calving', '🍼 お産（母牛）'], ['calf', '🍼 子牛'], ['calvRec', '📋 分娩記録'], ['cowMove', '🏠 牛舎の移動（親牛）'], ['calfMove', '🏠 牛舎の移動（子牛）'], ['tag', '🏷 タグ（親牛）'], ['calfTag', '🏷 タグ（子牛）'], ['taskDone', '✓ タスクのチェック']];
   const w = document.createElement('div'); w.id = 'lost-modal';
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:12px;';
   w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:560px;max-height:92vh;max-height:92dvh;overflow:auto;">
@@ -16079,6 +16088,12 @@ function runLostRecover() {
       if (!calves.some(o => o.id === x.id)) { const o = JSON.parse(JSON.stringify(x.data)); o._mt = now; calves.push(o); }
     } else if (x.kind === 'calvRec') {
       if (!calvingRecords.some(o => o.id === x.id)) { const o = JSON.parse(JSON.stringify(x.data)); o._mt = now; calvingRecords.push(o); }
+    } else if (x.kind === 'ibFromEv') {
+      const e = x.data, isEt = e.type === 'et_done', n0 = insemBookRecords.length;
+      const em = String(e.memo || ''), no = _stMemoVal(em, isEt ? '胚番号' : '精液') || (isEt ? '' : (em.split(/[／\s]/)[0] || ''));   // 区切り（／）が混ざっても、胚番号・精液だけを渡す
+      addInsemBookRecord(x.id, e.date, no ? (isEt ? '胚番号:' : '精液:') + no : '', isEt ? 'et' : 'ai', !!e.donorAI, undefined, _stMemoVal(em, '術者') || '', null);
+      const r = insemBookRecords.length > n0 ? insemBookRecords[insemBookRecords.length - 1] : null;
+      if (r) { r._mt = now; try { if (!_invHasUse(r)) syncInsemInventoryForRecord(r); } catch (err) {} }
     }
   });
   // 記録を戻した牛は、状態（妊鑑待ち・プログラム中など）を記録に合わせる
@@ -16771,7 +16786,7 @@ function insemForPreg(cowId, pregDate) {
 }
 // 1頭分の整理：①妊鑑イベントを授精簿の結果に合わせる ②分娩予定日を受胎した授精から計算し直す
 function reconcileCow(c) {
-  let changed = false;
+  let changed = false, flippedPos = false;
   let st = null; try { st = buildCowStory(c.id); } catch (e) { return false; }
   if (!st) return false;
   const evs = c.events || [];
@@ -16794,9 +16809,25 @@ function reconcileCow(c) {
     const ds = [ins.date, ...(ins.renchu || []).map(r => r.date)];
     const pe = evs.filter(e => (e.type === 'preg_positive' || e.type === 'preg_negative') && e.insemDate && ds.includes(e.insemDate))
       .sort((a, b) => a.date.localeCompare(b.date)).pop();
-    if (pe && pe.type !== book) { pe.type = book; pe.memo = (pe.memo ? pe.memo + ' ' : '') + '（授精簿に合わせて修正）'; changed = true; }
+    if (pe && pe.type !== book) { if (pe.type === 'preg_positive') flippedPos = true; pe.type = book; pe.memo = (pe.memo ? pe.memo + ' ' : '') + '（授精簿に合わせて修正）'; changed = true; }
   });
   if (changed) { try { st = buildCowStory(c.id); } catch (e) {} }
+  /* ★ 2026/12/12：妊鑑の陽性を授精簿に合わせて陰性に直したのに、牛の状態が「妊娠中」・分娩予定日が残っていた（長島さん F-2：
+     9/5 ET を 10/13 に陽性で入れた → 授精簿は陰性 → 記録だけ陰性に直り、状態は妊娠中・予定日 6/10 のまま。11/23 の ET も妊鑑待ちにならなかった）。
+     分娩後に「受胎」の授精も陽性の妊鑑も1つもないのに妊娠中になっていて、
+     ①いま陽性を陰性に直した ②前に直した記録がある ③予定日がそのあと授精し直した古い授精から数えたもの、のどれかなら、妊娠中を取り消す */
+  if (c.status === 'pregnant' && !c._nr && !c.dueManual && st) {
+    const lc = (st.calvingList && st.calvingList.length ? st.calvingList[st.calvingList.length - 1] : '') || c.calvingDate || '';
+    const posEv = (c.events || []).some(e => e.type === 'preg_positive' && (!lc || e.date > lc));
+    const posIns = (st.insems || []).some(i => !i.donorAI && i.result === 'pos' && (!lc || i.date > lc));
+    const fixedBefore = (c.events || []).some(e => e.type === 'preg_negative' && /授精簿に合わせて修正/.test(e.memo || '') && (!lc || e.date > lc));
+    if (!posEv && !posIns && (flippedPos || fixedBefore || dueFromSupersededInsem(c))) {
+      c.status = 'open'; c.dueDate = null; c.twin = false;
+      tasks = tasks.filter(t => !(t.cowId === c.id && !t.done && (t.action === '分娩予定' || t.action === '🏠 産室移動')));
+      changed = true;
+      try { st = buildCowStory(c.id); } catch (e) {}
+    }
+  }
   // 分娩予定日（手で決めた日付は変えない）
   const m = st && st.metrics;
   if (c.status === 'pregnant' && m && m.concIns && m.dueDate && !c.dueManual && !(c._dueOk && c._dueOk === c.dueDate) && c.dueDate !== m.dueDate
@@ -40065,7 +40096,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120294';
+const APP_BUILD = '2026120296';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
