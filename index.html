@@ -22404,6 +22404,7 @@ function jumpInsemMonth(ym){
   setTimeout(()=>{ el.style.boxShadow=old||''; }, 2000);
 }
 function renderInsemBook() {
+  try { if (!window._lotFixRun) { window._lotFixRun = true; fixLotEmbryoCollision(); } } catch (e) {}   // ★ 12/14：授精簿を開いたときも1回だけ確かめる
   // 年度オプションを動的生成（現在年度+1〜R5まで）
   const yearSel = document.getElementById('insembook-year');
   if (yearSel) {
@@ -30388,6 +30389,25 @@ function fixLotEmbryoCollision() {
       if (!e || !e.recipientId || e.ofRecip || !e.comment || !(extMemos.has(e.comment) || /^[^\/]*牧場\/[^\/\s]+$/.test(String(e.comment).trim()))) return;
       const bad = e.comment; e.comment = ''; memoFix++;
       (insemBookRecords || []).forEach(b => { if (String(b.t || '').toLowerCase() === String(e.recipientId).toLowerCase() && b.d === r.date && String(b.m || '').includes(bad)) { b.m = String(b.m).split(bad).join('').replace(/^／+|／+$/g, '').replace(/／{2,}/g, '／'); b._mt = Date.now(); } });
+    });
+  });
+  /* ★ 12/14：採卵記録の胚番号は正しい（26L13B2-4）のに、授精簿・牛の記録だけ古い番号（26L13B1-4）のまま残っているものも直す。
+     「その採卵記録でその牛に入れた胚」と、同じ日・同じ牛の授精簿の行で、枝番（-4）が同じで B番号だけ違うものを付け替える */
+  collectionRecordsNew.forEach(r => {
+    if (!r || !r.date || !r.lot) return;
+    const own = [...(r.freshEmbryos || []), ...(r.cultureEmbryos || [])].filter(e => e && e.embryoNo && e.recipientId);
+    const ownNos = new Set(own.map(e => e.embryoNo));
+    own.forEach(e => {
+      const m = String(e.embryoNo).match(/^(.+)B\d+-(\d+)$/); if (!m) return;
+      const re = new RegExp('(^|[^0-9A-Za-z])(' + m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 'B\\d+-' + m[2] + ')(?![0-9])');
+      (insemBookRecords || []).forEach(b => {
+        if (String(b.t || '').toLowerCase() !== String(e.recipientId).toLowerCase() || b.d !== r.date) return;
+        ['n', 's', 'm'].forEach(f => {
+          const v = String(b[f] || ''); const k = v.match(re); if (!k || k[2] === e.embryoNo || ownNos.has(k[2])) return;
+          b[f] = v.replace(k[2], e.embryoNo); b._mt = Date.now();
+          maps.push({ old: k[2], nw: e.embryoNo, cow: e.recipientId, of: null, date: r.date, colId: r.id, lot: r.lot, oldLot: '', bookOnly: true });
+        });
+      });
     });
   });
   if (memoFix) { console.log('同上で写った他農家のメモを消しました', memoFix); if (!maps.length) { try { save(); } catch (e) {} return memoFix; } }
@@ -40319,7 +40339,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120304';
+const APP_BUILD = '2026120305';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
