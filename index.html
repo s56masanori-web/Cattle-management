@@ -15003,8 +15003,16 @@ async function _shareTick() {
       }
       if (d && d.kind === 'et-share' && Array.isArray(d.list)) {
         const sig = _syncHashLite(JSON.stringify(d.list));
-        if (farmTargets._vetShareSig !== sig) {
+        /* ★ 2026/12/14：前は「読んだ印」を farmTargets（端末どうしで同期する）に置いていたので、ほかの端末が先に読んで印だけが届くと、
+           この端末は「もう読んだ」と思って取り込まなかった（長島さん：12/13 の K-42・N-15 が授精簿に入らなかった。手で取り込むと2件入った）。
+           印はこの端末だけに置き、さらに「一覧にあるのに授精簿に無い移植」が1つでもあれば、印に関係なく取り込む */
+        let mySig = ''; try { mySig = localStorage.getItem('_vetShareSigLocal') || ''; } catch (e) {}
+        const _nid = v => String(v || '').replace(/\D/g, '');
+        const _allC = [...cows, ...(retiredCows || [])];
+        const lacking = d.list.some(x => { const n = _nid(x.nid); if (!n || !x.d) return false; const c = _allC.find(k => _nid(k.nationalId) === n || _nid(k.nationalId).slice(-9) === n.slice(-9)); return c && !insemBookRecords.some(r => r.d === x.d && r.t === c.id && r.insemType === 'et'); });
+        if (mySig !== sig || lacking) {
           const R = importEtShare(JSON.stringify(d), { quiet: true });
+          if (!(R && R.miss && R.miss.length)) { try { localStorage.setItem('_vetShareSigLocal', sig); } catch (e) {} }
           /* ★ 12/14：牛が見つからなかった記録があるときは「読んだ印」を付けない（次に開いたときにもう一度入れてみる）。
              前は1回で印を付けたので、見つからなかった移植はそのまま届かなかった */
           if (!(R && R.miss && R.miss.length)) farmTargets._vetShareSig = sig;
@@ -15137,7 +15145,7 @@ function openVetLink() {
     <div style="font-size:13px;font-weight:700;margin-bottom:4px;">② 獣医さんからもらったコード</div>
     <input id="vetlink-in" value="${_stEsc(farmTargets._vetShareUrl || '')}" placeholder="ここに貼り付け" style="width:100%;font-size:11px;font-family:monospace;">
     <div style="font-size:11px;margin:4px 0 12px;color:${S.inErr ? 'var(--danger)' : 'var(--muted)'};">${farmTargets._vetShareUrl ? (S.inErr ? '⚠ ' + _stEsc(S.inErr) : S.inAt ? '✓ 獣医さんの記録を見ました（' + f(S.inAt) + '）' : '') : ''}${S.inLast && S.inLast.miss && S.inLast.miss.length ? '<br><span style="color:var(--warn);">⚠ この牛が見つからず、入れられなかった移植：' + S.inLast.miss.map(_stEsc).join('、') + '（個体識別番号を確かめてください）</span>' : ''}</div>
-    <button class="btn btn-primary" style="width:100%;" onclick="farmTargets._vetShareUrl=document.getElementById('vetlink-in').value.trim();delete farmTargets._vetShareSig;save();_shareTick().then(()=>openVetLink())">保存して、すぐ見に行く</button>
+    <button class="btn btn-primary" style="width:100%;" onclick="farmTargets._vetShareUrl=document.getElementById('vetlink-in').value.trim();delete farmTargets._vetShareSig;try{localStorage.removeItem('_vetShareSigLocal')}catch(e){};save();_shareTick().then(()=>openVetLink())">保存して、すぐ見に行く</button>
     <details style="margin-top:12px;font-size:11px;color:var(--muted);"><summary>はじめに1回だけ：クラウドの設定</summary><div style="margin-top:6px;line-height:1.7;">Firebase の「Realtime Database → ルール」で、"rules" の中に次の1行を書き足して「公開」を押してください。<br><code style="display:block;background:var(--bg3);padding:6px;border-radius:6px;margin-top:4px;word-break:break-all;">${_stEsc(_SHARE_RULE)}</code></div></details>
   </div>`;
   document.body.appendChild(w);
@@ -40373,7 +40381,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120308';
+const APP_BUILD = '2026120309';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
