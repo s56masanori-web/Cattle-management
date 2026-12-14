@@ -40381,7 +40381,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120309';
+const APP_BUILD = '2026120310';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -41403,11 +41403,12 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     const L = HO_ALL || full ? G.open : G.open.slice(0, 3);
     const lastIns = c => (c.events || []).filter(e => ['ai_done', 'et_done', 'estrus_ai'].includes(e.type)).map(e => ({ d: e.date, t: e.type === 'et_done' ? 'ET' : e.donorAI ? 'ドナーAI' : 'AI' })).sort((a, b) => a.d.localeCompare(b.d)).pop();   /* ★ 12/07：ドナーAIのあと妊鑑待ちの牛（採卵後PGなし）も日付を出す */
     /* ★ 12/05：このカードの牛をタップしたら、ストーリーではなく ＋記録（その牛を選んだ入力画面）を開く */
-    const GC = 'display:grid;grid-template-columns:minmax(0,1fr) 40px 78px 46px 58px;column-gap:6px;align-items:baseline;';
-    const cell = (t, st) => `<span style="text-align:right;white-space:nowrap;font-size:12px;${st || 'color:#cbd5e1;'}">${t || ''}</span>`;
+    /* ★ 12/14：スマホで耳標が「N-3…」と切れて見えなかった → 右の列をせまくし、耳標の下に名前を出す */
+    const GC = 'display:grid;grid-template-columns:minmax(64px,1fr) 38px minmax(52px,auto) 40px 44px;column-gap:5px;align-items:center;';
+    const cell = (t, st) => `<span style="text-align:right;font-size:12px;line-height:1.25;${st || 'color:#cbd5e1;'}">${t || ''}</span>`;
     const head = (a, b, c2, d) => `<div style="${GC}font-size:11px;color:#64748b;padding:2px 0;"><span></span>${[a, b, c2, d].map(x => `<span style="text-align:right;white-space:nowrap;">${x}</span>`).join('')}</div>`;
-    const grow = (c, a, b, c2, d) => `<div class="nui-a" onclick="nuiRec('${jsq(c.id)}')" style="${GC}padding:7px 0;border-top:1px solid rgba(255,255,255,.06);font-size:13px;"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><span class="nui-mono" style="font-weight:700;">${esc(c.id)}</span> <span style="color:#4ade80;">${esc(nm(c.id))}</span></span>${a}${b}${c2}${d}</div>`;
-    const row = (c, right) => `<div class="nui-a" onclick="nuiRec('${jsq(c.id)}')" style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid rgba(255,255,255,.06);font-size:13px;"><span style="min-width:0;"><span class="nui-mono" style="font-weight:700;">${esc(c.id)}</span> <span style="color:#4ade80;">${esc(nm(c.id))}</span></span><span style="white-space:nowrap;color:#cbd5e1;">${right}</span></div>`;
+    const grow = (c, a, b, c2, d) => `<div class="nui-a" onclick="nuiHoTap('${jsq(c.id)}')" style="${GC}padding:7px 0;border-top:1px solid rgba(255,255,255,.06);font-size:13px;"><span style="min-width:0;line-height:1.25;"><span class="nui-mono" style="font-weight:700;white-space:nowrap;">${esc(c.id)}</span><span style="display:block;color:#4ade80;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(nm(c.id))}</span></span>${a}${b}${c2}${d}</div>`;
+    const row = (c, right) => `<div class="nui-a" onclick="nuiHoTap('${jsq(c.id)}')" style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid rgba(255,255,255,.06);font-size:13px;"><span style="min-width:0;"><span class="nui-mono" style="font-weight:700;">${esc(c.id)}</span> <span style="color:#4ade80;">${esc(nm(c.id))}</span></span><span style="white-space:nowrap;color:#cbd5e1;">${right}</span></div>`;
     const waitL = G.wait.map(c => ({ c, li: lastIns(c) })).sort((a, b) => ((a.li && a.li.d) || '').localeCompare((b.li && b.li.d) || ''));
     const pregL = G.preg.slice().sort((a, b) => String(a.dueDate || '9').localeCompare(String(b.dueDate || '9')));
     const grpHTML = HO_G === 'wait' ? `<div style="font-size:12px;color:#94a3b8;margin-bottom:2px;">${_nrOn() ? '再発待ち' : '妊鑑待ち'}の牛（授精・移植が早い順）</div>${waitL.length ? head('', '種類', '日付', '何日目') : ''}${waitL.map(o => grow(o.c, cell(''), cell(o.li ? o.li.t : ''), cell(o.li ? fmtDateShort(o.li.d) : ''), cell(o.li ? diffDays(T, o.li.d) + '日目' : ''))).join('') || '<div style="font-size:13px;color:#94a3b8;">いません</div>'}`
@@ -41421,6 +41422,20 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     </section>`;
   }
 
+  /* ★ 2026/12/14：繁殖の状態の牛をタップしたら、ストーリーか記録かを選ぶ */
+  window.nuiHoTap = function (id) {
+    document.getElementById('nui-hotap')?.remove();
+    const w = document.createElement('div'); w.id = 'nui-hotap';
+    w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9400;display:flex;align-items:flex-end;justify-content:center;';
+    w.onclick = e => { if (e.target === w) w.remove(); };
+    w.innerHTML = `<div style="background:#161b2e;border:1px solid #2a3050;border-radius:16px 16px 0 0;padding:14px 14px calc(14px + env(safe-area-inset-bottom));width:100%;max-width:520px;">
+      <div style="font-size:14px;font-weight:700;margin-bottom:10px;"><span class="nui-mono">${esc(id)}</span> <span style="color:#4ade80;">${esc(nm(id))}</span></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <button class="nui-chip" style="padding:14px 8px;font-size:15px;" onclick="document.getElementById('nui-hotap').remove();showCowDetail('${jsq(id)}')">📖 ストーリー</button>
+        <button class="nui-chip" style="padding:14px 8px;font-size:15px;background:#14532d;border-color:#22c55e;color:#bbf7d0;" onclick="document.getElementById('nui-hotap').remove();nuiRec('${jsq(id)}')">＋ 記録</button>
+      </div></div>`;
+    document.body.appendChild(w);
+  };
   // ---------- ホームのよく使うボタン（自分で5つまで選べる。この端末に覚える） ----------
   const SC = {
     ai: ['💉', '種付け・移植', 'nui-g', "nuiRec(null,'ai')"], preg: ['🔍', '妊鑑', 'nui-b', 'nuiPreg()'], calv: ['🍼', '分娩', 'nui-p', "nuiRec(null,'calv')"],
