@@ -3784,6 +3784,14 @@ let pendingEtList = JSON.parse(_store.getItem('pendingEtList') || '[]'); // 翌�
 
 // Firebase同期後にlocalStorageから再読み込みする
 function loadData() {
+  /* ★ 2026/12/15：受卵牛の「スタンディング発情確認（1回目・夕方／2回目・ET実施判断・朝）」が同じ名前で2つ並び、同じ予定が2回あるように見えた。
+     1つの発情の時間帯（夕方〜翌朝）だとわかる名前にする（まだの予定だけ） */
+  try { const _ts = JSON.parse(_store.getItem('tasks') || '[]'); let _ch = false;
+    _ts.forEach(t => { if (!t || t.done) return; const a = String(t.action || ''), d = String(t.detail || ''), pre = a.startsWith('【受卵牛】') ? '【受卵牛】' : '';
+      if (a.replace('【受卵牛】', '') !== 'スタンディング発情確認') return;
+      if (/1回目・夕方/.test(d)) { t.action = pre + '発情予定 ①夕方'; t.detail = '受卵牛 発情が来る予定（この夕方〜翌朝）。スタンディングを見る'; _ch = true; }
+      else if (/2回目・ET実施判断/.test(d)) { t.action = pre + '発情予定 ②翌朝'; t.detail = '受卵牛 発情が来る予定（前の日の夕方〜この朝）。スタンディングを見る ※移植するかは、移植日に黄体を見て決める'; _ch = true; } });
+    if (_ch) _store.setItem('tasks', JSON.stringify(_ts)); } catch (e) {}
   try { otherFarms = JSON.parse(_store.getItem('otherFarms') || '[]'); _mergeOtherFarms(); } catch (e) {}   // ★ 12/14：ほかの端末で入れた農家の一覧も読む
   const before = JSON.parse(_store.getItem('collectionRecordsNew') || '[]').length;
   cows            = JSON.parse(_store.getItem('cows') || '[]');
@@ -4920,18 +4928,18 @@ const PROTOCOLS = {
     {day:8,  action:'ドナー アントリンワンショット', detail:'アントリン20A（20ml）頸部皮下 ＋ 10A（5ml）尾根部皮下', color:'#60a5fa', priority:'high', role:'donor', timeOfDay:''},
     {day:9,  action:'【受卵牛】PG投与 ＋ CIDR抜去', detail:'受卵牛 PGF2α 2ml 筋注 ＋ CIDR抜去（夕方）', color:'#f59e0b', priority:'high', role:'recipient', timeOfDay:'夕'},
     {day:10, action:'ドナー CIDR抜去 ＋ ジノプロスト 2.5ml', detail:'CIDR抜去・ジノプロスト（PGF2α）2.5ml 筋注（朝）', color:'#f59e0b', priority:'high', role:'donor', timeOfDay:'朝'},
-    {day:11, action:'【受卵牛】スタンディング発情確認', detail:'受卵牛 発情チェック（1回目・夕方）', color:'#4ade80', priority:'mid', role:'recipient', timeOfDay:'夕'},
+    {day:11, action:'【受卵牛】発情予定 ①夕方', detail:'受卵牛 発情が来る予定（この夕方〜翌朝）。スタンディングを見る', color:'#4ade80', priority:'mid', role:'recipient', timeOfDay:'夕'},
     {day:12, action:'ドナー スタンディング発情 ＋ コンセラール 100μg【朝】', detail:'発情確認 → コンセラール100μg（2.0ml）筋注（朝）', color:'#4ade80', priority:'high', role:'donor', timeOfDay:'朝'},
     {day:12, action:'ドナー 人工授精 ＋ コンセラール 100μg【夕】', detail:'人工授精 ＋ コンセラール100μg（2.0ml）筋注（夕）', color:'#4ade80', priority:'high', role:'donor', timeOfDay:'夕'},
-    {day:12, action:'【受卵牛】スタンディング発情確認', detail:'受卵牛 発情チェック（2回目・ET実施判断・朝）', color:'#4ade80', priority:'high', role:'recipient', timeOfDay:'朝'},
+    {day:12, action:'【受卵牛】発情予定 ②翌朝', detail:'受卵牛 発情が来る予定（前の日の夕方〜この朝）。スタンディングを見る ※移植するかは、移植日に黄体を見て決める', color:'#4ade80', priority:'high', role:'recipient', timeOfDay:'朝'},
     {day:13, action:'ドナー 人工授精（2回目）', detail:'翌日授精（午前中）', color:'#4ade80', priority:'high', role:'donor', timeOfDay:'朝'},
     {day:19, action:'★ 受精卵回収（採卵）＋【受卵牛】胚移植', detail:'採卵実施 ★胚数・凍結/新鮮をメモに記入 ／ 受卵牛：胚移植実施', color:'#ef4444', priority:'high', role:'donor', timeOfDay:''},
   ],
   et_cidr_takahashi: s => [
     {day:0,  action:'CIDR挿入 ＋ E2(1ml) ＋ PG(2ml)', detail:'CIDR挿入・E2（オバホルモン）1ml ＋ PGF2α 2ml 筋注（朝）【高橋式】', color:'#a78bfa', priority:'high', role:'recipient', timeOfDay:'朝'},
     {day:9,  action:'CIDR除去 + PG投与', detail:'CIDR抜去・PGF2α 2ml 筋注（夕方）【高橋式】', color:'#f59e0b', priority:'high', role:'recipient', timeOfDay:'夕'},
-    {day:11, action:'スタンディング発情確認', detail:'受卵牛 発情チェック（1回目・夕方）', color:'#4ade80', priority:'mid', role:'recipient', timeOfDay:'夕'},
-    {day:12, action:'スタンディング発情確認', detail:'受卵牛 発情チェック（2回目・ET実施判断・朝）', color:'#4ade80', priority:'high', role:'recipient', timeOfDay:'朝'},
+    {day:11, action:'発情予定 ①夕方', detail:'受卵牛 発情が来る予定（この夕方〜翌朝）。スタンディングを見る', color:'#4ade80', priority:'mid', role:'recipient', timeOfDay:'夕'},
+    {day:12, action:'発情予定 ②翌朝', detail:'受卵牛 発情が来る予定（前の日の夕方〜この朝）。スタンディングを見る ※移植するかは、移植日に黄体を見て決める', color:'#4ade80', priority:'high', role:'recipient', timeOfDay:'朝'},
     {day:18, action:'ゲストロン投与', detail:'ゲストロン1500IU 筋注', color:'#60a5fa', priority:'high'},
     {day:19, action:'胚移植（ET）', detail:'移植実施 ★胚番号・ドナー情報をメモに記入 → チェックすると妊鑑予定が自動追加されます', color:'#4ade80', priority:'high'},
   ],
@@ -5927,9 +5935,9 @@ function renderGrouped(taskList) {
         const detailHtml = t.detail ? (isPgRescue
           ? `<div style="margin-top:3px;">
               <button onclick="event.stopPropagation();var d=this.nextElementSibling;var open=d.style.display==='block';d.style.display=open?'none':'block';this.textContent=open?'▶ 確認事項を見る':'▼ 閉じる';" style="background:#1a1040;border:1px solid #6d28d9;color:#a78bfa;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px;cursor:pointer;">▶ 確認事項を見る</button>
-              <div style="display:none;font-size:10px;color:var(--muted);margin-top:4px;white-space:pre-wrap;background:var(--bg3);border-radius:6px;padding:8px;border:1px solid var(--border);">${t.detail}${memoHtml}</div>
+              <div style="display:none;font-size:10px;color:var(--muted);margin-top:4px;white-space:pre-wrap;background:var(--bg3);border-radius:6px;padding:8px;border:1px solid var(--border);">${_liveDetail(t)}${memoHtml}</div>
             </div>`
-          : `<div style="font-size:11px;color:var(--muted);margin-top:1px;line-height:1.4;word-break:break-word;">${t.detail}${memoHtml}</div>`)
+          : `<div style="font-size:11px;color:var(--muted);margin-top:1px;line-height:1.4;word-break:break-word;">${_liveDetail(t)}${memoHtml}</div>`)
           : '';
         return sep + `<div style="display:flex;align-items:flex-start;gap:8px;">
           <div class="task-check${isChecked?' checked':''}" onclick="event.stopPropagation();${hasPregBtn?'':` toggleTask('${t.id}')`}" style="flex-shrink:0;margin-top:2px;${hasPregBtn?'cursor:default;':'cursor:pointer;'}"></div>
@@ -7885,7 +7893,7 @@ function showCowDetailClassic(cowId) {
               <div style="flex:1;min-width:0;">
                 <div class="tl-date">${fmtDate(t.date)}</div>
                 <div class="tl-action">${t.action}</div>
-                ${t.detail?(t.tag==='pg_rescue'?`<button onclick="var d=document.getElementById('prd-${ti}');var open=d.style.display==='block';d.style.display=open?'none':'block';this.textContent=open?'▶ 確認事項を見る':'▼ 閉じる';" style="background:#1a1040;border:1px solid #6d28d9;color:#a78bfa;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px;cursor:pointer;margin-top:3px;">▶ 確認事項を見る</button><div id="prd-${ti}" style="display:none;white-space:pre-wrap;" class="tl-detail">${t.detail}</div>`:`<div class="tl-detail">${t.detail}</div>`):''}
+                ${t.detail?(t.tag==='pg_rescue'?`<button onclick="var d=document.getElementById('prd-${ti}');var open=d.style.display==='block';d.style.display=open?'none':'block';this.textContent=open?'▶ 確認事項を見る':'▼ 閉じる';" style="background:#1a1040;border:1px solid #6d28d9;color:#a78bfa;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px;cursor:pointer;margin-top:3px;">▶ 確認事項を見る</button><div id="prd-${ti}" style="display:none;white-space:pre-wrap;" class="tl-detail">${_liveDetail(t)}</div>`:`<div class="tl-detail">${_liveDetail(t)}</div>`):''}
                 ${t.memo?`<div class="tl-memo">📝 ${t.memo}</div>`:''}
               </div>
               <div style="display:flex;flex-direction:column;gap:4px;margin-left:8px;flex-shrink:0;">
@@ -8719,8 +8727,8 @@ function showCowStory(cowId) {
           <button class="st-more" onclick="this.closest('.st-card').querySelector('.st-acts').classList.toggle('open')">⋮</button>
         </div>
         ${t.detail ? (t.tag === 'pg_rescue'
-          ? `<button class="st-act" style="margin-top:5px;" onclick="var d=document.getElementById('stpd-${i}');var o=d.style.display==='block';d.style.display=o?'none':'block';this.textContent=o?'▶ 確認事項を見る':'▼ 閉じる';">▶ 確認事項を見る</button><div id="stpd-${i}" class="st-desc" style="display:none;white-space:pre-wrap;">${esc(t.detail)}</div>`
-          : `<div class="st-desc">${esc(t.detail)}</div>`) : ''}
+          ? `<button class="st-act" style="margin-top:5px;" onclick="var d=document.getElementById('stpd-${i}');var o=d.style.display==='block';d.style.display=o?'none':'block';this.textContent=o?'▶ 確認事項を見る':'▼ 閉じる';">▶ 確認事項を見る</button><div id="stpd-${i}" class="st-desc" style="display:none;white-space:pre-wrap;">${esc(_liveDetail(t))}</div>`
+          : `<div class="st-desc">${esc(_liveDetail(t))}</div>`) : ''}
         ${t.memo ? `<div class="tl-memo">📝 ${esc(t.memo)}</div>` : ''}
         <div class="st-acts">
           <button class="st-act" onclick="openReschedule('${t.id}')">📅 日付変更</button>
@@ -16860,6 +16868,46 @@ function insemForPreg(cowId, pregDate) {
   return ins ? ins.date : null;
 }
 // 1頭分の整理：①妊鑑イベントを授精簿の結果に合わせる ②分娩予定日を受胎した授精から計算し直す
+/* ★ 2026/12/15：予定日を過ぎてもまだの予定は、中の日数を今日の時点に進めて出す（妊鑑・再発情確認・産室移動・PGレスキュー・初回AI/ET開始可能日）
+   （例：30日目の予定を2日過ぎたら「AI後32日」、ETなら「ET後25日・妊娠32日」）。記録そのものは変えず、表示だけ */
+  /* ★ 2026/12/15：再発情確認の自動の閉じ方（_closeReheat）
+     ・その授精・移植のあとに発情を記録したら「来た」で閉じる（2回目の予定も一緒に閉じる）
+     ・予定日から3日過ぎてもそのままなら「来なかった（自動）」で閉じる（タスクがたまらないように） */
+function _closeReheat(c) {
+  let changed = false; const evs = c.events || []; const T0 = today();
+  const ins = evs.filter(e => e && ['ai_done', 'et_done'].includes(e.type) && !e.donorAI).map(e => e.date).sort();
+  const heats = evs.filter(e => e && ['estrus', 'estrus_ai', 'estrus_et'].includes(e.type)).map(e => e.date).sort();
+  tasks.forEach(t => {
+    if (t.cowId !== c.id || t.done || t._undoneAt || t.action !== '再発情確認') return;
+    const base = ins.filter(d => d <= addDays(t.date, -10)).pop();   // この確認のもとになった授精・移植
+    const h = base && heats.find(d => d > addDays(base, 10) && d <= T0);
+    if (h) { t.done = true; t.reheat = 'yes'; t.autoClosed = `再発情あり（${fmtDate(h)}）`; t.doneAt = new Date().toISOString(); changed = true; return; }
+    if (t.date < addDays(T0, -3)) { t.done = true; t.reheat = 'no'; t.autoClosed = '来なかった（自動）'; t.doneAt = new Date().toISOString(); changed = true; }
+  });
+  return changed;
+}
+function _liveDetail(t) {
+  let d = String((t && t.detail) || '');
+  if (!t || t.done || t.pregResult || !t.date) return d;
+  const T = today(); if (!(t.date < T)) return d;
+  const od = diffDays(T, t.date);   // 予定日から何日過ぎたか
+  const a = String(t.action || '');
+  // 妊娠鑑定：授精・移植の日から今日までの日数にする
+  if (/妊娠鑑定/.test(a) && t.insemDate) {
+    const n = diffDays(T, t.insemDate);
+    if (n > 0) d = d.replace(/AI後\d+日/, `AI後${n}日`).replace(/ET後\d+日/, `ET後${n}日`).replace(/妊娠(\d+)日/, () => /ET後/.test(d) ? `妊娠${n + 7}日` : `妊娠${n}日`).replace(/から\d+日後/, `から${n}日後`);
+    return d;
+  }
+  // 再発情確認：「AI後21日目」「発情後21日目」「AI（12/1）の21日後」→ 過ぎた日数だけ進める
+  if (a === '再発情確認') return d.replace(/(AI後|ET後|発情後|移植後)(\d+)日目/, (m, p, x) => `${p}${+x + od}日目`).replace(/の(\d+)日後/, (m, x) => `の${+x + od}日後`);
+  // 産室移動：分娩予定日まであと何日かを足す
+  if (a === '🏠 産室移動') { const m = d.match(/分娩予定日（(\d{4})\/(\d{1,2})\/(\d{1,2})）/); if (m) { const due = `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`; const r = diffDays(due, T); return d + (r > 0 ? `（今日から あと${r}日）` : r === 0 ? '（今日が分娩予定日）' : `（分娩予定日を${-r}日過ぎ）`); } return d; }
+  // PGレスキュー：「この時点：約○日目」「現在約○日目」の妊娠日数を進める（誤投与のときの日数はそのまま）
+  if (t.tag === 'pg_rescue' || /誤投与/.test(d)) return d.replace(/(この時点(?:の妊娠日数)?: ?約)(\d+)(日目)/g, (m, p, x, q) => `${p}${+x + od}${q}`).replace(/(現在約)(\d+)(日目)/g, (m, p, x, q) => `${p}${+x + od}${q}`);
+  // 初回AI/ET 開始可能日：「分娩後○日経過」を進める
+  if (/初回AI\/ET 開始可能日/.test(a)) return d.replace(/分娩後(\d+)日経過/, (m, x) => `分娩後${+x + od}日経過`);
+  return d;
+}
 function reconcileCow(c) {
   let changed = false, flippedPos = false, droppedSync = false;
   let st = null; try { st = buildCowStory(c.id); } catch (e) { return false; }
@@ -16900,6 +16948,7 @@ function reconcileCow(c) {
       if (why) { t.done = true; t.autoClosed = why; t.doneAt = new Date().toISOString(); changed = true; }
     });
   }
+  if (_closeReheat(c)) changed = true;
   /* ★ 2026/12/14：「移植見送り」を記録したあと、新しいプログラムも授精・移植もしていないのに「プログラム中」のままの牛は、空胎に戻す（r39） */
   if (c.status === 'program') {
     const lastSkip = evs.filter(e => e && e.type === 'et_skip').map(e => e.date).sort().pop();
@@ -21368,7 +21417,7 @@ function _progPlanInfo(c) {
   const RE_DONOR = /^ドナー |^★ 採卵|^★ 受精卵回収|^採卵実施/;                        // 採卵プログラム
   const RE_COLLECT = /^★ 採卵|^★ 受精卵回収|^採卵実施/;                                  // 採卵の日
   const RE_INSEM = /^人工授精（AI）|^胚移植（ET）|^発情確認 ＋ GnRH ＋ 授精|^発情確認・AI実施|^発情確認（翌日）＋ 追加授精|^(AI|ET|定時AI|定時授精|人工授精|胚移植|授精|移植)(予定)?([ 　（(・].*)?$/;   // AI・ETの日（手で入れた「AI」「ET予定」「移植（高橋式）」なども。「AI/ET 開始可能日」「授精できる月齢」は当たらない）
-  const RE_STEP = /^CIDR|^【前処置】|^FSH |^GnRH投与|^E2投与|^PG投与 2ml|^PG投与 ＋ CIDR|^ゲストロン投与|^発情確認（ET予定）|^発情予定（|^スタンディング発情確認/;   // プログラムの処置
+  const RE_STEP = /^CIDR|^【前処置】|^FSH |^GnRH投与|^E2投与|^PG投与 2ml|^PG投与 ＋ CIDR|^ゲストロン投与|^発情確認（ET予定）|^発情予定|^スタンディング発情確認/;   // プログラムの処置
   const L = (typeof tasks !== 'undefined' ? tasks : []).filter(t => t && t.cowId === c.id && !t.done && t.date >= T && !A(t).startsWith('【受卵牛】')).sort((a, b) => a.date.localeCompare(b.date));
   if (!L.length) return null;
   const dL = L.filter(t => RE_DONOR.test(A(t)));
@@ -30076,7 +30125,7 @@ function openCowQuickView(cowId, fromTaskDate) {
           <div class="tl-dot" style="background:${t.color||'#666'}"></div>
           <div class="tl-date">${fmtDate(t.date)}${t.timeOfDay?' 【'+t.timeOfDay+'】':''}</div>
           <div class="tl-action">${t.action}</div>
-          ${t.detail?(t.tag==='pg_rescue'?`<button onclick="var d=document.getElementById('qct-${ti}');var open=d.style.display==='block';d.style.display=open?'none':'block';this.textContent=open?'▶ 確認事項を見る':'▼ 閉じる';" style="background:#1a1040;border:1px solid #6d28d9;color:#a78bfa;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px;cursor:pointer;margin-top:3px;">▶ 確認事項を見る</button><div id="qct-${ti}" style="display:none;white-space:pre-wrap;" class="tl-detail">${t.detail}</div>`:`<div class="tl-detail">${t.detail}</div>`):''}
+          ${t.detail?(t.tag==='pg_rescue'?`<button onclick="var d=document.getElementById('qct-${ti}');var open=d.style.display==='block';d.style.display=open?'none':'block';this.textContent=open?'▶ 確認事項を見る':'▼ 閉じる';" style="background:#1a1040;border:1px solid #6d28d9;color:#a78bfa;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px;cursor:pointer;margin-top:3px;">▶ 確認事項を見る</button><div id="qct-${ti}" style="display:none;white-space:pre-wrap;" class="tl-detail">${_liveDetail(t)}</div>`:`<div class="tl-detail">${_liveDetail(t)}</div>`):''}
         </div>`).join('')}
       ${otherTasks.length?`<div style="font-size:11px;font-weight:700;color:var(--muted);letter-spacing:1px;margin:${todayTasks.length?'12px':'0'} 0 8px;">今後の予定</div>`:''}
       ${otherTasks.map((t,ti)=>`
@@ -30084,7 +30133,7 @@ function openCowQuickView(cowId, fromTaskDate) {
           <div class="tl-dot" style="background:${t.color||'#666'}"></div>
           <div class="tl-date">${fmtDate(t.date)}${t.timeOfDay?' 【'+t.timeOfDay+'】':''}</div>
           <div class="tl-action">${t.action}</div>
-          ${t.detail?(t.tag==='pg_rescue'?`<button onclick="var d=document.getElementById('qco-${ti}');var open=d.style.display==='block';d.style.display=open?'none':'block';this.textContent=open?'▶ 確認事項を見る':'▼ 閉じる';" style="background:#1a1040;border:1px solid #6d28d9;color:#a78bfa;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px;cursor:pointer;margin-top:3px;">▶ 確認事項を見る</button><div id="qco-${ti}" style="display:none;white-space:pre-wrap;" class="tl-detail">${t.detail}</div>`:`<div class="tl-detail">${t.detail}</div>`):''}
+          ${t.detail?(t.tag==='pg_rescue'?`<button onclick="var d=document.getElementById('qco-${ti}');var open=d.style.display==='block';d.style.display=open?'none':'block';this.textContent=open?'▶ 確認事項を見る':'▼ 閉じる';" style="background:#1a1040;border:1px solid #6d28d9;color:#a78bfa;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px;cursor:pointer;margin-top:3px;">▶ 確認事項を見る</button><div id="qco-${ti}" style="display:none;white-space:pre-wrap;" class="tl-detail">${_liveDetail(t)}</div>`:`<div class="tl-detail">${_liveDetail(t)}</div>`):''}
           ${t.memo?`<div class="tl-memo">📝 ${t.memo}</div>`:''}
         </div>`).join('')}
       ${!otherTasks.length&&!todayTasks.length?'<div style="color:var(--muted);font-size:13px;">今後の予定はありません</div>':''}
@@ -40405,7 +40454,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120312';
+const APP_BUILD = '2026120316';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -41528,7 +41577,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     const ck = isPreg && !done ? `nuiPreg('${jsq(t.cowId)}')` : isPreg ? `nuiPregUndo('${jsq(t.id)}')` : `toggleTask('${jsq(t.id)}')`;   // ★ 12/07：済の妊鑑も ✓ を押せば取り消せる
     const _tk = cowOf(t.cowId) ? null : taskCalfOf(t.cowId, t.calfId);
     const open = isPreg && cowOf(t.cowId) ? `openPregTaskIb('${jsq(t.id)}')` : cowOf(t.cowId) ? `showCowDetail('${jsq(t.cowId)}')` : _tk ? `showCalfStory('${jsq(_tk.id)}')` : `openCowQuickView('${jsq(t.cowId)}','${jsq(t.date)}')`;
-    let sub = String(t.detail || '').replace(/<[^>]*>/g, '');
+    let sub = String(_liveDetail(t) || '').replace(/<[^>]*>/g, '');
     if ((t.etRecipients || []).length && String(t.action || '').startsWith('【受卵牛】')) sub = `受け牛 ${t.etRecipients.length}頭：${t.etRecipients.join('・')}（受け牛ごとの予定は別に出ます）`;   // ★ 2026/11/24
     const slot = t.role === 'recipient' && String(t.action || '').startsWith('【受卵牛】') && !(t.etRecipients || []).length && cowOf(t.cowId) && (cowOf(t.cowId).role || '') !== 'recipient';   /* ★ 12/03：ドナーについている受卵牛用の枠。ドナー本人に打たないように */
     if (/産室移動|分娩予定|分娩前/.test(t.action || '') && !t.done && _cowNeglect(t.cowId)) sub = '⚠ 前回 ネグレクト。分娩後に授乳を確認　' + sub;   /* ★ 12/04 */
@@ -41540,9 +41589,17 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
         <div style="font-size:14px;font-weight:700;text-decoration:${done ? 'line-through' : 'none'};">${esc(t.action)}</div>
         <div style="font-size:12px;color:#94a3b8;">${who || `<span class="nui-mono" style="color:#e2e8f0;font-weight:700;">${esc(taskCowLabel(t.cowId, t.calfId))}</span> ${esc(taskCalfOf(t.cowId, t.calfId) ? (taskCalfOf(t.cowId, t.calfId).name || '') : nm(t.cowId))} ${showDate ? '<span style="color:#ef4444;">' + md(t.date) + '</span> ' : ''}${esc(sub)}`}</div>
       </div>
-      ${g ? `<button class="nui-go" style="color:${g[1]};border-color:${g[1]};" onclick="event.stopPropagation();${g[2]}">${g[0]}</button>` : ''}
+      ${t.action === '再発情確認' && !done && cowOf(t.cowId) ? `<div style="display:flex;flex-direction:column;gap:4px;flex-shrink:0;"><button class="nui-go" style="color:#fb923c;border-color:#fb923c;padding:4px 8px;" onclick="event.stopPropagation();nuiReheat('${jsq(t.id)}',1)">🔥 来た</button><button class="nui-go" style="color:#94a3b8;border-color:#475569;padding:4px 8px;" onclick="event.stopPropagation();nuiReheat('${jsq(t.id)}',0)">来なかった</button></div>`
+        : g ? `<button class="nui-go" style="color:${g[1]};border-color:${g[1]};" onclick="event.stopPropagation();${g[2]}">${g[0]}</button>` : ''}
     </div>`;
   }
+  /* ★ 2026/12/15：再発情確認は「来た／来なかった」で終える。来た → 発情の記録をそのまま開く（記録すると、この予定は「来た」で閉じる） */
+  window.nuiReheat = function (id, came) {
+    const t = tasks.find(x => x.id === id); if (!t) return;
+    if (came) { try { openEstrusSkip(t.cowId); } catch (e) { appAlert('発情の記録を開けませんでした'); } return; }
+    t.done = true; t.reheat = 'no'; t.doneAt = new Date().toISOString(); t._mt = Date.now();
+    save(); renderAll();
+  };
   function renderTasks() {
     const pg = $('page-today'); if (!pg) return;
     let box = $('nui-today');
@@ -41573,7 +41630,8 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       if (pad && !_isVetFarm()) { const d2 = document.createElement('div'); d2.id = 'nui-shipin'; d2.style.marginTop = '14px'; pad.prepend(d2); try { renderEmbShipIn(); } catch (e) {} } }
   }
   const _rt = window.renderToday;
-  if (typeof _rt === 'function') window.renderToday = function () { const r = _rt.apply(this, arguments); try { renderTasks(); } catch (e) { console.error('nuiTasks', e); } try { if (curPage() === 'home') renderHome(); } catch (e) {} return r; };
+  if (typeof _rt === 'function') window.renderToday = function () { try { let ch = false; new Set(tasks.filter(t => !t.done && t.action === '再発情確認').map(t => t.cowId)).forEach(id => { const c = cowOf(id); if (c && _closeReheat(c)) ch = true; }); if (ch) save(); } catch (e) {}   /* ★ 12/15：先に再発情確認を閉じてから数える */
+    const r = _rt.apply(this, arguments); try { renderTasks(); } catch (e) { console.error('nuiTasks', e); } try { if (curPage() === 'home') renderHome(); } catch (e) {} return r; };
 
   // ---------- ＋記録（全画面） ----------
   let S = { v: 'cow', cow: null, intent: null };
@@ -43864,7 +43922,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     scrShow(`${backBtn('nuiClose()', 'やめる')}<span style="font-size:17px;font-weight:900;">💉 ${esc(t.action)}</span>`,
       `<div style="padding:16px 14px;">
         <div style="font-size:15px;margin-bottom:6px;"><b class="nui-mono">${esc(t.cowId)}</b> <span style="color:#4ade80;font-weight:700;">${esc(nm(t.cowId))}</span></div>
-        <div style="font-size:13px;color:#94a3b8;margin-bottom:14px;">${esc(fmtDate(t.date))}　${esc(t.detail || '')}</div>
+        <div style="font-size:13px;color:#94a3b8;margin-bottom:14px;">${esc(fmtDate(t.date))}　${esc(_liveDetail(t) || '')}</div>
         <button onclick="nuiDose('${jsq(taskId)}',1)" style="width:100%;min-height:56px;border-radius:12px;border:1.5px solid #22c55e;background:#14532d;color:#4ade80;font-size:17px;font-weight:900;margin-bottom:10px;cursor:pointer;font-family:inherit;">💉 投与した</button>
         <button onclick="nuiDose('${jsq(taskId)}',0)" style="width:100%;min-height:56px;border-radius:12px;border:1.5px solid #b45309;background:#1a1508;color:#fbbf24;font-size:17px;font-weight:900;cursor:pointer;font-family:inherit;">🚫 投与しなかった（非投与）</button>
         <div style="font-size:12px;color:#64748b;margin-top:12px;line-height:1.6;">どちらでも、この予定は済みになります。「非投与」はストーリーに「🚫 非投与」と残ります。</div>
