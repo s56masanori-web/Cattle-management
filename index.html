@@ -3784,6 +3784,11 @@ let pendingEtList = JSON.parse(_store.getItem('pendingEtList') || '[]'); // 翌�
 
 // Firebase同期後にlocalStorageから再読み込みする
 function loadData() {
+  /* ★ 2026/12/18：耳標を下4けたで付けている農場で、数字だけ打った耳標に「26-c」が付いてしまった子牛を直す（太田さん 26-c3930 → 3930） */
+  try { if (calfTagStyle() === 'nid4') { const _cv = JSON.parse(_store.getItem('calves') || '[]'); let _ch = false;
+    _cv.forEach(c => { const m = String((c && c.earTagId) || '').match(/^\d{2}-c(\d{4})$/); if (!m) return; const n = String(c.nationalId || '').replace(/\D/g, '');
+      if (n.length >= 9 && n.slice(5, 9) === m[1]) { c.earTagId = m[1]; _ch = true; } });
+    if (_ch) _store.setItem('calves', JSON.stringify(_cv)); } } catch (e) {}
   /* ★ 2026/12/15：受卵牛の「スタンディング発情確認（1回目・夕方／2回目・ET実施判断・朝）」が同じ名前で2つ並び、同じ予定が2回あるように見えた。
      1つの発情の時間帯（夕方〜翌朝）だとわかる名前にする（まだの予定だけ） */
   try { const _ts = JSON.parse(_store.getItem('tasks') || '[]'); let _ch = false;
@@ -4999,6 +5004,7 @@ function initApp() {
   try { let fx = false; (insemBookRecords || []).forEach(r => { if (r && r.fromVet && r.d) { const y = 'R' + (parseInt(String(r.d).slice(0, 4)) - 2018); if (r.y !== y) { r.y = y; r._mt = Date.now(); fx = true; } } }); if (fx) save(); } catch (e) { console.error('fixVetFy', e); }
   try { if (typeof fillPromotedCowDam === 'function' && fillPromotedCowDam()) save(); } catch (e) { console.error('fillPromotedCowDam', e); }
   try { if (autoRestoreIbRows()) save(); } catch (e) { console.error('autoRestoreIb', e); }   // ★ 12/12
+  try { if (syncCalfAutoTasks()) save(); } catch (e) { console.error('calfAutoInit', e); }   // ★ 12/18：開いたときに子牛の予定（ワクチン・イーエスイーなど）を作る
   try { reconcileCows(null); } catch (e) { console.error('reconcile', e); }
   try { initCalfCertIssuedOnce(); } catch (e) {}
   try { fixPrefixOnlyNatIds(); } catch (e) {}
@@ -33128,7 +33134,8 @@ function openAddCalf() {
   openModal('modal-calf-edit');
 }
 // ★ 2026/11/19：子牛の自家耳標の書き方。長島牧場は「母の耳標(何番目の子)」（例：K-38(7)）、小原は「YY-c番号」
-function calfTagStyle() { const f = window.FARM_CFG || {}; return f.calfTagFormat || 'year'; }
+/* ★ 2026/12/18：太田さんは自家耳標がなく、耳標の欄に個体識別番号の下4けた（例 3930）を入れる。数字だけ打っても「26-c」を前に付けない（'nid4'） */
+function calfTagStyle() { const f = window.FARM_CFG || {}; return f.calfTagFormat || (f.farmId === 'ota' ? 'nid4' : 'year'); }
 // 母の何番目の子か：母の産次（今回の分娩が入っていなければ＋1）から、この子より後に生まれた子の数を引く
 function damCalfNo(damId, dob, calfId) {
   if (!damId) return null;
@@ -33149,6 +33156,7 @@ function _tagCmpDesc(a, b) { const x = String(a.earTagId || ''), y = String(b.ea
 // その牧場の付け方を、今までの子牛の耳標から読み取って、次の番号を出す
 //   「26-c53」→ 年(26)＋「-c」＋連番 / 「R8-12」「053」「K-38(7)」など、最後の数字を1つ足す。0うめの桁数もそろえる
 function calfTagNext(dob, damId, calfId) {
+  if (calfTagStyle() === 'nid4') return '';   // ★ 12/18：下4けたで付ける農場は、自動で「26-c○」を入れない（個体識別番号を入れたら下4けたを使う）
   if (calfTagStyle() === 'dam') { const t = calfTagSuggest(dob, damId, calfId); return t && !(calves || []).some(c => c.earTagId === t && c.id !== calfId) ? t : ''; }   // 双子などで同じになるときは空のまま
   const yy = String((dob ? new Date(dob + 'T00:00:00') : new Date()).getFullYear()).slice(-2);
   const rw = String((dob ? new Date(dob + 'T00:00:00') : new Date()).getFullYear() - 2018);   // 令和の年
@@ -33168,6 +33176,7 @@ function calfTagNext(dob, damId, calfId) {
   return t;
 }
 function calfTagSuggest(dob, damId, calfId) {
+  if (calfTagStyle() === 'nid4') { const n = String(getNatId('calf-national-id') || '').replace(/\D/g, ''); return n.length >= 9 ? n.slice(5, 9) : ''; }
   if (calfTagStyle() === 'dam') { const n = damCalfNo(damId, dob, calfId); return damId && n ? `${damId}(${n})` : ''; }
   return calfIdYearPrefix(dob);
 }
@@ -33190,7 +33199,7 @@ function onCalfIdFocus(el) {
 }
 function onCalfIdBlur(el) {
   const v = el.value.trim();
-  if (/^\d+$/.test(v)) {
+  if (/^\d+$/.test(v) && calfTagStyle() !== 'nid4') {
     const dob = document.getElementById('calf-dob').value;
     if (calfTagStyle() === 'dam') { const dam = (document.getElementById('calf-dam-id-hidden') || {}).value || ''; if (dam) el.value = `${dam}(${v})`; }
     else el.value = calfIdYearPrefix(dob) + v;
@@ -40454,7 +40463,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120316';
+const APP_BUILD = '2026120319';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -40800,6 +40809,10 @@ function _calfAutoRules() {
     R.push({ key: 'bop2', action: '💉 ボプリバ 2回目（1mL 頚部皮下）', at: c => addDays(addMonthsSafe(c.dob, +A.bop.m1), 28), only: fatF, color: '#f472b6', why: '1回目の4週間後（3〜4週間の間）' });
     if (+A.bop.every > 0) for (let k = 1; k <= 6; k++) R.push({ key: 'bopx' + k, action: `💉 ボプリバ 追加${k}回目（1mL 頚部皮下）`, at: c => addMonthsSafe(addDays(addMonthsSafe(c.dob, +A.bop.m1), 28), +A.bop.every * k), only: fatF, color: '#f472b6', why: `2回目から${+A.bop.every * k}か月（発情を抑えたい日の2週間前）` });
   }
+  /* ★ 12/18：イーエスイー。お産の記録から入れたときは親牛のタスク（💉 子牛にイーエスイー投与）が出る。
+     子牛の画面から子牛だけ登録したときは出ていなかったので、ここで出す。親牛に同じタスク（生まれた日の前後5日）があれば出さない（双子でも1つ）。お産の記録から入った子牛（calvingRecordId あり）は親牛のほうで出ているので出さない */
+  if (FARM_CFG.calfEse !== false) { const ed = +FARM_CFG.calfEseDay > 0 ? +FARM_CFG.calfEseDay : 0;
+    R.push({ key: 'ese', action: '💉 子牛にイーエスイー投与', at: c => addDays(c.dob, ed), color: '#22d3ee', why: ed ? `生後${ed}日` : '生まれた日', skip: c => !!c.calvingRecordId || tasks.some(t => /子牛にイーエスイー/.test(t.action || '') && ((c.damId && t.cowId === c.damId && !t.calfId) || t.calfId === c.id) && Math.abs(diffDays(t.date, addDays(c.dob, ed))) <= 5), skipMark: true }); }
   (A.moves || []).forEach((m, i) => { if (m && m.b && +m.d > 0) R.push({ key: 'mv' + i + '_' + String(m.b).slice(0, 12), action: `🏠 ${m.b}へ移動`, at: c => addDays(c.dob, +m.d), color: '#38bdf8', why: `生後${+m.d}日` }); });
   return R;
 }
@@ -40808,10 +40821,11 @@ function syncCalfAutoTasks() {
   const td = today(), from = addDays(td, -16), to = addDays(td, 60); let ch = false;
   calves.forEach(c => {
     if (!c.dob || c.deathDate || c.status === 'dead' || c.shipDate || (typeof _calfGone === 'function' && _calfGone(c))) return;
-    const made = c.autoT || [];
     R.forEach(r => {
+      const made = c.autoT || [];   // ★ 12/18：毎回読み直す（前は1回に2つ以上出すと、最後の1つしか「出した」と残らず、消した予定がまた出ていた）
       const id = `ca_${r.key}_${c.id}`; if (made.includes(r.key) || tasks.some(t => t.id === id)) return;
-      if (r.sx && c.sex !== r.sx) return; if (r.only && !r.only(c)) return; if (r.skip && r.skip(c)) return;
+      if (r.sx && c.sex !== r.sx) return; if (r.only && !r.only(c)) return;
+      if (r.skip && r.skip(c)) { if (r.skipMark) { c.autoT = [...made, r.key]; c._mt = Date.now(); ch = true; } return; }
       const d = r.at(c); if (!d || d < from || d > to) return;
       tasks.push({ id, cowId: c.earTagId || c.id, calfId: c.id, date: d, action: r.action, detail: `${r.why}（${fmtDate(c.dob)}生まれ）`, color: r.color, priority: 'mid', done: false, timeOfDay: '', calfAuto: r.key, ...(r.wean ? { calfWean: true } : {}), ...(r.flag ? { calfFlag: r.flag } : {}) });
       c.autoT = [...made, r.key]; c._mt = Date.now(); ch = true;
@@ -41630,7 +41644,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       if (pad && !_isVetFarm()) { const d2 = document.createElement('div'); d2.id = 'nui-shipin'; d2.style.marginTop = '14px'; pad.prepend(d2); try { renderEmbShipIn(); } catch (e) {} } }
   }
   const _rt = window.renderToday;
-  if (typeof _rt === 'function') window.renderToday = function () { try { let ch = false; new Set(tasks.filter(t => !t.done && t.action === '再発情確認').map(t => t.cowId)).forEach(id => { const c = cowOf(id); if (c && _closeReheat(c)) ch = true; }); if (ch) save(); } catch (e) {}   /* ★ 12/15：先に再発情確認を閉じてから数える */
+  if (typeof _rt === 'function') window.renderToday = function () { try { let ch = false; new Set(tasks.filter(t => !t.done && t.action === '再発情確認').map(t => t.cowId)).forEach(id => { const c = cowOf(id); if (c && _closeReheat(c)) ch = true; }); if (syncCalfAutoTasks()) ch = true; if (ch) save(); } catch (e) {}   /* ★ 12/15：先に再発情確認を閉じてから数える。★ 12/18：子牛の予定（ワクチンなど）も、開いたときに先に作る（前は何かを保存するまで出なかった） */
     const r = _rt.apply(this, arguments); try { renderTasks(); } catch (e) { console.error('nuiTasks', e); } try { if (curPage() === 'home') renderHome(); } catch (e) {} return r; };
 
   // ---------- ＋記録（全画面） ----------
@@ -42212,6 +42226,10 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     (typeof calves !== 'undefined' ? calves : []).forEach(c => {
       const mv = (c.moves || []).filter(m => m.to === '出荷').slice(-1)[0];
       const d = c.shipDate || (mv && mv.date); if (!d) return;
+      /* ★ 2026/12/18：子牛市場に出した牛（素牛）は枝肉成績が来ないので「枝肉成績がまだ」に入れない（太田さん：9.9か月で出した黒毛が出ていた）。
+         市場の販売記録があるか、15か月齢より前に出した牛は素牛として扱う */
+      if (c.sale && c.sale.date) return;
+      if (c.dob && diffDays(d, c.dob) < 15 * 30.4) return;
       const n = nidOf(c);
       fat.push({ kind: 'calf', id: c.id, d, tag: c.earTagId || '', nid: n, name: c.name || '', sex: c.sex === '雄' ? (c.castrated === false ? '♂' : '去勢') : c.sex === '雌' ? '♀' : '',
         age: c.dob ? (diffDays(d, c.dob) / 30.4).toFixed(1) : '', memo: c.shipMemo || (mv && String(mv.memo || '').replace(/^出荷：?/, '')) || '', rec: fatRecOf(n), src: c });
