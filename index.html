@@ -15203,7 +15203,7 @@ async function _shipPushNow(msg, f) {
   // ★ 12/19：置いたあとクラウドから読み直して、送った知らせが本当に入っているか確かめる
   let ok = null; try { const want = ((f && f.shipments) || []).slice(-1)[0], d = await _shareGet(_shareBase() + '/et/' + f.shareKey); ok = !!(want && d && Array.isArray(d.ship) && d.ship.some(x => x.id === want.id)); } catch (e) { ok = null; }
   if (ok === false) appAlert(msg + '。⚠ クラウドに置いたはずの知らせが、読み直すと入っていませんでした。ほかの端末で古い版のツールが開いたままになっていると、上書きされることがあります。ほかの端末も新しい版にして、もう一度送ってください');
-  else appAlert(msg + '。クラウドに置きました' + (ok ? '（読み直して確かめました）' : '') + '。' + ((f && f.name) || '農家さん') + 'のツールは、開いたとき（と5分ごと）に読みに来ます');
+  else appAlert(msg + '。クラウドに置きました' + (ok ? '（読み直して確かめました）' : '') + '。' + ((f && f.name) || '農家さん') + 'のツールは、開いたとき（と5分ごと）に読みに来ます。\n置いた場所：…' + String(_shareToken()).slice(-6) + ' / ' + [f.shareKey, ...(f.altKeys || [])].filter(Boolean).join('・'));
 }
 function ertViaToggle() {
   const on = document.getElementById('ert-via-chk').checked;
@@ -15311,7 +15311,7 @@ function openVetLink() {
     <div style="font-size:11px;margin:4px 0 12px;color:${S.herdErr ? 'var(--danger)' : 'var(--muted)'};">${S.herdErr ? '⚠ 牛の一覧を置けません：' + _stEsc(S.herdErr) + '（クラウドの設定を確かめてください）' : S.herdAt ? '✓ 牛の一覧を置きました（' + f(S.herdAt) + '）' : '牛の一覧は、開いて少しすると置かれます'}</div>
     <div style="font-size:13px;font-weight:700;margin-bottom:4px;">② 獣医さんからもらったコード</div>
     <input id="vetlink-in" value="${_stEsc(farmTargets._vetShareUrl || '')}" placeholder="ここに貼り付け" style="width:100%;font-size:11px;font-family:monospace;">
-    <div style="font-size:11px;margin:4px 0 12px;color:${S.inErr ? 'var(--danger)' : 'var(--muted)'};">${farmTargets._vetShareUrl ? (S.inErr ? '⚠ ' + _stEsc(S.inErr) : S.inAt ? '✓ 獣医さんの記録を見ました（' + f(S.inAt) + '）' : '') : ''}${S.inLast && S.inLast.miss && S.inLast.miss.length ? '<br><span style="color:var(--warn);">⚠ この牛が見つからず、入れられなかった移植：' + S.inLast.miss.map(_stEsc).join('、') + '（個体識別番号を確かめてください）</span>' : ''}</div>
+    <div style="font-size:11px;margin:4px 0 12px;color:${S.inErr ? 'var(--danger)' : 'var(--muted)'};">${farmTargets._vetShareUrl ? (S.inErr ? '⚠ ' + _stEsc(S.inErr) : S.inAt ? '✓ 獣医さんの記録を見ました（' + f(S.inAt) + '）' : '') : ''}${S.inLast && S.inLast.miss && S.inLast.miss.length ? '<br><span style="color:var(--warn);">⚠ この牛が見つからず、入れられなかった移植：' + S.inLast.miss.map(_stEsc).join('、') + '（個体識別番号を確かめてください）</span>' : ''}${(() => { const u = String(farmTargets._vetShareUrl || ''), m = u.match(/share\/([^\/]+)\/et\/([^\/.?]+)/); if (!m) return ''; const I = farmTargets._shipIn || {}, P = _shipPending(); return `<br><span style="color:var(--muted);">読んでいる場所：…${_stEsc(m[1].slice(-6))} / ${_stEsc(m[2])}</span><br><span style="color:var(--muted);">受精卵の知らせ：${(I.list || []).length}件（届く予定 ${P.reduce((a, x) => a + x.list.length, 0)}本）</span>`; })()}</div>
     <button class="btn btn-primary" style="width:100%;" onclick="farmTargets._vetShareUrl=document.getElementById('vetlink-in').value.trim();delete farmTargets._vetShareSig;try{localStorage.removeItem('_vetShareSigLocal')}catch(e){};save();_shareTick().then(()=>openVetLink())">保存して、すぐ見に行く</button>
     <details style="margin-top:12px;font-size:11px;color:var(--muted);"><summary>はじめに1回だけ：クラウドの設定</summary><div style="margin-top:6px;line-height:1.7;">Firebase の「Realtime Database → ルール」で、"rules" の中に次の1行を書き足して「公開」を押してください。<br><code style="display:block;background:var(--bg3);padding:6px;border-radius:6px;margin-top:4px;word-break:break-all;">${_stEsc(_SHARE_RULE)}</code></div></details>
   </div>`;
@@ -30627,12 +30627,13 @@ function _fatStableId(r, salt) {
 function dedupeEtBookRows() {
   const isEt = r => r && (r.insemType === 'et' || isEmbryoNo(r.s));
   const ed = i => (insemBookEdits || {})['dynamic_' + i] || {};
-  const score = (r, i) => { const e = ed(i); let n = 0; ['pregResult', 'n', 'op', 'm', 'q'].forEach(k => { if ((e[k] != null && e[k] !== '') || (r[k] != null && r[k] !== '')) n++; }); return n + (r._restored ? 0 : 0.5); };
+  const score = (r, i) => { const e = ed(i); let n = 0; r = Object.assign({}, r, e); ['pregResult', 'n', 'op', 'm', 'q'].forEach(k => { if ((e[k] != null && e[k] !== '') || (r[k] != null && r[k] !== '')) n++; }); return n + (r._restored ? 0 : 0.5); };
   const groups = {};
   // メモに別の胚番号が書いてある行は、本当は別の胚の移植かもしれないので触らない（例：b79 7/2 番号の欄が NB26F-000021 でメモが「胚番号:NB26F-000020」の2卵移植）。
   // 採卵ロットの付け直し（B1→B2）だけのちがいは同じ胚とみなす
   const memoOk = r => { const m = String(r.m || '').match(/胚番号[:：]\s*([0-9A-Za-z\-]+)/); if (!m || m[1] === String(r.s).trim()) return true; const z = x => String(x).replace(/B\d+-/, 'B-'); return z(m[1]) === z(String(r.s).trim()); };
-  (insemBookRecords || []).forEach((r, i) => { if (!isEt(r) || !r.t || !r.d || !r.s || ed(i)._deleted || !memoOk(r)) return; const k = String(r.t).toLowerCase() + '|' + r.d + '|' + String(r.s).trim(); (groups[k] = groups[k] || []).push(i); });
+  // ★ 版0350：画面に出ている中身（元の行＋直した内容 dynamic_番号）で比べる。前は元の行だけで比べていたので、胚番号を直した内容のほうで付け直した行（B1→B2）を見つけられなかった
+  (insemBookRecords || []).forEach((r0, i) => { const r = Object.assign({}, r0, ed(i)); if (!isEt(r) || !r.t || !r.d || !r.s || r._deleted || !memoOk(r)) return; const k = String(r.t).trim().toLowerCase() + '|' + String(r.d).trim() + '|' + String(r.s).trim(); (groups[k] = groups[k] || []).push(i); });
   const drop = new Set(), sameId = new Set();
   Object.values(groups).forEach(L => {
     if (L.length < 2) return;
@@ -40699,7 +40700,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120349';
+const APP_BUILD = '2026120351';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
