@@ -1048,6 +1048,7 @@ html.feat-barnlist .view-seg button{padding:5px 8px;}
   </div>
   <!-- 要注意の牛（休薬中・廃用肥育の出荷予定・長期空胎・データ点検）：タスクの一番下・普段は閉じる -->
   <div id="today-ofet" style="margin-top:14px;"></div>
+  <div id="today-shipin" style="margin-top:14px;"></div>
   <div id="today-heat" style="margin-top:14px;"></div>
   <div id="today-watch" style="margin-top:14px;"></div>
   <button class="btn btn-ics" onclick="exportTodayICS()">📤 今日の予定をiPhoneカレンダーへ</button>
@@ -6005,6 +6006,7 @@ function renderGrouped(taskList) {
   }).join('');
 }
 function renderToday() {
+  try { if (!_isVetFarm()) setTimeout(() => { try { renderEmbShipIn(); } catch (e) {} }, 0); } catch (e) {}   // ★ 12/19：前の画面の「今日」にも届く予定の受精卵
   const todayStr = today();
   const isToday = viewDate === todayStr;
 
@@ -15236,21 +15238,23 @@ function saveShipPast() {
 // ===== ★ 2026/11/29：届く予定の受精卵（獣医さんが農協などに渡したもの）。届いた日に押すと、受精卵の在庫に「譲受」で入る =====
 function _shipPending() { const S = farmTargets._shipIn || {}, got = farmTargets._shipGot || {}; return (S.list || []).filter(x => !got[x.id] && (x.list || []).length); }
 function renderEmbShipIn() {
-  const E = ['emb-ship-in', 'nui-shipin'].map(id => document.getElementById(id)).filter(Boolean); if (!E.length) return;
+  // ★ 2026/12/19：前は「受精卵在庫」と、新しい画面の「今日のタスク」にしか出なかった。ホームと、前の画面の「今日」にも出す
+  const E = ['emb-ship-in', 'nui-shipin', 'nui-home-shipin', 'today-shipin'].map(id => document.getElementById(id)).filter(Boolean); if (!E.length) return;
   const P = _shipPending(), from = (farmTargets._shipIn || {}).from || '獣医さん', esc = _stEsc;
   const html = P.map(x => `<div class="tw-box" style="margin-bottom:12px;">
     <div class="tw-head"><span>📦 届く予定の受精卵　${x.list.length}本</span></div>
     <div style="font-size:11.5px;color:var(--muted);margin-bottom:6px;">${esc(from)}から${x.via ? '・' + esc(x.via) + '経由' : ''}（${fmtDateShort(x.date)}に渡したもの）</div>
     ${x.list.map(e => `<div style="font-size:12.5px;padding:3px 0;border-top:1px solid var(--border);">${esc(e.cane || e.lot || '')}　<span style="font-family:'JetBrains Mono',monospace;">${esc(e.no)}</span>　${esc(e.dam || '')}×${esc(e.sire || '')}　${esc([e.stage, e.rank].filter(Boolean).join('/'))}</div>`).join('')}
     <div style="font-size:10.5px;color:var(--muted);margin:4px 0 8px;">胚番号・ドナー・種・ランクは入力ずみです</div>
-    <div style="display:flex;gap:8px;align-items:center;"><label style="font-size:12px;color:var(--muted);">届いた日</label><input type="date" id="shipd-${x.id}" value="${today()}" style="flex:1;font-size:14px;"></div>
-    <button class="btn btn-primary" style="width:100%;margin-top:8px;" onclick="_shipGot('${x.id}')">届いた（${x.list.length}本を譲受に入れる）</button>
+    <div style="display:flex;gap:8px;align-items:center;"><label style="font-size:12px;color:var(--muted);">届いた日</label><input type="date" class="shipd" data-ship="${x.id}" value="${today()}" style="flex:1;font-size:14px;"></div>
+    <button class="btn btn-primary" style="width:100%;margin-top:8px;" onclick="_shipGot('${x.id}', this)">届いた（${x.list.length}本を譲受に入れる）</button>
   </div>`).join('');
   E.forEach(el => el.innerHTML = html);
 }
-async function _shipGot(id) {
+async function _shipGot(id, btn) {
   const x = _shipPending().find(v => v.id === id); if (!x) return;
-  const d = (document.getElementById('shipd-' + id) || {}).value || today(), from = (farmTargets._shipIn || {}).from || '獣医さん';
+  const box = btn && btn.closest ? btn.closest('.tw-box') : null, inp = box ? box.querySelector('.shipd') : document.querySelector('.shipd[data-ship="' + id + '"]');   // 同じ知らせが2か所に出ても、押した方の日付を使う
+  const d = (inp || {}).value || today(), from = (farmTargets._shipIn || {}).from || '獣医さん';
   if (!(await appConfirm(`${fmtDate(d)}に受精卵${x.list.length}本が届いた（譲受）として受精卵の在庫に入れますか？`))) return;
   armUndo('届いた受精卵を入れました');
   const groups = {};
@@ -16328,12 +16332,17 @@ function autoRestoreIbRows() {
     const no = _stMemoVal(em, isEt ? '胚番号' : '精液') || '';
     if (!no) return;
     const arr = isEt ? (typeof embryoInventory !== 'undefined' ? embryoInventory : []) : (typeof semenInventory !== 'undefined' ? semenInventory : []);
-    const used = arr.some(it => (isEt ? (it.lot === no.replace(/-\d+$/, '') || (it.history || []).some(h => String(h.memo || '').includes('胚番号:' + no))) : it.name === no)
-      && (it.history || []).some(h => h && h.date === e.date && ['use', 'transfer'].includes(h.type) && h.cowId === c.id));
+    /* ★ 2026/12/19：前は在庫の記録のメモに「胚番号:NB26-000147」と書いてあるときしか見つけられず、
+       「ケーン:小原② AM NB26-000147」のように番号だけ書いてある使用（b82 ひまり 11/28）は戻せなかった。胚の一覧に番号がある在庫・メモのどこかに番号がある記録も見る */
+    const hasNo = t => { const m = String(t || ''); const i = m.indexOf(no); return i >= 0 && !/[0-9A-Za-z]/.test(m.charAt(i + no.length)); };
+    const used = arr.some(it => (isEt ? (it.lot === no.replace(/-\d+$/, '') || (it.embryoDetails || []).some(d => d && d.no === no) || (it.history || []).some(h => hasNo(h.memo))) : it.name === no)
+      && (it.history || []).some(h => h && h.date === e.date && ['use', 'transfer'].includes(h.type) && h.cowId === c.id && (!isEt || !it.lot || it.lot === no.replace(/-\d+$/, '') || hasNo(h.memo) || (it.embryoDetails || []).some(d => d && d.no === no))));
     if (!used) return;
     const n0 = insemBookRecords.length;
     addInsemBookRecord(c.id, e.date, (isEt ? '胚番号:' : '精液:') + no, isEt ? 'et' : 'ai', false, undefined, _stMemoVal(em, '術者') || '', null);
-    if (insemBookRecords.length > n0) { const r = insemBookRecords[insemBookRecords.length - 1]; r._mt = now; r._restored = today(); all.push(r); done.push(`${c.id} ${e.date}`); }
+    if (insemBookRecords.length > n0) { const r = insemBookRecords[insemBookRecords.length - 1]; r._mt = now; r._restored = today();
+      const rest = em.split(/[／\/]/).map(t => t.trim()).filter(t => t && !/^(胚番号|精液|術者)[:：]/.test(t)).join(' '); if (rest) r.m = rest;   // ★ 12/19：「AM」などのメモも戻す
+      all.push(r); done.push(`${c.id} ${e.date}`); }
   }));
   if (done.length) { console.log('授精簿の消えた行を戻しました', done); try { _syncLostLog({ k: 'insemBookRecords', step: 'autoRestore', kept: done.length, ids: done.slice(0, 8) }); } catch (e) {} }
   return done.length > 0;
@@ -40611,7 +40620,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120342';
+const APP_BUILD = '2026120344';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -41576,6 +41585,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     // 牛群リスト：今までの「🏠 牛群リスト」（牛舎の追加・名前の変更・□で選んでまとめて移動）をそのままホームに
     const barn = $('barn-board'); if (barn) park.appendChild(barn);
     el.innerHTML = (window._fsBanner ? window._fsBanner() : '') + `<div class="nui-col">
+      ${!_isVetFarm() && _shipPending().length ? '<div id="nui-home-shipin"></div>' : ''}
       <div class="nui-today" onclick="bbGo('today')">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;"><span style="font-size:16px;font-weight:900;color:#4ade80;">${esc(ymdw(T))}</span><span style="font-size:13px;color:#94a3b8;white-space:nowrap;">タスクを開く ›</span></div>
         <div style="display:flex;align-items:baseline;gap:6px;margin-top:6px;"><span class="nui-mono" style="font-size:34px;font-weight:900;">${pend.length}</span><span style="font-size:14px;">件のこり</span><span style="font-size:12px;color:#94a3b8;margin-left:6px;">（済 ${doneN} ／ 全 ${pend.length + doneN}）</span></div>
@@ -41598,6 +41608,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       <div id="nui-barn-slot"></div></div>`;
     const body = $('nui-chk-body');
     if (body) keepNodes.forEach(e => body.appendChild(e));
+     try { renderEmbShipIn(); } catch (e) {}   // ★ 12/19：ホームの「届く予定の受精卵」
     const slot = $('nui-barn-slot'); if (barn && slot) { slot.replaceWith(barn); try { renderBarnBoard(); } catch (e) {} }
   }
   window.nuiRenderHome = renderHome;
