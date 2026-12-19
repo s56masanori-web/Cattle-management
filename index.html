@@ -15101,7 +15101,25 @@ function _etShareText(farm) {
 //   ・農家さん → 獣医さん：牛の一覧（耳標・名前・個体識別番号・生年月日・品種）… share/<合いことば>/herd
 //   ・獣医さん → 農家さん：その農家の牛への移植の記録（📤 農家に渡す と同じ中身）… share/<合いことば>/et/<農家の合いことば>
 //   クラウドの設定に "share": { "$t": { ".read": true, ".write": "auth != null" } } を書き足してもらう
-function _shareToken() { if (!farmTargets._shareToken) { farmTargets._shareToken = 's' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36); save(); } return farmTargets._shareToken; }
+/* ★ 2026/12/19：つなぐ場所の番号（share/○○）が途中で変わり（小原さん …t0fgos → …lz2p66）、長島さんのツールが前の場所を読み続けて届かなかった。
+   ・一度使った番号は、この端末（localStorage）とクラウドの設定（farmTargets._shareTokens）の両方に覚えておく
+   ・置くときは、覚えている番号すべてに置く（前の番号でつないだ農家さんにも届く）
+   ・番号を変えない：設定に番号がないときも、まずこの端末が覚えている番号を使い、どちらにもないときだけ新しく作る */
+function _shareTokensAll() {
+  let loc = []; try { loc = JSON.parse(localStorage.getItem('_shareTokensSeen') || '[]') || []; } catch (e) {}
+  const all = [farmTargets._shareToken, ...(farmTargets._shareTokens || []), ...loc].filter(x => typeof x === 'string' && /^s[0-9a-z]{6,}$/.test(x));
+  return [...new Set(all)].slice(0, 6);
+}
+function _shareToken() {
+  if (!farmTargets._shareToken) {
+    const known = _shareTokensAll();
+    farmTargets._shareToken = known[0] || ('s' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36)); save();
+  }
+  const t = farmTargets._shareToken, all = _shareTokensAll();
+  try { const loc = JSON.parse(localStorage.getItem('_shareTokensSeen') || '[]') || []; if (!loc.includes(t)) localStorage.setItem('_shareTokensSeen', JSON.stringify([...new Set([t, ...all])].slice(0, 6))); } catch (e) {}
+  if (!(farmTargets._shareTokens || []).includes(t) || all.some(x => !(farmTargets._shareTokens || []).includes(x))) { farmTargets._shareTokens = all; try { save(); } catch (e) {} }
+  return t;
+}
 function _shareBase() { const u = (window._fbDb && window._fbDb.app && window._fbDb.app.options.databaseURL) || ''; return u ? u.replace(/\/$/, '') + '/share/' + _shareToken() : ''; }
 function _isVetFarm() { return (window.FARM_CFG || {}).role === 'vet'; }   // 獣医さんのツール（つなぐ・渡す側）
 async function _sharePut(sub, obj) {
@@ -15110,7 +15128,7 @@ async function _sharePut(sub, obj) {
   // ★ 2026/12/19：移植・受精卵の知らせ（et/）は、毎回置き直す。前は「この端末が前に置いた中身と同じなら置かない」ので、
   //   ほかの端末（古い版）が古い中身で上書きしたあと、正しい中身を持つ端末が置き直さず、長島さんに届かないままになっていた
   try { if (!String(sub).startsWith('et/') && localStorage.getItem(k) === sig) return true; } catch (e) {}
-  await window._fbDb.ref('share/' + _shareToken() + '/' + sub).set(obj);
+  _shareToken(); for (const tk of _shareTokensAll()) await window._fbDb.ref('share/' + tk + '/' + sub).set(obj);   // ★ 12/19：覚えている番号すべてに置く
   try { localStorage.setItem(k, sig); } catch (e) {}
   return true;
 }
@@ -40700,7 +40718,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120351';
+const APP_BUILD = '2026120352';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
