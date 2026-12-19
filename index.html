@@ -12954,7 +12954,7 @@ function _vfSnap() {
   _vfF = P; try { _vfRxSnap(); } catch (e) {}
 }
 function _vfKeep() { _vfSnap(); }
-function vfKubun(k) { _vfSnap(); const F = _vfF; if (F.kubun === k) return; F.kubun = k; F.dz = ''; F.sel = {}; F.pat = 0; F.status = k === '治療' ? F.status : '';
+function vfKubun(k) { _vfSnap(); const F = _vfF; if (F.kubun === k) return; F.myPat = null; F.kubun = k; F.dz = ''; F.sel = {}; F.pat = 0; F.status = k === '治療' ? F.status : '';
   F.items = []; if (k === '予防的投与') { F.dz = 'yobo'; _vfBuild(); } renderFarmVet(); }
 function vfCowEdit() { _vfSnap(); _vfF.cow = ''; _vfF.wt = ''; _vfF.wtAuto = false; renderFarmVet(); setTimeout(() => { const el = document.getElementById('vf-cow'); if (el) el.focus(); }, 50); }
 function vfSet(k, v) { _vfSnap(); _vfF[k] = (_vfF[k] === v && k === 'status') ? '' : v; renderFarmVet(); }
@@ -13252,7 +13252,7 @@ function _vfSrcDef() { return ((_vfData().meta || {}).srcDef) === 'farm' ? 'farm
 function _vfSrcFarm(z) { return !!(z && z.alt && ((_vfF || {}).src || _vfSrcDef()) !== 'clinic'); }
 function vfSrcDef(v) { _vfSnap(); const d = _vfData(); d.meta = d.meta || {}; _vfWrite({ 'meta/srcDef': v }); renderFarmVet(); }
 function _vfFarmLabel() { const n = ((window.FARM_CONFIG || {}).farm || {}).name || (window.FARM_CFG && FARM_CFG.farmName) || 'この農場'; return n + 'のいつもの薬'; }
-function vfSrc(v) { _vfSnap(); const F = _vfF; F.src = v; F.sel = {}; F.pat = 0; const z = VF_DZ.find(x => x.id === F.dz); if (v === 'clinic' && z && z.id === 'pneu' && (_vfTb() === 'high' || _vfTb() === 'mild')) F.pat = 1; if (v === 'clinic' && z && z.id === 'geri' && _vfGeriDays() >= 3) F.pat = 1; F.items = (F.items || []).filter(x => x.man); _vfBuild(); renderFarmVet(); }
+function vfSrc(v) { _vfSnap(); const F = _vfF; F.myPat = null; F.src = v; F.sel = {}; F.pat = 0; const z = VF_DZ.find(x => x.id === F.dz); if (v === 'clinic' && z && z.id === 'pneu' && (_vfTb() === 'high' || _vfTb() === 'mild')) F.pat = 1; if (v === 'clinic' && z && z.id === 'geri' && _vfGeriDays() >= 3) F.pat = 1; F.items = (F.items || []).filter(x => x.man); _vfBuild(); renderFarmVet(); }
 // ★ はじめから入っている薬は、いまの説明（VF_DRUGS）を優先する。農家さんが自分で足した薬は、入れた説明を使う
 function _vfUsage(x) { const P = VF_DRUGS[(x && x.name) || ''] || {}; return (x && x.preset && P.u) ? P.u : ((x && x.usage) || P.u || ''); }
 function _vfBand(b, wt) { if (!b || !(wt > 0)) return null; const r = b.find(x => wt <= x[0]) || b[b.length - 1]; return [r[1], r[2]]; }
@@ -13584,9 +13584,58 @@ function _vfIronNow() { return !!_vfRecentIron() || _vfItemNames((_vfF || {}).it
 function _vfBlockMsg(r) { appAlert('⛔ 一緒に使えません\n\n' + r); }
 function vfClashTap(msg) { _vfBlockMsg(decodeURIComponent(msg)); }
 // 選んだ病名・パターンから、投薬の行を作る
+/* ★ 2026/12/19：いつもの治療（農場ごとに自分で作る治療パターン）
+   - 記録の画面で薬を選んだあと「☆ この組み合わせを『いつもの治療』に保存」で名前を付けて保存（_vfData().meta.myPats）
+   - 次からは病名の上に出る ☆ を押すと、その薬が入る。量は保存せず、毎回その牛の体重から説明書の量で計算する
+   - 小原家畜診療所の治療パターン・いつもの薬の切りかえはそのまま。☆ を使っている間は、その下の選ぶところはしまう */
+function _vfMyPats() { const m = (_vfData().meta || {}).myPats || {}; return Object.entries(m).filter(([, p]) => p && p.nm && Array.isArray(p.items) && p.items.length).map(([id, p]) => Object.assign({ id }, p)).sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || a.nm.localeCompare(b.nm, 'ja')); }
+function _vfMyPatOn() { const F = _vfF; if (!F || !F.myPat) return null; const p = _vfMyPats().find(x => x.id === F.myPat); return p && p.dz === F.dz ? p : null; }
+function _vfItemSig(items) { const d = _vfData().drugs || {}; return (items || []).map(it => (d[it.drugId] || {}).name || '').filter(Boolean).sort().join('|'); }
+function _vfMyPatChips(z) {
+  const F = _vfF, E = _stEsc; if (F.vet) return '';
+  const L = _vfMyPats().filter(p => (p.kubun || '治療') === F.kubun && (!z || p.dz === z.id)); if (!L.length) return '';
+  return `<div style="font-size:11px;color:var(--muted);margin:0 0 4px;">☆ いつもの治療（押すと薬が入ります）</div><div style="display:flex;flex-direction:column;gap:5px;margin-bottom:10px;">${L.map(p => { const on = F.myPat === p.id && F.dz === p.dz, zz = VF_DZ.find(x => x.id === p.dz);
+    return `<button type="button" onclick="vfMyPat('${E(p.id)}')" style="text-align:left;padding:8px 10px;border-radius:9px;cursor:pointer;border:${on ? '2px solid var(--accent)' : '1px solid var(--border)'};background:${on ? '#0d2a1a' : 'var(--bg3)'};color:var(--text);"><div style="font-size:14px;font-weight:800;color:${on ? 'var(--accent)' : 'var(--text)'};">${on ? '✓ ' : '☆ '}${E(p.nm)}${!z && zz ? `<span style="font-size:11px;font-weight:400;color:var(--muted);">（${E(zz.label)}）</span>` : ''}</div><div style="font-size:11px;color:var(--muted);">${E(p.items.map(x => x.n + (+x.days > 1 ? `（${x.days}日）` : '')).join('＋'))}</div></button>`; }).join('')}</div>`;
+}
+function _vfMyPatSaveHTML() {
+  const F = _vfF; if (!F || F.vet || !F.dz) return '';
+  const its = (F.items || []).filter(x => x.drugId); if (!its.length) return '';
+  const sg = _vfItemSig(its); if (_vfMyPats().some(p => p.dz === F.dz && p.items.map(x => x.n).sort().join('|') === sg)) return '';
+  return `<div style="text-align:center;margin:8px 0 2px;"><button type="button" onclick="vfMyPatSave()" style="background:none;border:none;color:var(--accent);font-size:13px;font-weight:700;cursor:pointer;padding:6px;">☆ この組み合わせを「いつもの治療」に保存</button></div>`;
+}
+function vfMyPat(id) {
+  _vfSnap(); const F = _vfF, p = _vfMyPats().find(x => x.id === id); if (!p) return;
+  if (F.myPat === id && F.dz === p.dz) { F.myPat = null; F.myPatBuilt = null; _vfBuild(); renderFarmVet(); return; }   // もう一度押すとやめる
+  if ((p.kubun || '治療') !== F.kubun) F.kubun = p.kubun || '治療';
+  if (F.dz !== p.dz) { const z = VF_DZ.find(x => x.id === p.dz); F.dz = p.dz; F.sel = {}; F.pat = 0; F.patUser = false; F.dzEdit = false; F.dx = ''; if (z && (!F.what || VF_DZ.some(x => x.what === F.what))) F.what = z.what; }
+  F.myPat = id; F.myPatBuilt = null; _vfBuild(); renderFarmVet();
+}
+async function vfMyPatSave() {
+  _vfSnap(); const F = _vfF, d = _vfData().drugs || {}, z = VF_DZ.find(x => x.id === F.dz); if (!z) return;
+  const items = (F.items || []).filter(x => x.drugId && d[x.drugId]).map(x => ({ n: d[x.drugId].name, ...(+x.days > 1 ? { days: +x.days } : {}) }));
+  if (!items.length) return;
+  const nm = await appPrompt(`「いつもの治療」の名前\n（例：${z.label}・軽いとき）\n\n入る薬：${items.map(x => x.n).join('＋')}\n量は保存しません。毎回その牛の体重で計算します。`, z.label);
+  if (nm == null || !String(nm).trim()) return;
+  const id = 'mp' + Date.now().toString(36);
+  if (!_vfWrite({ ['meta/myPats/' + id]: { nm: String(nm).trim().slice(0, 30), dz: F.dz, kubun: F.kubun, items, at: new Date().toISOString() } })) return;
+  F.myPat = id; F.myPatBuilt = id; F.items.forEach(x => { if (x.drugId) x.fromPat = true; }); renderFarmVet();
+}
+async function vfMyPatRename(id) { const p = _vfMyPats().find(x => x.id === id); if (!p) return; const nm = await appPrompt('新しい名前', p.nm); if (nm == null || !String(nm).trim()) return; _vfWrite({ ['meta/myPats/' + id + '/nm']: String(nm).trim().slice(0, 30) }); renderFarmVet(); }
+async function vfMyPatDel(id) { const p = _vfMyPats().find(x => x.id === id); if (!p) return; if (!(await appConfirm(`「${p.nm}」を消しますか？\n（これまでの治療の記録はそのまま残ります）`))) return; _vfWrite({ ['meta/myPats/' + id]: null }); if (_vfF && _vfF.myPat === id) _vfF.myPat = null; renderFarmVet(); }
+function _vfMyPatListHTML() {
+  const L = _vfMyPats(), E = _stEsc; if (!L.length) return '';
+  return `<div style="font-size:13px;font-weight:800;margin:4px 0 6px;">☆ いつもの治療</div>${L.map(p => { const zz = VF_DZ.find(x => x.id === p.dz); return `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px;"><span style="flex:1;min-width:0;"><b>${E(p.nm)}</b> <span style="font-size:11px;color:var(--muted);">${E((zz ? zz.label + '：' : '') + p.items.map(x => x.n).join('＋'))}</span></span><button class="st-act" onclick="vfMyPatRename('${E(p.id)}')">名前</button><button class="st-act" onclick="vfMyPatDel('${E(p.id)}')">消す</button></div>`; }).join('')}<div style="height:10px;"></div>`;
+}
 function _vfBuild() {
   const F = _vfF; if (F && F.dz === 'pneu' && !F.patUser) { const z0 = VF_DZ.find(x => x.id === 'pneu'); if (z0 && z0.pats && !_vfSrcFarm(z0)) { const np = _vfPneuAutoPat(); if (np !== (F.pat || 0)) { F.pat = np; F.sel = {}; } } }
   if (F && F.vet) { F.items = (F.items || []).filter(x => x.man); return; }   // ★ 獣医さんの治療のときは、自分で探して入れた薬だけ
+  if (F && F.myPat) { const p = _vfMyPatOn();
+    if (p) { if (F.myPatBuilt === p.id) { _vfReqty(); return; }   // 入れたあとに消した薬は戻さない（体重を変えたら量だけ計算し直す）
+      const wt = +F.wt || 0, other = (F.items || []).filter(x => x.man && !x.fromPat), miss = [];
+      const its = p.items.map(o => { const id = _vfDrugIdByName(o.n); const x = id && (_vfData().drugs || {})[id]; if (!x || x.hidden) { miss.push(o.n); return null; } return { drugId: id, qty: '', days: +o.days || 1, man: true, auto: true, fromPat: true }; }).filter(Boolean);
+      F.items = its.concat(other); F.myPatBuilt = p.id; F.myPatMiss = miss; _vfReqty(); its.forEach(it => { if (!it.qty) { const n = ((_vfData().drugs || {})[it.drugId] || {}).name; const q = _vfQty(n, wt); if (q) it.qty = String(q); } }); return; }   // 量は「自分で足した薬」と同じ計算（体重から）
+    F.myPat = null; }
+  if (F) { F.myPatBuilt = null; F.myPatMiss = null; F.items = (F.items || []).filter(x => !x.fromPat); }
   const z = VF_DZ.find(x => x.id === F.dz); if (!z) return;
   const G = _vfGroups(z, F); F.sel = F.sel || {};
   const out = [];
@@ -13604,7 +13653,7 @@ function _vfBuild() {
     return { drugId: id, qty: pv ? pv.qty : String(_vfQty(o.n, wt, o.q, o.kr) || ''), days: o.d || 1, auto: !pv, gi: o.gi, ...(r ? { kr: r } : {}) }; }).filter(x => x.drugId);
   F.items = built.concat(prev.filter(x => x.man));
 }
-function vfDz(id) { _vfSnap(); const F = _vfF; F.dzEdit = false; F.dx = ''; if (F.dz === id) { F.dz = ''; F.items = (F.items || []).filter(x => x.man); renderFarmVet(); return; } F.dz = id; F.sel = {}; F.pat = 0; F.patUser = false;
+function vfDz(id) { _vfSnap(); const F = _vfF; F.myPat = null; F.dzEdit = false; F.dx = ''; if (F.dz === id) { F.dz = ''; F.items = (F.items || []).filter(x => x.man); renderFarmVet(); return; } F.dz = id; F.sel = {}; F.pat = 0; F.patUser = false;
   const z = VF_DZ.find(x => x.id === id);
   if (z && z.id === 'geri' && _vfGeriDays() >= 3) F.pat = 1;   // ★ 3日前から下痢の治療をしていれば「② 3日以上続く」   // 体温が入っていれば、熱ありを選んでおく
   if (z && !F.what) F.what = z.what; if (z && F.what && VF_DZ.some(x => x.what === F.what)) F.what = z.what;
@@ -13613,8 +13662,8 @@ function vfDz(id) { _vfSnap(); const F = _vfF; F.dzEdit = false; F.dx = ''; if (
 function _vfIsPowder(n) { const P = VF_DRUGS[n] || {}; return P.r === '経口' && !/ダイメトン|エレクトロプラス/.test(n || ''); }
 function _vfPowOn() { const F = _vfF || {}; if (F.dz !== 'geri') return true; if (F.pow != null) return !!F.pow; const z = VF_DZ.find(x => x.id === 'geri'); return !!(z && z.pats && !_vfSrcFarm(z) && (F.pat || 0) === 1); }
 function vfPow() { _vfSnap(); _vfF.pow = !_vfPowOn(); _vfBuild(); renderFarmVet(); }
-function vfPat(i) { _vfSnap(); _vfF.pat = i; _vfF.patUser = true; _vfF.pow = null; _vfF.sel = {}; _vfBuild(); renderFarmVet(); }
-function vfSel(i, v) { _vfSnap(); const F = _vfF; F.sel = F.sel || {}; const bs = JSON.stringify(F.sel), bi = F.items, before = _vfFirstClash(bi);
+function vfPat(i) { _vfSnap(); _vfF.myPat = null; _vfF.pat = i; _vfF.patUser = true; _vfF.pow = null; _vfF.sel = {}; _vfBuild(); renderFarmVet(); }
+function vfSel(i, v) { _vfSnap(); const F = _vfF; F.myPat = null; F.sel = F.sel || {}; const bs = JSON.stringify(F.sel), bi = F.items, before = _vfFirstClash(bi);
   F.sel[i] = F.sel[i] === v && v !== 'a' && v !== 'b' ? (typeof v === 'boolean' ? !v : 'x') : v; _vfBuild();
   const now = _vfFirstClash(F.items); if (now && now !== before) { F.sel = JSON.parse(bs); F.items = bi; renderFarmVet(); _vfBlockMsg(now); return; }   // ★ 一緒に使えない薬は入れない
   renderFarmVet(); }
@@ -13940,14 +13989,16 @@ function _vfMedsHTML() {
   if (z && F.dzEdit) return _vfEditRows(z) + _vfMedsTail(z);
   const itemIdx = gi => { const i = (F.items || []).findIndex(x => !x.man && x.gi === gi); return i >= 0 ? i : null; };
   const itemIdxN = (gi, n) => { const id = _vfDrugIdByName(n); const i = (F.items || []).findIndex(x => !x.man && x.gi === gi && x.drugId === id); return i >= 0 ? i : null; };
-  let h = '';
-  if (z && z.alt) {
+  let h = _vfMyPatChips(z);
+  const _mp = _vfMyPatOn();
+  if (_mp) { const zn = z && (_vfSrcFarm(z) && z.alt ? z.alt.note : z.note); h += `<div style="font-size:12px;color:var(--muted);margin:-4px 0 8px;">☆ を使っています。ほかの薬にするときは、もう一度 ☆ を押してやめるか、下で足す・✕で外す</div>` + (F.myPatMiss && F.myPatMiss.length ? `<div style="font-size:12px;color:var(--warn);margin:0 0 8px;">⚠ ${E(F.myPatMiss.join('・'))} は薬品のリストにない（かくした）ので入れていません</div>` : '') + (zn ? `<div style="font-size:12px;color:var(--warn);margin:0 0 8px;">${E(zn)}</div>` : ''); }
+  if (!_mp && z && z.alt) {
     const on = _vfSrcFarm(z), df = _vfSrcDef(), b = (act, v, t) => `<button type="button" onclick="vfSrc('${v}')" style="flex:1;padding:8px 6px;font-size:13px;font-weight:${act ? 800 : 600};border:none;cursor:pointer;background:${act ? '#0d2a1a' : 'var(--bg3)'};color:${act ? 'var(--accent)' : 'var(--text)'};">${t}<span onclick="event.stopPropagation();vfSrcDef('${v}')" title="最初に開く方にする" style="margin-left:6px;font-size:14px;color:${df === v ? 'var(--warn)' : 'var(--muted)'};">${df === v ? '★' : '☆'}</span></button>`;   /* ★ 12/03：2つのボタン＋ラジオを、1本の切り替えにまとめた。★＝最初に開く方 */
     h += `<div style="display:flex;border:1px solid var(--border);border-radius:10px;overflow:hidden;">${b(on, 'farm', '🏠 ' + E(_vfFarmLabel()))}<span style="width:1px;background:var(--border);"></span>${b(!on, 'clinic', '🩺 小原家畜診療所の治療パターン')}</div><div style="font-size:11px;color:var(--muted);margin:3px 0 8px;text-align:right;">★＝最初に開く方（☆を押すと変わります）</div>`;
-  } else if (z && ((z.g || []).length || z.pats)) h += `<div style="font-size:11px;color:var(--muted);margin-bottom:6px;">🩺 小原家畜診療所の治療パターン</div>`;
-  if (z && F.kubun === '治療') { const ph = _vfPatHTML(); if (ph) h += `<div style="margin:-4px 0 10px;">${ph}</div>`; }   // ★ 12/02：①②のパターンは、どちらの薬を使うか選んだすぐ下に
+  } else if (!_mp && z && ((z.g || []).length || z.pats)) h += `<div style="font-size:11px;color:var(--muted);margin-bottom:6px;">🩺 小原家畜診療所の治療パターン</div>`;
+  if (!_mp && z && F.kubun === '治療') { const ph = _vfPatHTML(); if (ph) h += `<div style="margin:-4px 0 10px;">${ph}</div>`; }   // ★ 12/02：①②のパターンは、どちらの薬を使うか選んだすぐ下に
   if (z && z.id === 'geri') { const G0 = _vfGroups(z, F), S0 = F.sel || {}; G0.forEach(g => { if (g.t === 'note' && g.top && _vfWhen(G0, g, S0)) h += `<div style="font-size:12px;color:var(--warn);border:1px solid var(--warn);border-radius:9px;padding:8px 10px;margin:4px 0 8px;">${E(g.text)}</div>`; }); h += _vfEcHTML(); if (G0.some(g => g.t === 'opt' && _vfIsPowder(g.n))) { const pw = _vfPowOn(); h += `<div onclick="vfPow()" style="display:flex;align-items:center;gap:8px;cursor:pointer;border:1px solid ${pw ? 'var(--accent)' : 'var(--border)'};border-radius:10px;padding:9px 10px;margin:4px 0 8px;background:${pw ? '#0d2a1a' : 'var(--bg3)'};"><span style="flex:0 0 22px;height:22px;border-radius:6px;border:2px solid ${pw ? 'var(--accent)' : 'var(--border)'};background:${pw ? 'var(--accent)' : 'transparent'};color:#000;font-weight:900;text-align:center;line-height:18px;">${pw ? '✓' : ''}</span><div><b style="font-size:14px;">粉薬（下痢止め・整腸剤）も使う</b><div style="font-size:11px;color:var(--muted);">ビオエンチ・ビスキノン末・ビーオースリー・ネッカリッチなど。押すと下に出ます</div></div></div>`; } }
-  if (z) {
+  if (z && !_mp) {
     const G = _vfGroups(z, F), S = F.sel || {};
     const _body = (g, i) => {
       if (g.t === 'pair') {
@@ -13992,7 +14043,7 @@ function _vfMedsHTML() {
     if (zn) h += `<div style="font-size:12px;color:var(--warn);margin:4px 0 6px;">${E(zn)}</div>`;
   }
   const d = _vfData(); const drugs = Object.entries(d.drugs || {}).sort((a, b) => (a[1].name || '').localeCompare(b[1].name || '', 'ja'));
-  if (z && z.id !== 'etc' && z.id !== 'etc_r') h += `<div style="text-align:right;margin:-2px 0 6px;"><button type="button" class="st-act" onclick="vfDzEdit()">✏ この病名で出す薬を変える</button></div>`;
+  if (!_mp && z && z.id !== 'etc' && z.id !== 'etc_r') h += `<div style="text-align:right;margin:-2px 0 6px;"><button type="button" class="st-act" onclick="vfDzEdit()">✏ この病名で出す薬を変える</button></div>`;
   // 自分で選んで足した薬
   (F.items || []).forEach((it, i) => {
     if (!it.man) return;
@@ -14087,7 +14138,7 @@ function renderFarmVet(cowId) {
       </div>
       ${kb === '治療' && F.dz ? `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 6px;"><span style="font-size:12px;color:var(--muted);">メタカム・KPなど消炎鎮痛剤を使えない牛：</span><div style="display:contents;">${[['kidney', '腎臓の値が悪い（血液検査）'], ['dehyd_sev', '脱水がひどい']].map(([k, t]) => { const on = _vfS(k) || (k === 'dehyd_sev' && (_vfS('eye2') || _vfS('skin3'))); return `<button type="button" onclick="vfEc('${k}')" style="padding:4px 10px;border-radius:14px;font-size:12px;cursor:pointer;border:1px solid ${on ? 'var(--warn)' : 'var(--border)'};background:var(--bg2);color:var(--text);font-weight:${on ? 800 : 400};">${on ? '✓ ' : ''}${t}</button>`; }).join('')}</div></div>` : ''}
       ${step(kb === '予防的投与' ? 2 : 3, '使う薬（押すと入る・外れる）')}
-      ${F.vet && kb !== '予防的投与' ? '<div style="font-size:12px;color:var(--muted);margin-bottom:8px;">🩺 獣医さんに治療してもらったので、薬は上の「獣医さん」の欄で入れます。</div>' : _vfMedsHTML()}
+      ${F.vet && kb !== '予防的投与' ? '<div style="font-size:12px;color:var(--muted);margin-bottom:8px;">🩺 獣医さんに治療してもらったので、薬は上の「獣医さん」の欄で入れます。</div>' : _vfMedsHTML() + _vfMyPatSaveHTML()}
       ${_vfWdSummary()}
       <details style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px;"${F.status || F.move || F.memo ? ' open' : ''}><summary style="font-size:13px;color:var(--muted);cursor:pointer;padding:4px 0;">その他（${kb === '治療' ? 'ステータス・' : ''}移動・病名の書き直し・メモ）</summary>
         ${kb === '治療' ? `${lab('ステータス（押すともう一度で外れます）')}${seg(VF_STATUS, F.status, 'status')}` : ''}
@@ -14110,7 +14161,7 @@ function renderFarmVet(cowId) {
     ${_vfStatsHTML()}
     <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:12px;">
       <details${_vfDrugListOpen ? ' open' : ''} ontoggle="_vfDrugListOpen=this.open"><summary style="font-size:14px;font-weight:800;cursor:pointer;padding:2px 0;">💊 薬品のリスト<span style="font-size:11px;font-weight:400;color:var(--muted);margin-left:6px;">押すと開きます</span></summary>
-      <div style="font-size:11px;color:var(--muted);margin:4px 0 6px;">使わない薬は「かくす」で、病名の薬や薬品を選ぶところに出なくなります（これまでの記録はそのまま）。</div>
+      ${_vfMyPatListHTML()}<div style="font-size:11px;color:var(--muted);margin:4px 0 6px;">使わない薬は「かくす」で、病名の薬や薬品を選ぶところに出なくなります（これまでの記録はそのまま）。</div>
       <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;text-transform:none;letter-spacing:0;color:var(--text);font-weight:700;border:1px solid var(--border);border-radius:9px;padding:8px 10px;margin-bottom:8px;cursor:pointer;"><input type="checkbox" style="width:auto;margin-top:3px;" ${_vfOutOn() ? 'checked' : ''} onchange="vfOutToggleOn(this.checked)"><span>手元にない薬を外して、代わりの薬を出す<span style="display:block;font-size:11px;font-weight:400;color:var(--muted);">オンにすると、治療の画面の薬に「この薬がない」ボタンが出ます。押した薬は外して、小原家畜診療所が決めた代わりの薬を出します（代わりがない薬は「獣医さんに相談」）。</span></span></label>
       <div style="display:flex;gap:6px;margin-bottom:8px;">${[['zukan', '📖 図鑑で見る'], ['list', '📋 一覧で見る']].map(([v, l]) => `<button type="button" class="st-act" style="${_vfZView === v ? 'font-weight:800;border-color:var(--text);' : ''}" onclick="_vfZView='${v}';_vfSnap();renderFarmVet()">${l}</button>`).join('')}</div>
       ${_vfZView === 'zukan' ? _vfZukanHTML(drugs) : _vfDrugListHTML(drugs)}
@@ -40475,7 +40526,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120322';
+const APP_BUILD = '2026120323';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
