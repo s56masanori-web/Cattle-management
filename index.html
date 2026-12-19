@@ -15107,7 +15107,9 @@ function _isVetFarm() { return (window.FARM_CFG || {}).role === 'vet'; }   // �
 async function _sharePut(sub, obj) {
   if (!window._fbDb) return false;
   const sig = _syncHashLite(JSON.stringify(obj)), k = 'shareSig_' + sub;
-  try { if (localStorage.getItem(k) === sig) return true; } catch (e) {}
+  // ★ 2026/12/19：移植・受精卵の知らせ（et/）は、毎回置き直す。前は「この端末が前に置いた中身と同じなら置かない」ので、
+  //   ほかの端末（古い版）が古い中身で上書きしたあと、正しい中身を持つ端末が置き直さず、長島さんに届かないままになっていた
+  try { if (!String(sub).startsWith('et/') && localStorage.getItem(k) === sig) return true; } catch (e) {}
   await window._fbDb.ref('share/' + _shareToken() + '/' + sub).set(obj);
   try { localStorage.setItem(k, sig); } catch (e) {}
   return true;
@@ -15141,7 +15143,8 @@ async function _shareTick() {
       S.inAt = Date.now(); S.inErr = '';
       if (d && d.kind === 'et-share' && Array.isArray(d.ship)) {
         const ss = _syncHashLite(JSON.stringify(d.ship));
-        if (farmTargets._shipSig !== ss) {
+        // ★ 12/19：前は「前に読んだ印（_shipSig）」と比べていたが、この印はほかの端末と同期されるので、印だけ新しく中身が古いままになり、読み直さないことがあった。いま持っている中身と比べる
+        if (_syncHashLite(JSON.stringify((farmTargets._shipIn || {}).list || [])) !== ss || ((farmTargets._shipIn || {}).from || '') !== (d.from || '')) {
           const got = farmTargets._shipGot || {};
           const before = new Set(((farmTargets._shipIn || {}).list || []).map(x => x.id));
           farmTargets._shipIn = { from: d.from || '', list: d.ship }; farmTargets._shipSig = ss; save();
@@ -15178,7 +15181,8 @@ async function _shareTick() {
 function _shipFarmOpts(sel) { return (otherFarms || []).filter(f => f.name).map(f => `<option value="${_stEsc(f.name)}" ${f.name === sel ? 'selected' : ''}>${_stEsc(f.name)}${f.shareKey ? '' : '（つないでいないので届きません）'}</option>`).join(''); }
 function _shipItem(inv, no) {
   const d = (inv.embryoDetails || []).find(z => z.no === no) || {};
-  return { no, cane: d.cane || '', stage: d.stage || inv.stage || '', rank: d.rank || '', cdate: d.collectedDate || inv.collectionDate || '', dam: inv.dam || '', sire: inv.sire || '', breed: inv.breed || '', kind: '凍結', lot: inv.lot || String(d.cane || '').split('-')[0] };
+  const dc = typeof _etDonorCow === 'function' ? _etDonorCow(inv.dam) : null;   // ★ 12/19：ドナーの父・母の父も送る（受け取った農家さんで、ET産仔の母の父・母の祖父に使う）
+  return { no, cane: d.cane || '', stage: d.stage || inv.stage || '', rank: d.rank || '', cdate: d.collectedDate || inv.collectionDate || '', dam: inv.dam || '', sire: inv.sire || '', breed: inv.breed || '', kind: '凍結', lot: inv.lot || String(d.cane || '').split('-')[0], ...(dc && dc.sire ? { dsire: dc.sire, dmgs: dc.maternalSire || '' } : {}) };
 }
 function _shipAdd(farm, date, via, list) {
   const f = (otherFarms || []).find(x => x.name === farm); if (!f || !list.length) return null;
@@ -15194,9 +15198,12 @@ async function _shipPushNow(msg, f) {
   if (f && !f.shareKey) { appAlert(msg + '。ただし、この農家さんとはまだつないでいないので届きません（農家の登録で合いことばを作って、農家さんのツールに入れてもらってください）'); return; }
   try { await _shareTick(); } catch (e) {}
   const S = window._shareState || {};
-  if (!window._fbDb) appAlert(msg + '。いまクラウドにつながっていないので、つながったら自動で置きます');
-  else if (S.etErr) appAlert(msg + '。ただし、クラウドに置けませんでした：' + S.etErr);
-  else appAlert(msg + '。クラウドに置きました。' + ((f && f.name) || '農家さん') + 'のツールは、開いたとき（と5分ごと）に読みに来ます');
+  if (!window._fbDb) { appAlert(msg + '。いまクラウドにつながっていないので、つながったら自動で置きます'); return; }
+  if (S.etErr) { appAlert(msg + '。ただし、クラウドに置けませんでした：' + S.etErr); return; }
+  // ★ 12/19：置いたあとクラウドから読み直して、送った知らせが本当に入っているか確かめる
+  let ok = null; try { const want = ((f && f.shipments) || []).slice(-1)[0], d = await _shareGet(_shareBase() + '/et/' + f.shareKey); ok = !!(want && d && Array.isArray(d.ship) && d.ship.some(x => x.id === want.id)); } catch (e) { ok = null; }
+  if (ok === false) appAlert(msg + '。⚠ クラウドに置いたはずの知らせが、読み直すと入っていませんでした。ほかの端末で古い版のツールが開いたままになっていると、上書きされることがあります。ほかの端末も新しい版にして、もう一度送ってください');
+  else appAlert(msg + '。クラウドに置きました' + (ok ? '（読み直して確かめました）' : '') + '。' + ((f && f.name) || '農家さん') + 'のツールは、開いたとき（と5分ごと）に読みに来ます');
 }
 function ertViaToggle() {
   const on = document.getElementById('ert-via-chk').checked;
@@ -15274,7 +15281,7 @@ async function _shipGot(id, btn) {
     let inv = embryoInventory.find(v => v.lot === lot && v.type !== 'fresh');
     if (!inv) { inv = { id: Math.random().toString(36).slice(2, 13), lot, type: 'frozen', breed: _annBreed(e0.breed) !== '不明' ? _annBreed(e0.breed) : (e0.breed || ''), dam: e0.dam || '', sire: e0.sire || '', stage: e0.stage || '', collectionDate: e0.cdate || '', stock: 0, alertThreshold: 0, noAlert: true, history: [], embryoDetails: [] }; embryoInventory.push(inv); }
     inv.embryoDetails = inv.embryoDetails || []; inv.history = inv.history || [];
-    L.forEach(e => { if (!inv.embryoDetails.some(z => z.no === e.no)) inv.embryoDetails.push({ cane: e.cane || '', no: e.no, rank: e.rank || '', stage: e.stage || '', collectedDate: e.cdate || '', frozen: e.kind !== '新鮮', fresh: e.kind === '新鮮', comment: '' }); });
+    L.forEach(e => { if (!inv.embryoDetails.some(z => z.no === e.no)) inv.embryoDetails.push({ ...(e.dsire ? { dsire: e.dsire, dmgs: e.dmgs || '' } : {}), cane: e.cane || '', no: e.no, rank: e.rank || '', stage: e.stage || '', collectedDate: e.cdate || '', frozen: e.kind !== '新鮮', fresh: e.kind === '新鮮', comment: '' }); });
     inv.history.push({ date: d, type: 'restock', count: L.length, memo: `譲受 ${from}${x.via ? '（' + x.via + '経由）' : ''} 胚番号:${L.map(e => e.no).join('・')}` });
     inv.stock = (inv.stock || 0) + L.length;
   });
@@ -30893,17 +30900,12 @@ function saveCalvingRecord() {
   // ・ET産仔なら、生んだのは受け牛でも遺伝上の母はドナー牛なので、ドナー牛の系統を使う
   let maternalSire = cow?.sire || '';
   let maternalGrandSire = cow?.maternalSire || '';
-  if (insemType === 'et' && donor) {
-    // ドナー牛を在籍牛から名前で探して、その牛自身の父・母の父を系統として使う
-    const donorCow = cows.find(c => cowDisplayName(c.id) === donor);
-    if (donorCow) {
-      maternalSire = donorCow.sire || '';
-      maternalGrandSire = donorCow.maternalSire || '';
-    } else {
-      // ドナー牛が在籍牛に見つからない場合、受け牛の系統を誤って使わないよう空にする
-      maternalSire = '';
-      maternalGrandSire = '';
-    }
+  if (insemType === 'et') {
+    // ★ 12/19：ドナーの名前が入っていないETでも、受卵牛の系統は入れない（前はドナーが空だと受卵牛の父・母の父が入っていた：長島さん えりこ）
+    // ドナー牛を在籍牛から名前で探して、その牛自身の父・母の父を系統として使う。いなければ、獣医さんから届いた胚の情報（ドナーの父・母の父）を使う
+    const donorCow = donor ? (_etDonorCow(donor) || cows.find(c => cowDisplayName(c.id) === donor)) : null;
+    const lin = donorCow ? { s: donorCow.sire || '', m: donorCow.maternalSire || '' } : _etDonorLine(donor, embryoNoFromSire || '');
+    maternalSire = lin.s; maternalGrandSire = lin.m;
   }
 
   // 大きさ（大/中/小）
@@ -33219,8 +33221,17 @@ function onCalfDamInput(val) {
 /* ★ 2026/12/19：ETの子の「母の父」「母の祖父」は、遺伝上の母＝ドナーの系統。ドナーが牛の一覧に1頭だけいれば、その牛の父・母の父を使う
    （子牛の画面で母（受卵牛）を選んだときに受卵牛の系統が自動で入り、そのまま保存されていた：26-c2・c3・c4） */
 function _etDonorCow(donor) { const d = String(donor || '').trim(); if (!d) return null; let L = cows.filter(k => k.name === d); if (!L.length) L = cows.filter(k => k.id === d || cowDisplayName(k.id) === d); return L.length === 1 ? L[0] : null; }
+/* ★ 12/19：ドナーが自分の牛にいないとき（長島さんなど）、獣医さんから届いた胚の情報に入っているドナーの父・母の父（dsire・dmgs）を探す */
+function _etDonorLine(donor, embryoNo) {
+  let hit = null; const no = String(embryoNo || '').trim(), dn = String(donor || '').trim();
+  (embryoInventory || []).some(v => (v.embryoDetails || []).some(z => { if (!z || !z.dsire) return false; if ((no && z.no === no) || (!no && dn && (v.dam === dn || z.dam === dn))) { hit = z; return true; } return false; }));
+  if (!hit) { const S = (farmTargets._shipIn || {}).list || []; S.some(x => (x.list || []).some(e => { if (!e || !e.dsire) return false; if ((no && e.no === no) || (!no && dn && e.dam === dn)) { hit = e; return true; } return false; })); }
+  return hit ? { s: hit.dsire || '', m: hit.dmgs || '' } : { s: '', m: '' };
+}
 function fixEtCalfMaternal() {
-  let n = 0; (calves || []).forEach(c => { if (!c || c.insemType !== 'et' || !c.donor) return; const dc = _etDonorCow(c.donor); if (!dc || !dc.sire) return;
+  let n = 0; (calves || []).forEach(c => { if (!c || c.insemType !== 'et' || !c.donor) return; let dc = _etDonorCow(c.donor);
+    if (!dc) { const l = _etDonorLine(c.donor, c.embryoNo); if (l.s) dc = { sire: l.s, maternalSire: l.m }; }   // ★ 12/19：ドナーが自分の牛にいないときは、届いた胚の情報から
+    if (!dc || !dc.sire) return;
     let ch = false; if (c.maternalSire !== dc.sire) { c.maternalSire = dc.sire; ch = true; } if (dc.maternalSire && c.maternalGrandSire !== dc.maternalSire) { c.maternalGrandSire = dc.maternalSire; ch = true; }
     if (ch) { c._mt = Date.now(); n++; } });
   return n;
@@ -40688,7 +40699,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120347';
+const APP_BUILD = '2026120349';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
