@@ -14484,13 +14484,13 @@ function _barnRowBody(x, st) {
   const full = !!(window.FARM_CFG && FARM_CFG.barnNidFull);
   const tag = isCow ? c.id : (c.earTagId || '');
   const nidS = nid.length >= 5 && (full || String(tag) !== nid.slice(5, 9)) ? (full && nid.length === 10 ? nidFmt(nid) : nid.slice(-5, -1) + '-' + nid.slice(-1)) : '';
-  const left = `<div style="flex:0 0 ${full ? '7.6em' : '5.4em'};min-width:0;line-height:1.25;">
-      <div style="font-size:17px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${E(tag || '耳標なし')}</div>
-      ${nidS ? `<div style="font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:700;color:#cbd5e1;margin-top:3px;white-space:nowrap;">${nidS}</div>` : ''}</div>`;
+  const left = `<div style="flex:0 0 ${full ? '92px' : '68px'};min-width:0;line-height:1.25;">
+      <div style="font-size:17px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${E(tag || '耳標なし')}${!isCow && (c.status === 'kept' || c.isBreedingCandidate) ? '<span style="font-size:14px;margin-left:2px;" title="保留（繁殖候補）">🌟</span>' : ''}</div>
+      ${nidS ? `<div style="font-family:'JetBrains Mono',monospace;font-size:${full ? 12 : 13}px;font-weight:700;color:#cbd5e1;margin-top:3px;white-space:nowrap;letter-spacing:${full ? '-0.3px' : '0'};">${nidS}</div>` : ''}</div>`;
   const br = window._barnMixed ? _barnBreedChip(x).replace('font-size:11px;', 'font-size:12px;').replace('padding:0 6px;', 'padding:0 6px;line-height:1.6;') : '';
   const pedRaw = _barnPed(x);
   const pm = pedRaw.match(/^<div[^>]*>(.*?)(?: <span[^>]*>ET ([^<]*)<\/span>)?<\/div>$/);
-  const pedTxt = pm ? pm[1].replace(/ × /, '×') : '', et = pm && pm[2] ? chip('ET ' + pm[2], '#c4b5fd', '#7c3aed') : '';
+  const pedTxt = pm ? pm[1].replace(/ × /, '×') : '', donor = pm && pm[2] ? pm[2] : '', et = donor ? chip('ET', '#c4b5fd', '#7c3aed').replace('font-size:12px;', 'font-size:11px;') : '';   // ★ 版0338：1行目は小さい「ET」だけ。ドナーは2行目の（供:○○ 受:○○）
   let top = [], flags = [], sub = '';
   if (isCow) {
     top = [br, c.name ? `<span style="font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;">${E(c.name)}</span>` : ''];
@@ -14499,18 +14499,20 @@ function _barnRowBody(x, st) {
   } else {
     const mo = c.dob ? Math.floor(diffDays(td, c.dob) / 30.4) : null;
     const sx = c.sex === '雄' ? `<span style="font-size:16px;font-weight:800;color:#60a5fa;">♂</span>${c.castrated ? '<span style="font-size:12px;color:#93c5fd;margin-left:1px;">去勢</span>' : ''}` : c.sex === '雌' ? '<span style="font-size:16px;font-weight:800;color:#f472b6;">♀</span>' : '';
-    top = [br, `<span style="white-space:nowrap;">${sx}${mo != null ? `<span style="font-size:14px;font-weight:700;color:#e2e8f0;margin-left:4px;">${mo}か月</span>` : ''}</span>`, et];   // ★ 版0335：品種を先に（親牛と同じ位置）   // ETは1行目（2行目の血統・母牛が切れないように）
-    flags = [(c.status === 'kept' || c.isBreedingCandidate) ? '<span style="font-size:13px;font-weight:800;color:#4ade80;white-space:nowrap;">🌟保留</span>' : '', calfWeanLate(c) ? '<span style="font-size:13px;font-weight:800;color:#f59e0b;white-space:nowrap;">⚠離乳まだ</span>' : ''];   // ★ 版0335：枠なし（字だけ）
+    top = [br, `<span style="white-space:nowrap;">${sx}${mo != null ? `<span style="font-size:14px;font-weight:700;color:#e2e8f0;margin-left:4px;">${mo}か月</span>` : ''}</span>`, et, calfWeanLate(c) ? '<span style="font-size:13px;font-weight:800;color:#f59e0b;white-space:nowrap;">⚠離乳まだ</span>' : ''];   // 離乳まだは月齢のうしろ（入りきらないときは折り返す。右はしで切れない）   // ★ 版0335：品種を先に（親牛と同じ位置）   // ETは1行目（2行目の血統・母牛が切れないように）
+    flags = [];   // ★ 版0337：保留は耳標の横の🌟（子牛の一覧と同じ印）、離乳まだは2行目のうしろ。スマホの幅でも1行目からはみ出さない
     const fat = _isFatCalf(c) || /肥育/.test(String(window._barnCur || ''));
     const dm = c.damId ? cows.find(k => k.id === c.damId) : null;
-    const damTxt = c.damId || dm ? `（${E((dm ? dm.id : c.damId) || '')}${dm && dm.name && !/^(F1|Ｆ１|交雑種?|黒毛|褐毛|和牛)$/i.test(String(dm.name).trim()) && dm.name !== dm.id ? ':' + E(dm.name) : ''}）` : '';   /* （b71:はれみ）。名前が「F1」など品種だけの牛は自家耳標だけ */
+    const damIn = c.damId || dm ? `${E((dm ? dm.id : c.damId) || '')}${dm && dm.name && !/^(F1|Ｆ１|交雑種?|黒毛|褐毛|和牛)$/i.test(String(dm.name).trim()) && dm.name !== dm.id ? ':' + E(dm.name) : ''}` : '';   /* b71:はれみ。名前が「F1」など品種だけの牛は自家耳標だけ */
+    const nw = t => `<span style="white-space:nowrap;">${t}</span>`;   // 名前の途中で折り返さない（「供」と「受」の間では折り返せる）
+    const damTxt = donor ? nw(`（供:<span style="color:#c4b5fd;font-weight:700;">${E(donor)}</span>`) + (damIn ? ' ' + nw('受:' + damIn + '）') : '）') : damIn ? nw(`（${damIn}）`) : '';   /* ETは（供:にわか 受:f97）、人工授精は（b71:はれみ） */
     const fl2 = [!fat && c.dehorned ? '除角済' : '', !fat && c.nosePrint ? '鼻紋済' : ''].filter(Boolean).join('・');
     sub = (pedTxt ? `<span style="color:#cbd5e1;">${pedTxt}</span>` : '') + damTxt + (fl2 ? `<span style="margin-left:6px;">${fl2}</span>` : '');
   }
   const fl = flags.filter(Boolean).join('');
   return `${left}<div style="flex:1;min-width:0;line-height:1.25;">
-      <div style="display:flex;align-items:center;gap:6px;min-height:21px;">${top.filter(Boolean).join('')}${fl ? `<span style="margin-left:auto;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;">${fl}</span>` : ''}</div>
-      ${sub || (isCow && et) ? `<div style="display:flex;align-items:center;gap:6px;margin-top:4px;min-width:0;"><span style="font-size:13px;color:#94a3b8;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${sub}</span>${isCow ? et : ''}</div>` : ''}</div>`;
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;min-height:21px;">${top.filter(Boolean).join('')}${fl ? `<span style="margin-left:auto;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;">${fl}</span>` : ''}</div>
+      ${sub || (isCow && et) ? `<div style="display:flex;align-items:center;gap:6px;margin-top:4px;min-width:0;"><span style="font-size:13px;color:#94a3b8;min-width:0;line-height:1.4;">${sub}</span>${isCow ? et : ''}</div>` : ''}</div>`;
 }
 function _barnPedTxt(x) { const h = _barnPed(x); if (!h) return ''; return h.replace(/^<div[^>]*>/, '').replace(/<\/div>$/, '').replace(/border:1px solid #7c3aed;border-radius:5px;padding:0 5px;/, ''); }
 function _barnBreedChip(x) {
@@ -40595,7 +40597,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120335';
+const APP_BUILD = '2026120338';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
