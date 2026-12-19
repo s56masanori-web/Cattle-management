@@ -15185,7 +15185,7 @@ function _shipAdd(farm, date, via, list) {
   const sent = new Set((f.shipments || []).flatMap(x => (x.list || []).map(e => e.no)));
   list = list.filter(e => !sent.has(e.no)); if (!list.length) return f;   // 同じ胚を2回送らない
   f.shipments = (f.shipments || []).filter(x => x.date >= addDays(today(), -400));
-  f.shipments.push({ id: 'sh' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), date, via, list }); f._mt = Date.now();
+  f.shipments.push({ id: 'sh' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), date, via, list, sentAt: today() }); f._mt = Date.now();
   try { saveOtherFarms(); } catch (e) {}   // ★ 農家の一覧は save() では残らない（この端末に別に保存）。前はここが抜けていて、開き直すと送る分が消えていた
   return f;
 }
@@ -15206,13 +15206,14 @@ function ertViaToggle() {
 // 前に譲渡にした胚（胚番号つき・この1年）で、まだ農家さんに送っていないもの
 function _shipPastList(farm) {
   const f = (otherFarms || []).find(x => x.name === farm) || {};
-  const sent = new Set((f.shipments || []).flatMap(x => (x.list || []).map(e => e.no)));
+  // ★ 2026/12/19：一度送った胚も出す（sent＝送った日）。届かなかったときに、もう一度送れるように
+  const sent = new Map(); (f.shipments || []).forEach(x => (x.list || []).forEach(e => sent.set(e.no, x.sentAt || '')));
   const out = [];
   (embryoInventory || []).forEach(inv => (inv.history || []).forEach(h => {
     if (h.type !== 'transfer' || h.usage || h.cowId || !h.date || h.date < addDays(today(), -365)) return;
-    (_rptEmbNos(h.memo) || []).forEach(no => { if (!sent.has(no)) out.push({ inv, h, no }); });
+    (_rptEmbNos(h.memo) || []).forEach(no => out.push({ inv, h, no, sent: sent.has(no) ? (sent.get(no) || '済') : '' }));
   }));
-  return out.sort((a, b) => String(b.h.date).localeCompare(String(a.h.date)));
+  return out.sort((a, b) => (!!a.sent - !!b.sent) || String(b.h.date).localeCompare(String(a.h.date)));
 }
 function openShipPast() {
   const farm = (document.getElementById('ert-via-farm') || {}).value || ((otherFarms || [])[0] || {}).name || '';
@@ -15222,7 +15223,7 @@ function openShipPast() {
   m.innerHTML = `<div class="modal" style="max-width:560px;"><div class="modal-title"><span>📦 前に譲渡した胚を農家さんに送る</span><button class="modal-close" onclick="closeModal('modal-shippast')">✕</button></div>
     <div class="form-group"><label>届け先の農家</label><select id="sp-farm" onchange="document.getElementById('ert-via-farm') && (document.getElementById('ert-via-farm').value=this.value);openShipPast()">${_shipFarmOpts(farm)}</select></div>
     <div style="font-size:12px;color:var(--muted);margin-bottom:6px;">この1年に譲渡にした胚で、まだ送っていないもの。送る胚にチェック（譲渡の日・相手先はそのまま送ります）</div>
-    <div style="max-height:46vh;max-height:46dvh;overflow-y:auto;border:1px solid var(--border);border-radius:8px;">${L.map((x, i) => `<label style="display:flex;gap:8px;align-items:center;padding:7px 10px;border-top:${i ? '1px solid var(--border)' : 'none'};font-size:12.5px;"><input type="checkbox" class="sp-chk" data-i="${i}" style="width:18px;height:18px;"><span style="min-width:44px;color:var(--muted);">${esc(fmtDateShort(x.h.date))}</span><span style="font-family:'JetBrains Mono',monospace;">${esc(x.no)}</span><span style="color:var(--muted);font-size:11.5px;flex:1;">${esc(x.inv.dam || '')}×${esc(x.inv.sire || '')}　${esc(_rptEmbMemo(x.h.memo, _rptEmbNos(x.h.memo)) || '')}</span></label>`).join('') || '<div style="padding:12px;color:var(--muted);font-size:12px;">送っていない譲渡の記録はありません</div>'}</div>
+    <div style="max-height:46vh;max-height:46dvh;overflow-y:auto;border:1px solid var(--border);border-radius:8px;">${L.map((x, i) => `${x.sent && (!i || !L[i - 1].sent) ? `<div style="padding:8px 10px;font-size:12px;font-weight:700;color:#f59e0b;background:var(--bg3);border-top:1px solid var(--border);">すでに送ったもの（届いていなければ、チェックしてもう一度送れます。前の知らせは消して、新しく送り直します）</div>` : ''}<label style="display:flex;gap:8px;align-items:center;padding:7px 10px;border-top:${i ? '1px solid var(--border)' : 'none'};font-size:12.5px;"><input type="checkbox" class="sp-chk" data-i="${i}" style="width:18px;height:18px;"><span style="min-width:44px;color:var(--muted);">${esc(fmtDateShort(x.h.date))}</span><span style="font-family:'JetBrains Mono',monospace;">${esc(x.no)}</span><span style="color:var(--muted);font-size:11.5px;flex:1;">${esc(x.inv.dam || '')}×${esc(x.inv.sire || '')}　${esc(_rptEmbMemo(x.h.memo, _rptEmbNos(x.h.memo)) || '')}</span>${x.sent ? `<span style="font-size:11px;font-weight:700;color:#f59e0b;white-space:nowrap;">${x.sent === '済' ? '送り済' : '送った ' + esc(fmtDateShort(x.sent))}</span>` : ''}</label>`).join('') || '<div style="padding:12px;color:var(--muted);font-size:12px;">送っていない譲渡の記録はありません</div>'}</div>
     <button class="btn btn-primary" style="width:100%;margin-top:12px;" onclick="saveShipPast()">チェックした胚を送る</button></div>`;
   m._list = L; openModal('modal-shippast');
 }
@@ -15230,6 +15231,9 @@ function saveShipPast() {
   const m = document.getElementById('modal-shippast'), farm = document.getElementById('sp-farm').value, L = m._list || [];
   const pick = [...m.querySelectorAll('.sp-chk:checked')].map(c => L[+c.dataset.i]).filter(Boolean);
   if (!pick.length) { appAlert('送る胚にチェックを入れてください'); return; }
+  // ★ 12/19：もう一度送る胚は、前の知らせから外す（長島さんの方に同じ胚の知らせが2つ出ないように）。空になった知らせは消す
+  { const again = new Set(pick.filter(x => x.sent).map(x => x.no)), F = (otherFarms || []).find(x => x.name === farm);
+    if (again.size && F && F.shipments) { F.shipments = F.shipments.map(sh => Object.assign({}, sh, { list: (sh.list || []).filter(e => !again.has(e.no)) })).filter(sh => sh.list.length); F._mt = Date.now(); } }
   const groups = {};   // 譲渡の日・相手先ごとに1回分
   pick.forEach(x => { const via = (_rptEmbMemo(x.h.memo, _rptEmbNos(x.h.memo)) || '').replace(/^譲渡先[:：]\s*/, '').replace(/（→.*?）/, '').replace(/\s*[へ\/／].*$/, '').trim(); const k = x.h.date + '|' + via; (groups[k] = groups[k] || { date: x.h.date, via, list: [] }).list.push(_shipItem(x.inv, x.no)); });
   let f = null; Object.values(groups).forEach(g => { f = _shipAdd(farm, g.date, g.via, g.list) || f; });
@@ -15237,7 +15241,12 @@ function saveShipPast() {
   _shipPushNow(`${pick.length}本を${farm}に送りました`, f);
 }
 // ===== ★ 2026/11/29：届く予定の受精卵（獣医さんが農協などに渡したもの）。届いた日に押すと、受精卵の在庫に「譲受」で入る =====
-function _shipPending() { const S = farmTargets._shipIn || {}, got = farmTargets._shipGot || {}; return (S.list || []).filter(x => !got[x.id] && (x.list || []).length); }
+function _shipPending() {
+  const S = farmTargets._shipIn || {}, got = farmTargets._shipGot || {};
+  // ★ 12/19：送り直しで同じ胚がもう一度来ても、すでに受精卵の在庫に入っている胚は出さない（二重に入れない）
+  const have = new Set(); (embryoInventory || []).forEach(v => (v.embryoDetails || []).forEach(z => z && z.no && have.add(z.no)));
+  return (S.list || []).filter(x => !got[x.id]).map(x => Object.assign({}, x, { list: (x.list || []).filter(e => !have.has(e.no)) })).filter(x => x.list.length);
+}
 function renderEmbShipIn() {
   // ★ 2026/12/19：前は「受精卵在庫」と、新しい画面の「今日のタスク」にしか出なかった。ホームと、前の画面の「今日」にも出す
   const E = ['emb-ship-in', 'nui-shipin', 'nui-home-shipin', 'today-shipin'].map(id => document.getElementById(id)).filter(Boolean); if (!E.length) return;
@@ -40679,7 +40688,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120346';
+const APP_BUILD = '2026120347';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
