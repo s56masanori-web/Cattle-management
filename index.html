@@ -14645,7 +14645,7 @@ function _beRender() {
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:12px;';
   w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:440px;max-height:92vh;max-height:92dvh;overflow:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b>⚙ 牛舎を編集</b><button class="modal-close" onclick="document.getElementById('be-modal').remove()">✕</button></div>
-    <div style="font-size:11px;color:var(--muted);line-height:1.6;margin-bottom:8px;">名前を書き換えると、その牛舎にいる牛の記録も新しい名前になります。牛がいる牛舎は消せません（先に別の牛舎へ移してください）。</div>
+    <div style="font-size:11px;color:var(--muted);line-height:1.6;margin-bottom:8px;">名前を書き換えると、その牛舎にいる牛の記録も新しい名前になります。ほかの牛舎と同じ名前にすると、その牛舎に1つにまとめます。牛がいる牛舎は消せません（先に別の牛舎へ移してください）。</div>
     ${_be.list.map((b, i) => b.del ? '' : `<div style="display:flex;gap:4px;align-items:center;margin-bottom:6px;">
       <input value="${E(b.name)}" oninput="_be.list[${i}].name=this.value" style="flex:1;margin:0;font-size:14px;">
       <span style="font-size:11px;color:var(--muted);min-width:30px;text-align:right;">${b.n}頭</span>
@@ -14660,23 +14660,50 @@ function _beRender() {
   document.body.appendChild(w);
 }
 function _beMove(i, d) { const j = i + d; if (j < 0 || j >= _be.list.length) return; const L = _be.list; [L[i], L[j]] = [L[j], L[i]]; _beRender(); }
-function saveBarnEditor() {
-  const keep = _be.list.filter(b => !b.del).map(b => ({ ...b, name: String(b.name || '').trim() }));
+async function saveBarnEditor() {
+  let keep = _be.list.filter(b => !b.del).map(b => ({ ...b, name: String(b.name || '').trim() }));
   if (keep.some(b => !b.name)) { appAlert('名前が空の牛舎があります'); return; }
+  /* ★ 版0357：名前をほかの牛舎と同じにしたら「1つにまとめる」。
+     例：「繁殖舎」を「繁殖舎①」に書き換える → 繁殖舎の牛・子牛は繁殖舎①に入り、繁殖舎は一覧から消える（場所は繁殖舎①のところ）。
+     名前を変えていない2つが同じ名前のとき（まとめる先がわからない）だけ止める */
+  const merged = [];
+  { const byName = {}; keep.forEach((b, i) => { (byName[b.name] = byName[b.name] || []).push(i); });
+    const dropIdx = new Set();
+    for (const [nm, L] of Object.entries(byName)) {
+      if (L.length < 2) continue;
+      const stay = L.filter(i => !keep[i].orig || keep[i].orig === nm);   // 名前を変えていない方（まとめる先）
+      if (stay.length > 1 || (!stay.length && L.length > 1 && L.every(i => !keep[i].orig))) { appAlert('同じ名前の牛舎が2つあります'); return; }
+      const target = stay.length ? stay[0] : L[0];
+      L.forEach(i => { if (i !== target) { dropIdx.add(i); merged.push([keep[i].orig || keep[i].name, nm]); } });
+    }
+    if (merged.length) {
+      const m = _barnMembers();
+      const msg = merged.map(([a, b]) => `「${a}」（${(m[a] || []).length}頭）を「${b}」にまとめます`).join('\n') + '\n\nまとめた牛舎は一覧から消えます。前の移動の記録も、まとめた先の名前になります。';
+      if (!(await appConfirm(msg, { ok: 'まとめる' }))) return;
+      keep = keep.filter((b, i) => !dropIdx.has(i));
+    }
+  }
   const names = keep.map(b => b.name);
-  if (new Set(names).size !== names.length) { appAlert('同じ名前の牛舎が2つあります'); return; }
-  const ren = {}; keep.forEach(b => { if (b.orig && b.orig !== b.name) ren[b.orig] = b.name; });
+  const ren = {}; keep.forEach(b => { if (b.orig && b.orig !== b.name) ren[b.orig] = b.name; }); merged.forEach(([a, b]) => { ren[a] = b; });
   armUndo('牛舎の編集を保存しました');
   if (Object.keys(ren).length) {
     cows.concat(retiredCows || []).forEach(c => (c.events || []).forEach(e => { if (e.type === 'move' && ren[e.to]) e.to = ren[e.to]; }));
     calves.forEach(c => (c.moves || []).forEach(mv => { if (ren[mv.to]) mv.to = ren[mv.to]; }));
   }
   farmTargets._barns = names; _barnsCache = null;
+  // ★ 版0357：はじめの設定（産室・戻す牛舎・子牛がいる牛舎）に書いてある名前も、変えた・まとめた先の名前にそろえる
+  if (Object.keys(ren).length) { try { const fs = JSON.parse(_store.getItem('farmSettings') || 'null'); if (fs) { let ch = false; const mp = a => (Array.isArray(a) ? [...new Set(a.map(x => ren[x] || x))] : a);
+    ['matBarns', 'calfBarn'].forEach(k => { if (Array.isArray(fs[k]) && fs[k].some(x => ren[x])) { fs[k] = mp(fs[k]); ch = true; } else if (typeof fs[k] === 'string' && ren[fs[k]]) { fs[k] = ren[fs[k]]; ch = true; } });
+    if (fs.backBarn && ren[fs.backBarn]) { fs.backBarn = ren[fs.backBarn]; ch = true; }
+    if (Array.isArray(fs.caMoves)) fs.caMoves.forEach(mv => { if (mv && ren[mv.b]) { mv.b = ren[mv.b]; ch = true; } });
+    if (ch) { _store.setItem('farmSettings', JSON.stringify(fs)); try { window.FARM_CFG = window._applyFarmSettings(window.FARM_CFG, fs); } catch (e) {} } } } catch (e) { console.error('barnRenameFS', e); } }
   { const cb = farmTargets._calfBarn || (window.FARM_CFG && FARM_CFG.calfBarn); if (Array.isArray(cb)) { if (cb.some(x => ren[x])) farmTargets._calfBarn = cb.map(x => ren[x] || x); } else if (cb && ren[cb]) farmTargets._calfBarn = ren[cb]; }
   farmTargets._barnHideEmpty = !!_be.hideEmpty;
   save(); try { renderAll(); } catch (e) {} renderBarnBoard();
   document.getElementById('be-modal')?.remove();
-  appAlert('牛舎を保存しました' + (Object.keys(ren).length ? `（名前を変えた牛舎：${Object.entries(ren).map(([a, b]) => a + ' → ' + b).join('、')}）` : ''));
+  const mset = new Set(merged.map(x => x[0]));
+  const rn = Object.entries(ren).filter(([a]) => !mset.has(a));
+  appAlert('牛舎を保存しました' + (merged.length ? `（まとめた牛舎：${merged.map(([a, b]) => a + ' → ' + b).join('、')}）` : '') + (rn.length ? `（名前を変えた牛舎：${rn.map(([a, b]) => a + ' → ' + b).join('、')}）` : ''));
 }
 function renderBarnBoard() {
   const box = document.getElementById('barn-board'); if (!box) return;
@@ -40768,7 +40795,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120356';
+const APP_BUILD = '2026120357';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
