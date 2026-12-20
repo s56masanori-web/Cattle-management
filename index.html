@@ -4688,7 +4688,7 @@ function save() {
   try { if (typeof stampDoneTasks === 'function') stampDoneTasks(); } catch (e) { console.error('stampDoneTasks', e); }
   try { cows.forEach(normalizePregEvents); } catch (e) { console.error('normalizePregEvents', e); }
   try { syncPregStages(); } catch (e) { console.error('syncPregStages', e); }
-  try { syncCalfFlagTasks(); } catch (e) { console.error('syncCalfFlagTasks', e); }
+  try { if (syncCalfFlagTasks()) save(); } catch (e) { console.error('syncCalfFlagTasks', e); }
   try { syncCalfAutoTasks(); } catch (e) { console.error('syncCalfAutoTasks', e); }
   try { if (syncKeptHeifersToCows()) { try { renderCowList(); } catch (e) {} } } catch (e) { console.error('syncKeptHeifersToCows', e); }
   try { syncCalfMovedByBarn(); } catch (e) { console.error('syncCalfMovedByBarn', e); }
@@ -40768,7 +40768,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120355';
+const APP_BUILD = '2026120356';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -41122,8 +41122,22 @@ function _calfAutoRules() {
   return R;
 }
 function syncCalfAutoTasks() {
-  const R = _calfAutoRules(); if (!R.length) return false;
-  const td = today(), from = addDays(td, -16), to = addDays(td, 60); let ch = false;
+  const R = _calfAutoRules(); let ch = false;
+  /* ★ 版0356：はじめの設定でやめた予定（離乳・除角・鼻紋・ワクチンなど）の、まだ済んでいないタスクを片づける。
+     前は「出す」ときだけ見ていたので、チェックを外して保存しても、もう出ていたタスクはそのまま残っていた。
+     済んだタスク（チェックしたもの）は記録として残す。子牛の画面から自分で足した予定（calfAuto の印がないもの）には触らない */
+  if (window.FARM_CFG && FARM_CFG.calfAuto) {
+    const on = new Set(R.map(r => r.key));
+    const drop = tasks.filter(t => t.calfAuto && !t.done && !on.has(t.calfAuto));
+    if (drop.length) {
+      const ids = new Set(drop.map(t => t.id));
+      tasks = tasks.filter(t => !ids.has(t.id));
+      drop.forEach(t => { const c = calves.find(x => x.id === t.calfId); if (c && Array.isArray(c.autoT) && c.autoT.includes(t.calfAuto)) { c.autoT = c.autoT.filter(k => k !== t.calfAuto); c._mt = Date.now(); } });   // また設定をオンにしたら出し直せるように
+      console.log('設定でやめた子牛の予定を片づけました', drop.length); ch = true;
+    }
+  }
+  if (!R.length) return ch;
+  const td = today(), from = addDays(td, -16), to = addDays(td, 60);
   calves.forEach(c => {
     if (!c.dob || c.deathDate || c.status === 'dead' || c.shipDate || (typeof _calfGone === 'function' && _calfGone(c))) return;
     R.forEach(r => {
@@ -41143,8 +41157,14 @@ function syncCalfAutoTasks() {
 }
 function syncCalfFlagTasks() {
   const ct = (window.FARM_FEAT && FARM_FEAT.calfFlags && window.FARM_CFG && FARM_CFG.calfTasks) || null;
-  if (!ct) return false;
   let changed = false; const td = today();
+  // ★ 版0356：はじめの設定で除角・去勢をやめた（日数を空にした・チェックを外した）ときは、まだ済んでいない除角・去勢のタスクを片づける
+  if (window.FARM_CFG && FARM_CFG.calfAuto) {
+    const off = { dehorned: !(ct && +ct.dehorn > 0), castrated: !(ct && +ct.castrate > 0) };
+    const n0 = tasks.length; tasks = tasks.filter(t => !(t.calfFlag && !t.done && off[t.calfFlag]));
+    if (tasks.length !== n0) { console.log('設定でやめた除角・去勢のタスクを片づけました', n0 - tasks.length); changed = true; }
+  }
+  if (!ct) return changed;
   [['dehorned', 'dehorn', '✂ 除角', '#4ade80'], ['castrated', 'castrate', '✂ 去勢', '#93c5fd']].forEach(([flag, key, action, color]) => {
     const days = Number(ct[key]); if (!(days > 0)) return;
     calves.forEach(c => {
