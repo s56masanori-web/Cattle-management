@@ -14671,7 +14671,7 @@ function saveBarnEditor() {
     cows.concat(retiredCows || []).forEach(c => (c.events || []).forEach(e => { if (e.type === 'move' && ren[e.to]) e.to = ren[e.to]; }));
     calves.forEach(c => (c.moves || []).forEach(mv => { if (ren[mv.to]) mv.to = ren[mv.to]; }));
   }
-  farmTargets._barns = names;
+  farmTargets._barns = names; _barnsCache = null;
   { const cb = farmTargets._calfBarn || (window.FARM_CFG && FARM_CFG.calfBarn); if (Array.isArray(cb)) { if (cb.some(x => ren[x])) farmTargets._calfBarn = cb.map(x => ren[x] || x); } else if (cb && ren[cb]) farmTargets._calfBarn = ren[cb]; }
   farmTargets._barnHideEmpty = !!_be.hideEmpty;
   save(); try { renderAll(); } catch (e) {} renderBarnBoard();
@@ -22270,7 +22270,8 @@ function addInsemBookRecord(cowId, date, memo, type, isDonorAI, count, operatorA
     // ET記録：insemBookRecordsのみチェック（同日同牛同胚番号の重複防止）
     const embryoNoMatch = memo.match(/胚番号:([^\s]+)/);
     const embryoNo = embryoNoMatch ? embryoNoMatch[1] : '';
-    if (insemBookRecords.some(r => r.t === cowId && r.d === date && (embryoNo ? r.m?.includes(embryoNo) : false))) return;
+    // ★ 版0354：メモだけでなく番号の欄でも見る（メモが古い番号のままの行があると、同じ移植の行をもう1本足していた）
+    if (insemBookRecords.some((r, i) => r.t === cowId && r.d === date && !(insemBookEdits['dynamic_' + i] || {})._deleted && (embryoNo ? _ibRowHasNo(r, embryoNo, i) : false))) return;
   }
   const cow = cows.find(c => c.id === cowId);
   const cowName = cow ? (cow.nationalId ? cow.nationalId.toString().replace(/(\d{5})(\d{5})(\d)$/, '$1- $2-$3') + '[' + (cow.name||'') + ']' : (cow.name||'')) : '';
@@ -22681,7 +22682,7 @@ function jumpInsemMonth(ym){
   setTimeout(()=>{ el.style.boxShadow=old||''; }, 2000);
 }
 function renderInsemBook() {
-  try { if (!window._lotFixRun) { window._lotFixRun = true; fixLotEmbryoCollision(); if (dedupeEtBookRows()) save(); } } catch (e) {}   // ★ 12/14：授精簿を開いたときも1回だけ確かめる
+  try { if (!window._lotFixRun) { window._lotFixRun = true; fixLotEmbryoCollision(); } if (dedupeEtBookRows()) save(); } catch (e) { console.error('dedupeEtBook', e); }   // ★ 版0354：同期で重なった行が入ってきても、授精簿を開くたびに1つにする   // ★ 12/14：授精簿を開いたときも1回だけ確かめる
   // 年度オプションを動的生成（現在年度+1〜R5まで）
   const yearSel = document.getElementById('insembook-year');
   if (yearSel) {
@@ -26332,8 +26333,8 @@ function saveCollection() {
         const oldRecip = cows.find(c => c.id === oldRecipId);
         if (!oldRecip) return;
         oldRecip.events = (oldRecip.events||[]).filter(ev => {
-          if (ev.type !== 'et_done') return true;
-          return !ev.memo?.includes(embryoNo);
+          if (ev.type !== 'et_done' || ev.date !== oldDate) return true;   // ★ 版0354：この採卵の日の移植だけ・番号はぴったり同じものだけ
+          return !_memoHasNo(ev.memo, embryoNo);
         });
         // 旧受卵牛のET記録がなくなったらステータスをopenに
         const remainingET = (oldRecip.events||[]).filter(ev =>
@@ -26345,7 +26346,7 @@ function saveCollection() {
           tasks = tasks.filter(t=>!(t.cowId===oldRecipId&&!t.done&&t.action.includes('妊娠鑑定')));
         }
         // 授精簿からも削除
-        ibRemoveWhere(r => !!r.m?.includes(embryoNo) && r.t === oldRecipId);
+        ibRemoveWhere((r, i) => r.t === oldRecipId && r.d === oldDate && _ibRowHasNo(r, embryoNo, i));   // ★ 版0354：-1 で -10 の行まで消さない・番号の欄でも見る
       });
 
       // 削除された胚番号に紐づくET記録・授精簿・妊鑑タスクのみ削除
@@ -26360,7 +26361,7 @@ function saveCollection() {
           // この採卵記録の削除された胚番号に紐づくETのみ削除
           recip.events = (recip.events||[]).filter(ev => {
             if (ev.type !== 'et_done' || ev.date !== oldDate) return true;
-            return !removedNos.some(no => ev.memo?.includes(no));
+            return !removedNos.some(no => _memoHasNo(ev.memo, no));
           });
           // 妊鑑タスクは、その受卵牛の全ET記録がなくなった場合のみ削除
           const remainingET = (recip.events||[]).filter(ev =>
@@ -26373,7 +26374,7 @@ function saveCollection() {
           }
         });
         // 授精簿も削除された胚番号に紐づくものだけ削除
-        ibRemoveWhere(r => r.d === oldDate && removedNos.some(no => r.m?.includes(no)));
+        ibRemoveWhere((r, i) => r.d === oldDate && removedNos.some(no => _ibRowHasNo(r, no, i)));
       }
 
       // 新鮮胚在庫（type:fresh）は旧ロットの同ドナー分を削除→再作成
@@ -26715,7 +26716,7 @@ function _processFreshEtNow(rec, fe, embryoNo, date, embryoTypeLabel, embryoNo2,
   // 同じ牛に3つ以上植えたときも「2卵目」で止まらないよう、その日すでに入っているETの数から何卵目かを付け直す
   if (isDitto) {
     const _r = cows.find(c => c.id === fe.recipientId);
-    const _n = ((_r && _r.events) || []).filter(ev => ev.type === 'et_done' && ev.date === date && !String(ev.memo || '').includes(embryoNo)).length;
+    const _n = ((_r && _r.events) || []).filter(ev => ev.type === 'et_done' && ev.date === date && !_memoHasNo(ev.memo, embryoNo)).length;
     if (_n >= 1) label = label.replace(/（\d+卵目）/, `（${_n + 1}卵目）`);
   }
   const donorName = rec.isExternal
@@ -26734,7 +26735,7 @@ function _processFreshEtNow(rec, fe, embryoNo, date, embryoTypeLabel, embryoNo2,
   // 同じ受卵牛・同じ胚番号・同じ日のET記録がある場合のみスキップ
   // （受卵牛が変わった場合は旧受卵牛からは削除済みなので新受卡牛に追加する）
   const alreadyRecorded = (recip.events||[]).some(ev =>
-    ev.type === 'et_done' && ev.date === date && ev.memo?.includes(embryoNo)
+    ev.type === 'et_done' && ev.date === date && _memoHasNo(ev.memo, embryoNo)   // ★ 版0354：-1 が -10 の記録に当たらないように
   );
 
   // 在庫に新鮮胚として一時入庫→即使用（重複防止）
@@ -26772,8 +26773,8 @@ function _processFreshEtNow(rec, fe, embryoNo, date, embryoTypeLabel, embryoNo2,
     recip.events.push({ type:'et_done', date, memo });
     if (!_laterEv) recip.status = 'program';
     // 授精簿に追加（必ず実行）
-    const alreadyInBook = insemBookRecords.some(r =>
-      r.t === fe.recipientId && r.d === date && r.m?.includes(embryoNo)
+    const alreadyInBook = insemBookRecords.some((r, i) =>
+      r.t === fe.recipientId && r.d === date && _ibRowHasNo(r, embryoNo, i)
     );
     if (!alreadyInBook) addInsemBookRecord(fe.recipientId, date, memo, 'et');
     // 妊鑑タスク（2卵目の場合は既存タスクがあればスキップ）
@@ -30645,30 +30646,63 @@ function _fatStableId(r, salt) {
 function dedupeEtBookRows() {
   const isEt = r => r && (r.insemType === 'et' || isEmbryoNo(r.s));
   const ed = i => (insemBookEdits || {})['dynamic_' + i] || {};
-  const score = (r, i) => { const e = ed(i); let n = 0; r = Object.assign({}, r, e); ['pregResult', 'n', 'op', 'm', 'q'].forEach(k => { if ((e[k] != null && e[k] !== '') || (r[k] != null && r[k] !== '')) n++; }); return n + (r._restored ? 0 : 0.5); };
+  const lc = x => String(x || '').trim().toLowerCase();
+  const rows = (insemBookRecords || []).map((r0, i) => ({ i, r: Object.assign({}, r0, ed(i)) })).filter(x => isEt(x.r) && x.r.t && x.r.d && x.r.s && !x.r._deleted);
+  const memoNo = r => (String(r.m || '').match(/胚番号[:：]\s*([0-9A-Za-z\-]+)/) || [])[1] || '';
+  const z = x => String(x).replace(/B\d+-/, 'B-');
+  // その牛・その日の移植の記録（牛の記録）に書いてある胚番号
+  const evNos = {};
+  (cows || []).forEach(c => (c.events || []).forEach(e => { if (!e || e.type !== 'et_done') return; const k = lc(c.id) + '|' + e.date; (evNos[k] = evNos[k] || new Set());
+    String(e.memo || '').replace(/胚番号[:：]\s*([^\s／\/]+)/g, (m0, v) => { v.split('・').forEach(n => n && evNos[k].add(n.trim())); return m0; }); }));
+  const sOf = {}; rows.forEach(({ r }) => { const k = lc(r.t) + '|' + r.d; (sOf[k] = sOf[k] || new Set()).add(String(r.s).trim()); });
+  /* ★ 版0354：メモの胚番号が番号の欄とちがう行の扱い。
+     ・メモの番号が、その牛のその日の移植の記録にあって、ほかの行の番号の欄にもないときだけ「本当は別の胚の行かもしれない」として触らない
+     ・それ以外（採卵記録で胚の順番を付け直したときにメモだけ古い番号が残ったものなど。例 12/13 b33 番号 26L13B2-4・メモ 26L13B2-1）は、メモが古いだけなので番号の欄で同じ行かを決める */
+  const stale = r => { const m = memoNo(r), s0 = String(r.s).trim(); if (!m || m === s0 || z(m) === z(s0)) return false; const k = lc(r.t) + '|' + r.d;
+    const ev = evNos[k]; if ((sOf[k] || new Set()).has(m)) return true; if (ev && ev.size && !ev.has(m)) return true; return null; };   // true＝古いだけ／null＝別の胚かもしれない
   const groups = {};
-  // メモに別の胚番号が書いてある行は、本当は別の胚の移植かもしれないので触らない（例：b79 7/2 番号の欄が NB26F-000021 でメモが「胚番号:NB26F-000020」の2卵移植）。
-  // 採卵ロットの付け直し（B1→B2）だけのちがいは同じ胚とみなす
-  const memoOk = r => { const m = String(r.m || '').match(/胚番号[:：]\s*([0-9A-Za-z\-]+)/); if (!m || m[1] === String(r.s).trim()) return true; const z = x => String(x).replace(/B\d+-/, 'B-'); return z(m[1]) === z(String(r.s).trim()); };
-  // ★ 版0350：画面に出ている中身（元の行＋直した内容 dynamic_番号）で比べる。前は元の行だけで比べていたので、胚番号を直した内容のほうで付け直した行（B1→B2）を見つけられなかった
-  (insemBookRecords || []).forEach((r0, i) => { const r = Object.assign({}, r0, ed(i)); if (!isEt(r) || !r.t || !r.d || !r.s || r._deleted || !memoOk(r)) return; const k = String(r.t).trim().toLowerCase() + '|' + String(r.d).trim() + '|' + String(r.s).trim(); (groups[k] = groups[k] || []).push(i); });
+  rows.forEach(({ i, r }) => { if (stale(r) === null) return; const k = lc(r.t) + '|' + String(r.d).trim() + '|' + String(r.s).trim(); (groups[k] = groups[k] || []).push(i); });
+  const eff = i => Object.assign({}, insemBookRecords[i], ed(i));
+  const score = i => { const e = ed(i), r = eff(i); let n = 0; ['pregResult', 'n', 'op', 'm', 'q'].forEach(k => { if ((e[k] != null && e[k] !== '') || (r[k] != null && r[k] !== '')) n++; }); return n - (stale(r) ? 1.5 : 0); };
   const drop = new Set(), sameId = new Set();
   Object.values(groups).forEach(L => {
     if (L.length < 2) return;
-    const keep = L.slice().sort((a, b) => score(insemBookRecords[b], b) - score(insemBookRecords[a], a) || a - b)[0], K = insemBookRecords[keep];
+    const keep = L.slice().sort((a, b) => score(b) - score(a) || a - b)[0], K = insemBookRecords[keep];
     L.forEach(i => { if (i === keep) return; const r = insemBookRecords[i];
-      ['pregResult', 'n', 'op', 'm', 'q', 'c'].forEach(k => { if ((K[k] == null || K[k] === '') && r[k] != null && r[k] !== '') K[k] = r[k]; });
+      ['pregResult', 'n', 'op', 'q', 'c'].forEach(k => { if ((K[k] == null || K[k] === '') && r[k] != null && r[k] !== '') K[k] = r[k]; });
+      if ((K.m == null || K.m === '') && r.m && !stale(eff(i))) K.m = r.m;
       const e = ed(i); if (Object.keys(e).length) { insemBookEdits['dynamic_' + keep] = Object.assign({}, e, ed(keep)); }
       if (r.id != null && r.id === K.id) sameId.add(i); drop.add(i); });
     K._mt = Date.now();
   });
-  if (!drop.size) return 0;
+  // 残る行で、メモの胚番号が古いだけのものは番号の欄に合わせる（例「胚番号:26L13B2-5」→「胚番号:26L13B2-1」）
+  let memoFix = 0;
+  //   書きかえるのは、同じ採卵・同じ番号の付け方（末尾の -数字 だけちがう）で、番号の欄の胚がその牛のその日の移植の記録にあるときだけ（「25CMIVF168」のような元の呼び名は残す）
+  const pre = x => String(x).replace(/-\d+$/, '');
+  rows.forEach(({ i, r }) => { if (drop.has(i) || stale(r) !== true) return; const m = memoNo(r), s0 = String(r.s).trim(), re = /(胚番号[:：]\s*)[0-9A-Za-z\-]+/;
+    const ev = evNos[lc(r.t) + '|' + r.d]; if (pre(m) !== pre(s0) || !(ev && ev.has(s0))) return;
+    const e = ed(i); if (e.m != null && String(e.m).match(re)) { e.m = String(e.m).replace(re, '$1' + s0); }
+    if (String(insemBookRecords[i].m || '').match(re)) { insemBookRecords[i].m = String(insemBookRecords[i].m).replace(re, '$1' + s0); insemBookRecords[i]._mt = Date.now(); }
+    memoFix++; });
+  if (!drop.size) { if (memoFix) console.log('授精簿のメモに残っていた古い胚番号を直しました', memoFix); return memoFix; }
   const goneSame = [];
   const n = ibRemoveWhere((r, i) => { if (drop.has(i)) { if (sameId.has(i)) goneSame.push(r); return true; } return false; });
   // 残した行と同じ id の行を消したときは、「消した」の記録を取り消す（残した行まで同期で消されないように）
   if (goneSame.length) { try { const T = _ibTombLoad(); goneSame.forEach(r => delete T[_ibRowKey(r)]); _store.setItem('insemBookDelLog', JSON.stringify(T)); } catch (e) {} }
-  console.log('授精簿の重なった移植の行を1つにしました', n);
-  return n;
+  console.log('授精簿の重なった移植の行を1つにしました', n, 'メモを直した行', memoFix);
+  return n + memoFix;
+}
+// ★ 版0354：授精簿の行が、ある胚番号・精液の行かどうか。番号の欄（s・n）と、メモの「胚番号:」を、ほかの番号の一部でないか（-1 と -10）まで見てくらべる
+function _memoHasNo(memo, no) {
+  const m = String(memo || ''); if (!no) return false; let k = m.indexOf(no);
+  while (k >= 0) { if (!/[0-9A-Za-z]/.test(m.charAt(k + no.length)) && !/[0-9A-Za-z\-]/.test(m.charAt(k - 1) || '')) return true; k = m.indexOf(no, k + 1); }
+  return false;
+}
+function _ibRowHasNo(r, no, i) {
+  if (!r || !no) return false;
+  const e = (i != null && insemBookEdits) ? (insemBookEdits['dynamic_' + i] || {}) : {}; const x = Object.assign({}, r, e);
+  if (String(x.s || '').trim() === no || String(x.n || '').trim() === no) return true;
+  return _memoHasNo(x.m, no);
 }
 function fixLotEmbryoCollision() {
   if (!Array.isArray(collectionRecordsNew)) return 0;
@@ -32275,7 +32309,23 @@ function renderCalves() {
 // 子牛の体格は、生時（calf.weight）に加えて 育成舎①・育成舎②・出荷 の節目で5段階で入れる（体重は量らない代わり）
 const DEFAULT_BARNS = ['繁殖舎', '産室', '育成舎①', '育成舎②', '肥育舎'];
 const SCORE_STAGES = ['育成舎①', '育成舎②', '出荷'];
-function getBarns() { const b = (typeof farmTargets !== 'undefined' && farmTargets && farmTargets._barns) || null; const cb = window.FARM_CFG && window.FARM_CFG.barns; return Array.isArray(b) && b.length ? b : Array.isArray(cb) && cb.length ? cb : DEFAULT_BARNS; }
+function _getBarnsBase() { const b = (typeof farmTargets !== 'undefined' && farmTargets && farmTargets._barns) || null; const cb = window.FARM_CFG && window.FARM_CFG.barns; return Array.isArray(b) && b.length ? b : Array.isArray(cb) && cb.length ? cb : DEFAULT_BARNS; }
+/* ★ 版0355：牛舎の一覧に入っていないのに、牛・子牛の移動の記録にある牛舎（例「繁殖舎①」「産室（中）」）も一覧のうしろに足す。
+   前は牛群リストにだけ出て、「牛舎を編集」・はじめの設定・移動先の選択には出てこなかった（名前を変えたり、そこへ移したりできなかった）。
+   保存すると、その牛舎も牧場の牛舎の一覧に入る */
+let _barnsCache = null;
+function getBarns() {
+  if (_barnsCache) return _barnsCache;
+  const base = _getBarnsBase(), seen = new Set(base), extra = [];
+  const add = b => { b = String(b || '').trim(); if (b && b !== '出荷' && !seen.has(b)) { seen.add(b); extra.push(b); } };
+  try {
+    (typeof cows !== 'undefined' ? cows : []).forEach(c => { const m = cowMoves(c); if (m.length) add(m[m.length - 1].to); });
+    (typeof calves !== 'undefined' ? calves : []).forEach(c => { if (!c || c.status === 'dead' || c.deathDate || c.shipDate) return; const m = calfMoves(c); if (m.length) add(m[m.length - 1].to); });
+  } catch (e) {}
+  _barnsCache = extra.length ? base.concat(extra) : base;
+  setTimeout(() => { _barnsCache = null; }, 0);   // 1回の画面づくりの間だけ使い回す（記録が変われば次から作り直す）
+  return _barnsCache;
+}
 // ★ 2026/12/01：産室がいくつもある牧場（分娩室①・分娩室② など）。名前に「産室」「分娩室」「分娩房」が入る牛舎を産室とみなす
 function _maternityBarns() { const B = getBarns(), C = (window.FARM_CFG || {}).matBarns; if (Array.isArray(C) && C.length) { const L = C.filter(b => B.includes(b)); if (L.length) return L; }
   const L = B.filter(b => /産室|分娩室|分娩房/.test(b)); return L.length ? L : ['産室']; }   // 設定で選んだ産室 → なければ名前で
@@ -40718,7 +40768,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120353';
+const APP_BUILD = '2026120355';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -44712,7 +44762,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     // 授精した日に出す形に変えたときは、変えた日から後の授精だけを「まだ」に出す（前の分は出してあるはず）
     const cur = (window.FARM_CFG || {}).aiCertWhen || 'birth';
     if (s.aiCertWhen === 'insem' && cur !== 'insem' && !prev.aiCertFrom) s.aiCertFrom = today();
-    try { if (Array.isArray(W.barns) && typeof farmTargets !== 'undefined') farmTargets._barns = W.barns.slice(); } catch (e) {}
+    try { if (Array.isArray(W.barns) && typeof farmTargets !== 'undefined') { farmTargets._barns = W.barns.slice(); _barnsCache = null; } } catch (e) {}
     _store.setItem('farmSettings', JSON.stringify(s));
     try { save(); } catch (e) {}
     try { if (typeof _syncAfterLocalChange === 'function') _syncAfterLocalChange(); } catch (e) {}
