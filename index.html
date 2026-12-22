@@ -14529,7 +14529,7 @@ function _vfPkHint(x) { const k = VF_PKPD[(x && x.name) || '']; return k === 'c'
 // ★ 12/02：「使わない・使えない・打たない」などの大事な注意は、説明文から抜き出して目立たせる
 function _vfSplitWarn(txt) { const parts = [...new Set(String(txt || '').split('・').map(p => p.trim()).filter(Boolean))], W = [], N = [];   /* 同じ文が2回入っていても1回だけ出す */ parts.forEach(p => { if (/使わない|使えない|打たない|投与しない|禁止|避ける|与えない/.test(p) && !/とあるだけ|ではない|混ぜない|搾乳牛/.test(p) && !(/と一緒に使わない/.test(p) && !/鉄剤/.test(p))) W.push(p); else N.push(p); }); /* ★ 12/02：本当に大事な注意だけ（「OTCと一緒に使わない」「ミルクに混ぜない」は普通の説明に） */ return { warn: W, rest: N.join('・') }; }
 // ★ 12/02：かんたんな「ちがい」の一言
-const VF_DIFF = { 'ニューフロール450注射液': 'ふつうのタイプ。毎日1回、3日打つ', 'フロルガン': 'ニューフロールのロングタイプ。1回打てば終わり', 'レスフロール': 'フロルガンの成分に消炎鎮痛剤（熱・炎症・痛みをおさえる）が入ったもの。1回打てば終わり。熱があるとき', 'ドラクシン': '長く効く抗生剤。1回打てば約2週間', 'ドラクシンKP': 'ドラクシンに消炎鎮痛剤（熱・炎症・痛みをおさえる）が入ったもの。休薬が短い（24日）' };
+const VF_DIFF = { 'ビオエンチ': '吸着（余分な水分・有害物を吸い取る）・収れん（腸の粘膜を引きしめて守る）・粘膜保護・殺菌の下痢止め。抗生剤と一緒でもよい', 'ビスキノン末': '収れん・粘膜保護・殺菌に、腸の動きを整えるゲンノショウコ入り。吸着剤は入っていない。長引く下痢に', 'ベリノール末A': '収れん・殺菌（タンニン酸ベルベリン）＋乳酸菌で整腸、健胃の生薬入り。軽い下痢・食欲不振に。抗生剤とは一緒に使わない', 'ニューフロール450注射液': 'ふつうのタイプ。毎日1回、3日打つ', 'フロルガン': 'ニューフロールのロングタイプ。1回打てば終わり', 'レスフロール': 'フロルガンの成分に消炎鎮痛剤（熱・炎症・痛みをおさえる）が入ったもの。1回打てば終わり。熱があるとき', 'ドラクシン': '長く効く抗生剤。1回打てば約2週間', 'ドラクシンKP': 'ドラクシンに消炎鎮痛剤（熱・炎症・痛みをおさえる）が入ったもの。休薬が短い（24日）' };
 function _vfNoQty(x) { const P = VF_DRUGS[(x && x.name) || ''] || {}; return P.r === '塗布' || /塗/.test(String((x && x.route) || '')) || _vfCat(x) === '塗り薬・消毒'; }   // ★ 12/02：塗り薬・消毒は量を入れない
 function _vfGCat(g) { if (!g || g.t === 'note') return null; const n = g.t === 'pair' ? g.a : g.t === 'pick' ? g.o[0] : g.n; const d = _vfData().drugs || {}; return _vfCat(d[_vfDrugIdByName(n)] || { name: n }); }
 function _vfJoinCats(L) { let prev = null; L.forEach(x => { if (x.c == null) x.c = prev; else prev = x.c; }); const first = L.findIndex(x => x.c != null); L.forEach((x, k) => { if (x.c == null) x.c = first >= 0 ? L[first].c : 'その他'; x.k = k; });
@@ -14694,9 +14694,9 @@ const VF_DRUGS = {
   'アンピシリンゾル20%「KS」': { lab: ['有効菌種：本剤感性のブドウ球菌、レンサ球菌、コリネバクテリウム、豚丹毒菌、ボルデテラ、大腸菌、サルモネラ、パスツレラ、クレブシエラ、プロテウス', '適応症（牛）：肺炎、気管支炎、細菌性下痢症', '用法：1日1回、体重1kgあたり3〜10mgを筋肉か皮下に注射（生後6か月を超える牛を除く）', '静脈には打たない', '使用禁止期間：と殺前49日', '（出典：リケンベッツファーマ 製品情報・動物用医薬品等データベース）'], dur: '毎日1回打つ（3日間続ける）', ds: 'ペニシリンの仲間の抗生剤（アンピシリン）。菌を殺すタイプ。牛の効能：肺炎・気管支炎・細菌性下痢症（大腸菌・サルモネラ・パスツレラ・ブドウ球菌・レンサ球菌など）', unit: 'ml', kr: [0.015, 0.05], k: 0.05, wd: 49, r: '皮下/筋肉', u: '1日1回・体重1kgあたり0.015〜0.05mL（3〜10mg）を筋肉か皮下・重症なら1日2回にするか、量を倍（0.1mL/kgまで）にできる（説明書）・生後6か月を超える牛には使えない（説明書）・静脈には打たない・よく振る' },
   '動物用CTC10%散KS': { lab: ['有効菌種：パスツレラ、ボルデテラ、ヘモフィルス・パラガリナルム、マイコプラズマ／本剤感性のブドウ球菌、レンサ球菌、大腸菌、サルモネラ', '適応症（牛）：肺炎、細菌性下痢症', '用法：1日体重1kgあたりクロルテトラサイクリンとして5〜20mg（力価）を飼料に均一にまぜて経口投与', '使用禁止期間（牛）：と殺前10日間／搾乳前132時間', '（出典：共立製薬 製品情報）'], ds: 'テトラサイクリン系の抗生剤（クロルテトラサイクリン）の飲み薬。牛の肺炎・細菌性下痢症に。えさにまぜて飲ませる', unit: '袋', wd: 10, r: '経口', u: 'えさに均一にまぜて飲ませる（体重1kgあたり5〜20mg）・マスクをする' },
   'ビオペア': { lab: ['効能：消化器疾患、消化器衰弱、食欲不振の症状改善、消化不良、単純性下痢', '用法：牛 1回10〜50gを1日2〜3回飲ませる（子牛は減らす）', '（出典：動物用医薬品等データベース）'], ds: '消化を助ける薬（塩酸ベタイン・ペプシン・消化酵素・糖化菌）。消化不良・食欲不振・単純性下痢に', unit: 'g', bd: [[100, 2.5, 12.5], [300, 5, 25], [Infinity, 10, 50]], wd: 0, r: '経口', u: '1日2〜3回（1包30g）' },
-  'ビオエンチ': { lab: ['効能：下痢における症状の改善', '用法：牛 1回100〜200gを1日3回飲ませる。子牛は体重で減らす（300kg以上 1／100〜300kg 1/2／100kg未満 1/4）', '休薬期間：牛 7日', '使用上の注意：強制経口投与の場合は誤嚥に注意', '説明書に、抗生剤と一緒に使ってはいけないという注意はない', 'クリプト下痢：ネッカリッチ10g＋生菌剤10g＋ビオエンチ10gを団子状にして1日3回（哺乳後）（出典：小岩政照「子牛のクリプトスポリジウム下痢症 ― 炭素末による予防が大切」Sire 小岩先生コラム第5回）', '（出典：動物用医薬品等データベース 2026/06/05 確認）'], ds: '下痢止め（タンニン酸アルブミン・次硝酸ビスマス・アクリノール・オウバク末・天然ケイ酸アルミニウム）', unit: 'g', bd: [[100, 25, 50], [300, 50, 100], [Infinity, 100, 200]], wd: 7, r: '経口', u: '1日3回（1包100g）' },
-  'ベリノール末A': { lab: ['効能：消化器疾患、消化器衰弱、食欲不振・下痢における症状改善、単純性下痢', '用法：1回量を1日1〜3回飲ませる。300kg以上 50〜150g／100〜300kg 25〜75g／100kg以下 12.5〜37.5g', '注意：抗菌性薬物の同時投与を避けること（生きた乳酸菌が入っている）', '休薬期間の記載なし', '（出典：動物用医薬品等データベース・日本全薬工業 添付文書）'], ds: '下痢止め・整腸（タンニン酸ベルベリン・乳酸菌（ラクトミン）・延命草末・ゲンノショウコ）。抗生剤と同時には使わない', unit: 'g', bd: [[100, 12.5, 37.5], [300, 25, 75], [Infinity, 50, 150]], wd: 0, r: '経口', u: '1日1〜3回' },
-  'ビスキノン末': { lab: ['効能：下痢の症状の改善', '用法：1回量を1日1〜3回飲ませる。300kg以上 100〜130g／100〜300kg 50〜65g／100kg以下 25〜32.5g', '（出典：動物用医薬品等データベース）'], ds: '下痢止め（次硝酸ビスマス・ゲンノショウコ末・アクリノール・ベルベリン）', unit: 'g', bd: [[100, 25, 32.5], [300, 50, 65], [Infinity, 100, 130]], wd: 7, r: '経口', u: '1日1〜3回' },
+  'ビオエンチ': { lab: ['はたらき（成分ごと）：天然ケイ酸アルミニウム＝吸着（胃腸の中の有害物・余分な水分・粘液を吸い取る）と粘膜を守る膜／タンニン酸アルブミン＝収れん（腸で分かれて、腸全体を穏やかに引きしめる）／次硝酸ビスマス＝粘膜保護・収れん／アクリノール＝殺菌／オウバク末（ベルベリン）＝殺菌・毒素による水分の出すぎを抑える（出典：東亜薬品工業 ビオエンチ パンフレット）', '収れんとは：タンニンなどが腸の粘膜の表面のたんぱく質と結びついて薄い膜をつくり、粘膜を引きしめて守る働き。炎症や水分の出すぎをおさえる', '飲ませる抗生剤（テトラサイクリン系・キノロン系）とは時間をずらす（アルミニウムがくっついて吸収されにくくなる）', '効能：下痢における症状の改善', '用法：牛 1回100〜200gを1日3回飲ませる。子牛は体重で減らす（300kg以上 1／100〜300kg 1/2／100kg未満 1/4）', '休薬期間：牛 7日', '使用上の注意：強制経口投与の場合は誤嚥に注意', '説明書に、抗生剤と一緒に使ってはいけないという注意はない', 'クリプト下痢：ネッカリッチ10g＋生菌剤10g＋ビオエンチ10gを団子状にして1日3回（哺乳後）（出典：小岩政照「子牛のクリプトスポリジウム下痢症 ― 炭素末による予防が大切」Sire 小岩先生コラム第5回）', '（出典：動物用医薬品等データベース 2026/06/05 確認）'], ds: '下痢止め（タンニン酸アルブミン・次硝酸ビスマス・アクリノール・オウバク末・天然ケイ酸アルミニウム）', unit: 'g', bd: [[100, 25, 50], [300, 50, 100], [Infinity, 100, 200]], wd: 7, r: '経口', u: '1日3回（1包100g）' },
+  'ベリノール末A': { lab: ['はたらき（成分ごと）：タンニン酸ベルベリン＝腸で分かれて、ベルベリンの殺菌とタンニン酸の収れん／乳酸菌（ラクトミン）＝整腸／延命草末＝健胃／ゲンノショウコ＝収れんと整腸', '効能：消化器疾患、消化器衰弱、食欲不振・下痢における症状改善、単純性下痢', '用法：1回量を1日1〜3回飲ませる。300kg以上 50〜150g／100〜300kg 25〜75g／100kg以下 12.5〜37.5g', '注意：抗菌性薬物の同時投与を避けること（生きた乳酸菌が入っている）', '休薬期間の記載なし', '（出典：動物用医薬品等データベース・日本全薬工業 添付文書）'], ds: '下痢止め・整腸（タンニン酸ベルベリン・乳酸菌（ラクトミン）・延命草末・ゲンノショウコ）。抗生剤と同時には使わない', unit: 'g', bd: [[100, 12.5, 37.5], [300, 25, 75], [Infinity, 50, 150]], wd: 0, r: '経口', u: '1日1〜3回' },
+  'ビスキノン末': { lab: ['はたらき（成分ごと）：次硝酸ビスマス＝粘膜保護・収れん／アクリノール＝殺菌／ベルベリン＝殺菌・止瀉／ゲンノショウコ＝収れん（タンニン）と腸の動きを整える（整腸・止瀉）。吸着剤（天然ケイ酸アルミニウム）とタンニン酸アルブミンは入っていない', '効能：下痢の症状の改善', '用法：1回量を1日1〜3回飲ませる。300kg以上 100〜130g／100〜300kg 50〜65g／100kg以下 25〜32.5g', '（出典：動物用医薬品等データベース）'], ds: '下痢止め（次硝酸ビスマス・ゲンノショウコ末・アクリノール・ベルベリン）', unit: 'g', bd: [[100, 25, 32.5], [300, 50, 65], [Infinity, 100, 130]], wd: 7, r: '経口', u: '1日1〜3回' },
   'エレクトロプラスA': { ds: '飲ませる電解質（ブドウ糖・グリシン・塩分・カリウム）。下痢の脱水に', unit: '袋', r: '経口', wd: 0, u: '1回1袋（46.74g）をぬるま湯2Lに溶かす・1日2回・1〜3日間（説明書）・ミルクに混ぜない',
     lab: ['子牛1頭当たり1回量として46.74gを2Lの微温湯に溶解し、1日2回、1～3日間経口投与する。（用法及び用量）', '効能又は効果：子牛の下痢時の脱水症の改善及び電解質の補給'] },
   '新中森獣医散': { lab: ['効能：消化器疾患、消化器衰弱、食欲不振の症状改善／下痢の症状改善／胃炎、消化器潰瘍、便秘、疝痛', '用法：1日1〜3回飲ませる。哺乳中は少しの水で練って口のまわりにつける', '休薬期間なし', '（出典：中森製薬 製品情報）'], ds: '17種の生薬の漢方薬。消化器の病気・食欲不振・下痢・胃炎・便秘に', unit: 'g', bd: [[100, 3.75, 15], [300, 7.5, 30], [Infinity, 15, 60]], wd: 0, r: '経口', u: '1日1〜3回（1包15g）・休薬なし' },
@@ -15061,12 +15061,16 @@ const VF_EQ = [
 function _vfEqOf(name) { return VF_EQ.find(e => e.names.includes(name)) || null; }
 function _vfDisp(name) { const e = _vfEqOf(name); if (e) return e.show; const x = VF_DRUGS[name]; return x && x.al ? `${x.al}（${name}）` : (name || ''); }   // ★ 農家さんになじみのある名前（メタカムなど）
 // ★ 版0385：小原家畜診療所（獣医師）は、一緒に使えない組み合わせでも「それでも追加する」で入れられる。認めた組み合わせは F.clashOk に覚え、その記録の間は止めない
-function _vfClashOk(r) { return !!(r && _vfF && (_vfClinic() || _vfF.editId) && (_vfF.clashOk || {})[r]); }
+function _vfClashOk(r) { return !!(r && _vfF && (_vfF.clashOk || {})[r]); }   // ★ 版0401：農家さんも「それでも追加する」で入れられる
 // ★ 版0394：前の記録を直すとき、その記録にもともと入っていた組み合わせ（いまの決まりでは止まるもの・今は月齢を超えた薬など）で、保存できなくならないようにする
 function _vfOkExisting() { const F = _vfF; if (!F) return; for (let k = 0; k < 12; k++) { const r = _vfFirstClash(F.items); if (!r) break; F.clashOk = Object.assign({}, F.clashOk || {}, { [r]: true }); } }
 function _vfClash(a, b) { const r = _vfClash0(a, b); if (!r) return ''; return _vfClashOk(r) || _vfClashOk(_vfClash0(b, a)) ? '' : r; }   // 薬の順番が逆でも同じ組み合わせとして見る
+// ★ 版0400：成分が重なる下痢止め（ビオエンチ・ベリノール末A・ビスキノン末）は、どれか1つにする（説明書の成分から）
+const VF_ASTR = { 'ビオエンチ': ['タンニン酸', 'ベルベリン（オウバク末）', '次硝酸ビスマス', 'アクリノール'], 'ベリノール末A': ['タンニン酸', 'ベルベリン', 'ゲンノショウコ'], 'ビスキノン末': ['次硝酸ビスマス', 'ゲンノショウコ', 'アクリノール', 'ベルベリン'] };
+function _vfAstrKey(x) { return x.replace(/（.*$/, ''); }
 function _vfClash0(a, b) {
   if (!a || !b || a === b) return '';
+  if (VF_ASTR[a] && VF_ASTR[b]) { const kb = VF_ASTR[b].map(_vfAstrKey), both = VF_ASTR[a].filter(x => kb.includes(_vfAstrKey(x))).map(_vfAstrKey); return `${_vfDisp(a)} と ${_vfDisp(b)} は、どちらも下痢止めで、成分が重なっています（${both.join('・')}）。下痢止めはどれか1つにします。`; }
   { const D = Object.values(_vfData().drugs || {}), xa = D.find(d => d && d.name === a) || { name: a }, xb = D.find(d => d && d.name === b) || { name: b };   // ★ 版0393：同じ系統の抗生剤（アンピシリンとペニシリンなど）は1つだけ
     const sa = _vsSysOf(xa), sb = _vsSysOf(xb); if (sa && sa === sb && !/合剤/.test(sa)) return `${_vfDisp(a)} と ${_vfDisp(b)} は、どちらも${sa}の抗生剤です。同じ系統の抗生剤は1つだけにします。`; }
   const A = _vfTags(a), B = _vfTags(b);
@@ -15091,6 +15095,9 @@ function _vfRecentEse() {   // この牛（子牛）に、ここ30日でイー�
 }
 function _vfCaution(names) {   // 選べるけれど注意
   const N = names.map(_vfTags);
+  { const D = Object.values(_vfData().drugs || {}), byN = n => D.find(d => d && d.name === n) || { name: n };   // ★ 版0402：ビオエンチ（アルミニウムを含む）と、飲ませるテトラサイクリン系・キノロン系の抗生剤
+    const oralAbx = names.filter(n => { const x = byN(n); if (_vfCat(x) !== '抗生剤') return false; const r = String(x.route || (VF_DRUGS[n] || {}).r || ''); const oral = /経口|飲/.test(r) || /散|末|錠|顆粒/.test(n); return oral && /テトラサイクリン|キノロン/.test(_vsSysOf(x)); });
+    if (names.includes('ビオエンチ') && oralAbx.length) return `ビオエンチに入っているアルミニウム（天然ケイ酸アルミニウム）が、${oralAbx.map(_vfDisp).join('・')}とくっついて、抗生剤が体に吸収されにくくなるおそれがあります（人の薬の添付文書で、テトラサイクリン系・ニューキノロン系の飲み薬と同時に飲ませないよう注意されています）。同時に飲ませず、時間をずらしてください。注射の抗生剤は関係ありません。`; }
   { const live = names.filter(n => n === 'ベリノール末A' || n === 'ビーオースリー'); const D = _vfData().drugs || {};
     const abx = names.filter(n => n === 'ダイメトン' || _vfCat(D[_vfDrugIdByName(n)] || { name: n }) === '抗生剤');
     if (live.length && abx.length) return `${live.join('・')}は、説明書で「抗菌性物質との併用は避けること」となっています（生きた乳酸菌などが抗生剤で死んでしまうため、と考えられます）。${abx.join('・')}を使っている間は、ビオエンチなどに変えるか、抗生剤が終わってから使ってください。`; }   // ★ 12/19
@@ -15178,8 +15185,8 @@ function _vfAbxPick(g) {
 }
 function _vfIronNow() { return !!_vfRecentIron() || _vfItemNames((_vfF || {}).items).some(_vfIsIron); }
 function _vfBlockMsg(r, after) {
-  if (!_vfClinic() || !after) { appAlert('⛔ 一緒に使えません\n\n' + r); return; }
-  appConfirm('⛔ 一緒に使えません\n\n' + r + '\n\n獣医師の判断で使うときは「それでも追加する」を押してください。', { ok: 'それでも追加する', danger: false }).then(v => { if (!v) return; _vfF.clashOk = Object.assign({}, _vfF.clashOk || {}, { [r]: true }); after(); });
+  if (!after) { appAlert('⛔ 一緒に使えません\n\n' + r); return; }
+  appConfirm('⛔ 一緒に使えません\n\n' + r + (_vfClinic() ? '\n\n獣医師の判断で使うときは「それでも追加する」を押してください。' : '\n\n獣医さんの指示などで、それでも使うときは「それでも追加する」を押してください。'), { ok: 'それでも追加する', danger: false }).then(v => { if (!v) return; _vfF.clashOk = Object.assign({}, _vfF.clashOk || {}, { [r]: true }); after(); });
 }
 function vfClashTap(msg, js) { const r = decodeURIComponent(msg); _vfBlockMsg(r, js ? () => { try { new Function(decodeURIComponent(js))(); } catch (e) { console.error(e); } } : null); }
 // 選んだ病名・パターンから、投薬の行を作る
@@ -15319,7 +15326,8 @@ function _vfAvoidAbx(g) { const P = VF_DRUGS[g.n] || {}; return (g.when || []).s
 function _vfAbxList() { const D = _vfData().drugs || {}; return (_vfF.items || []).map(it => D[it.drugId]).filter(x => x && _vfCat(x) === '抗生剤'); }
 function _vfAbxOn() { return _vfAbxList().length > 0; }
 function _vfAbxNames() { return _vfAbxList().map(x => _vfDisp(x.name)).join('・'); }
-function vfSelAsk(i, msg) { appConfirm(decodeURIComponent(msg) + '\n\nそれでも使いますか？', { ok: 'それでも使う', danger: false }).then(v => { if (v) vfSel(i, true); }); }
+function vfSelAsk(i, msg) { { const c = _vfSimClash(i, true); if (c) { _vfBlockMsg(c, () => vfSel(i, true)); return; } }   /* 一緒に使えない薬なら、先にそちらを知らせる（2回聞かない。「それでも追加する」なら入れる） */
+  appConfirm(decodeURIComponent(msg) + '\n\nそれでも使いますか？', { ok: 'それでも使う', danger: false }).then(v => { if (v) vfSel(i, true); }); }
 function vfSel(i, v) { _vfSnap(); const F = _vfF; F.myPat = null; F.sel = F.sel || {}; const bs = JSON.stringify(F.sel), bi = F.items, before = _vfFirstClash(bi);
   F.sel[i] = F.sel[i] === v && v !== 'a' && v !== 'b' ? (typeof v === 'boolean' ? !v : 'x') : v; _vfBuild();
   const now = _vfFirstClash(F.items); if (now && now !== before) { F.sel = JSON.parse(bs); F.items = bi; renderFarmVet(); _vfBlockMsg(now, () => vfSel(i, v)); return; }   // ★ 一緒に使えない薬は入れない
@@ -15555,17 +15563,17 @@ function _vfEcHTML() {
     <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:6px;"><b style="font-size:13px;margin-right:4px;">下痢の原因をしぼる</b>
       ${d != null ? badge(`生後${d}日`, true) : ''}${badge(tbl ? `体温：${E(tbl)}` : '体温：まだ（上で選ぶ）', !!tbl)}</div>
     ${d == null ? `<div style="font-size:11px;color:var(--muted);margin-bottom:4px;">生年月日がわからないので、日齢を選んでください</div><div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px;">${VF_AGE.map(([k, t]) => chip(ab === k, `vfAge('${k}')`, t)).join('')}</div>` : ''}
-    <div style="font-size:11px;color:var(--warn);margin-bottom:6px;">※ ここで出るのは「可能性がある原因」です。確定ではありません。確定には獣医さんの診察・便の検査が必要です。</div>
+    <div class="vf-exp" style="font-size:11px;color:var(--warn);margin-bottom:6px;">※ ここで出るのは「可能性がある原因」です。確定ではありません。確定には獣医さんの診察・便の検査が必要です。</div>
     ${ab && VF_AGE_HINT[ab] ? `<div style="font-size:11px;color:var(--info);margin-bottom:6px;">💡 この日齢で多い原因：${E(VF_AGE_HINT[ab])}</div>` : ''}
-    <details style="margin-bottom:6px;"><summary style="font-size:11px;color:var(--muted);cursor:pointer;padding:2px 0;">下痢の原因ごとの、起こりやすい日齢（目安）</summary>
+    <details class="vf-exp" style="margin-bottom:6px;"><summary style="font-size:11px;color:var(--muted);cursor:pointer;padding:2px 0;">下痢の原因ごとの、起こりやすい日齢（目安）</summary>
       <div style="margin-top:4px;border:1px solid var(--border);border-radius:8px;overflow:hidden;">${VF_GERI_AGE.map(([n, a, lo, hi, f]) => { const bd = { d5: [0, 5], w2: [6, 14], w4: [15, 28], m1: [29, 9999] }[ab]; const hit = d != null ? (d >= lo && d <= hi) : bd ? (bd[0] <= hi && bd[1] >= lo) : false;
         return `<div style="padding:6px 8px;font-size:12px;border-top:1px solid var(--border);${hit ? 'background:#0d2a1a;' : ''}"><div style="display:flex;flex-wrap:wrap;gap:2px 10px;"><b style="color:${hit ? 'var(--accent)' : 'var(--text)'};">${hit ? '▶ ' : ''}${E(n)}</b><span>${E(a)}</span></div><div style="font-size:11px;color:var(--muted);margin-top:1px;">${E(f)}</div></div>`; }).join('')}</div>
       <div style="font-size:10px;color:var(--muted);margin-top:3px;">▶ がこの子牛の日齢に当てはまるもの。日齢はあくまで目安で、重なることもあります。</div></details>
     ${rows}
-    ${rankH}${out || (rankH ? '' : `<div style="font-size:11px;color:var(--muted);margin-top:6px;">当てはまる症状を押すと、疑われる原因と推奨の薬が出ます。</div>`)}
+    ${rankH}${out || (rankH ? '' : `<div class="vf-exp" style="font-size:11px;color:var(--muted);margin-top:6px;">当てはまる症状を押すと、疑われる原因と推奨の薬が出ます。</div>`)}
   </div>
   <div style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px;background:var(--bg3);">
-    <div><div style="font-size:13px;padding:2px 0;"><b>重症度（点滴がいるか）</b><span style="font-size:11px;color:var(--muted);margin-left:6px;">原因とは別に、脱水とアシドーシスの重さを見ます</span></div>
+    <div><div style="font-size:13px;padding:2px 0;"><b>重症度（点滴がいるか）</b><span class="vf-exp" style="font-size:11px;color:var(--muted);margin-left:6px;">原因とは別に、脱水とアシドーシスの重さを見ます</span></div>
     ${VF_SEV.map(g => `<div style="display:grid;grid-template-columns:92px 1fr;gap:6px;align-items:start;padding:6px 0;border-top:1px solid var(--border);"><div style="font-size:11px;color:var(--muted);font-weight:700;padding-top:8px;">${E(g.l)}</div><div>${g.help ? `<div style="font-size:11px;color:var(--muted);margin-bottom:4px;">${E(g.help)}</div>` : ''}<div style="display:flex;flex-wrap:wrap;gap:5px;">${g.k.map(([k, t]) => sc(_vfS(k), k, t)).join('')}</div></div></div>`).join('')}
     ${(() => { const r = _vfSevRes(); if (!r) return ''; const DH = ['', '軽い（5%くらいまで）', '中くらい（6〜8%）', '重い（8%以上）'][r.dh], AC = ['', 'ほとんどない', '中くらい', '重い'][r.ac];
       const msg = r.lv >= 3 ? '🚨 口から飲ませる電解質では足りないことが多いです。すぐ獣医さんに連絡してください（点滴）。' + (r.low ? '体温が低いので、保温もすぐに。' : '') : r.lv === 2 ? '電解質を飲ませてください（ミルクとは時間をずらす）。半日たっても吸う力が戻らない・立てないときは獣医さんへ。' : '電解質を飲ませながら、ミルクは続けてください。';
@@ -15584,7 +15592,7 @@ function _vfChipsHTML() {
 }
 function _vfPatHTML() {
   const F = _vfF, E = _stEsc, z = VF_DZ.find(x => x.id === F.dz); if (!z || !z.pats || _vfSrcFarm(z)) return '';
-  const why = z.id === 'pneu' ? `<div style="font-size:12px;color:var(--muted);margin-top:6px;">${F.patUser ? '（自分で選んだタブです。<button type="button" class="st-act" style="font-size:11px;" onclick="_vfSnap();_vfF.patUser=false;_vfF.sel={};_vfBuild();renderFarmVet()">記録から自動で選ぶ</button>）' : `自動で選びました：${E(_vfPneuAutoWhy())}`}</div>` : '';
+  const why = z.id === 'pneu' ? `<div class="vf-exp" style="font-size:12px;color:var(--muted);margin-top:6px;">${F.patUser ? '（自分で選んだタブです。<button type="button" class="st-act" style="font-size:11px;" onclick="_vfSnap();_vfF.patUser=false;_vfF.sel={};_vfBuild();renderFarmVet()">記録から自動で選ぶ</button>）' : `自動で選びました：${E(_vfPneuAutoWhy())}`}</div>` : '';
   return why ? `<div>${_vfPatHTML0(z)}${why}</div>` : _vfPatHTML0(z);
 }
 function _vfPatHTML0(z) {
@@ -15678,8 +15686,8 @@ function _vfMedsHTML() {
     h += `<div style="display:flex;border:1px solid var(--border);border-radius:10px;overflow:hidden;">${b(on, 'farm', '🏠 ' + E(_vfFarmLabel()))}<span style="width:1px;background:var(--border);"></span>${b(!on, 'clinic', '🩺 小原家畜診療所の治療パターン')}</div><div style="font-size:11px;color:var(--muted);margin:3px 0 8px;text-align:right;">★＝最初に開く方（☆を押すと変わります）</div>`;
   } else if (!_mp && z && ((z.g || []).length || z.pats)) h += `<div style="font-size:11px;color:var(--muted);margin-bottom:6px;">🩺 小原家畜診療所の治療パターン</div>`;
   if (!_mp && z && F.kubun === '治療') { const ph = _vfPatHTML(); if (ph) h += `<div style="margin:-4px 0 10px;">${ph}</div>`; }   // ★ 12/02：①②のパターンは、どちらの薬を使うか選んだすぐ下に
-  if (z && z.id === 'geri' && _vfCrSuspect()) h += `<details style="font-size:12px;color:var(--info);border:1px solid var(--info);border-radius:9px;padding:7px 10px;margin:4px 0 8px;"><summary style="cursor:pointer;font-weight:700;">💡 クリプトが疑われるときの粉薬（押すと開く）</summary><div style="margin-top:4px;line-height:1.6;color:var(--text);">クリプトには抗菌剤は注射しても飲ませても効きません。木酢と炭素末の混合剤（ネッカリッチ）10g・生菌剤（コラムでは宮入菌末）10g・ビオエンチ10gを練って（団子状にして）、1日3回飲ませると有効とされています。代用乳に混ぜるより、哺乳後に飲ませた方が効きます。多くは3日以内に便が良くなりますが、虚弱子牛では効きにくいです。<br>予防：代用乳2Lにネッカリッチ10g。<div style="font-size:10.5px;color:var(--muted);margin-top:3px;">${_stEsc('（出典：小岩政照「子牛のクリプトスポリジウム下痢症 ― 炭素末による予防が大切」Sire 小岩先生コラム第5回）')}</div></div></details>`;   // ★ 版0398
-  if (z && z.id === 'geri') { const G0 = _vfGroups(z, F), S0 = F.sel || {}; G0.forEach(g => { if (g.t === 'note' && g.top && _vfWhen(G0, g, S0)) h += `<div style="font-size:12px;color:var(--warn);border:1px solid var(--warn);border-radius:9px;padding:8px 10px;margin:4px 0 8px;">${E(g.text)}</div>`; }); h += _vfEcHTML(); if (G0.some(g => g.t === 'opt' && _vfIsPowder(g.n))) { const pw = _vfPowOn(); h += `<div onclick="vfPow()" style="display:flex;align-items:center;gap:8px;cursor:pointer;border:1px solid ${pw ? 'var(--accent)' : 'var(--border)'};border-radius:10px;padding:9px 10px;margin:4px 0 8px;background:${pw ? '#0d2a1a' : 'var(--bg3)'};"><span style="flex:0 0 22px;height:22px;border-radius:6px;border:2px solid ${pw ? 'var(--accent)' : 'var(--border)'};background:${pw ? 'var(--accent)' : 'transparent'};color:#000;font-weight:900;text-align:center;line-height:18px;">${pw ? '✓' : ''}</span><div><b style="font-size:14px;">粉薬（下痢止め・整腸剤）も使う</b><div style="font-size:11px;color:var(--muted);">ビオエンチ・ビスキノン末・ビーオースリー・ネッカリッチなど。押すと下に出ます</div></div></div>`; } }
+  if (z && z.id === 'geri' && _vfCrSuspect()) h += `<details class="vf-exp" style="font-size:12px;color:var(--info);border:1px solid var(--info);border-radius:9px;padding:7px 10px;margin:4px 0 8px;"><summary style="cursor:pointer;font-weight:700;">💡 クリプトが疑われるときの粉薬（押すと開く）</summary><div style="margin-top:4px;line-height:1.6;color:var(--text);">クリプトには抗菌剤は注射しても飲ませても効きません。木酢と炭素末の混合剤（ネッカリッチ）10g・生菌剤（コラムでは宮入菌末）10g・ビオエンチ10gを練って（団子状にして）、1日3回飲ませると有効とされています。代用乳に混ぜるより、哺乳後に飲ませた方が効きます。多くは3日以内に便が良くなりますが、虚弱子牛では効きにくいです。<br>予防：代用乳2Lにネッカリッチ10g。<div style="font-size:10.5px;color:var(--muted);margin-top:3px;">${_stEsc('（出典：小岩政照「子牛のクリプトスポリジウム下痢症 ― 炭素末による予防が大切」Sire 小岩先生コラム第5回）')}</div></div></details>`;   // ★ 版0398
+  if (z && z.id === 'geri') { const G0 = _vfGroups(z, F), S0 = F.sel || {}; G0.forEach(g => { if (g.t === 'note' && g.top && _vfWhen(G0, g, S0)) h += `<div class="${/^(⛔|⚠)/.test(g.text || '') ? '' : 'vf-exp'}" style="font-size:12px;color:var(--warn);border:1px solid var(--warn);border-radius:9px;padding:8px 10px;margin:4px 0 8px;">${E(g.text)}</div>`; });   /* ★ 版0399：説明をたたむと、⛔・⚠ 以外の説明（🩺 小原家畜診療所より… など）はしまう */ h += _vfEcHTML(); if (G0.some(g => g.t === 'opt' && _vfIsPowder(g.n))) { const pw = _vfPowOn(); h += `<div onclick="vfPow()" style="display:flex;align-items:center;gap:8px;cursor:pointer;border:1px solid ${pw ? 'var(--accent)' : 'var(--border)'};border-radius:10px;padding:9px 10px;margin:4px 0 8px;background:${pw ? '#0d2a1a' : 'var(--bg3)'};"><span style="flex:0 0 22px;height:22px;border-radius:6px;border:2px solid ${pw ? 'var(--accent)' : 'var(--border)'};background:${pw ? 'var(--accent)' : 'transparent'};color:#000;font-weight:900;text-align:center;line-height:18px;">${pw ? '✓' : ''}</span><div><b style="font-size:14px;">粉薬（下痢止め・整腸剤）も使う</b><div class="vf-exp" style="font-size:11px;color:var(--muted);">ビオエンチ・ビスキノン末・ビーオースリー・ネッカリッチなど。押すと下に出ます</div></div></div>`; } }
   if (z && !_mp) {
     const G = _vfGroups(z, F), S = F.sel || {};
     const _body = (g, i) => {
@@ -15689,7 +15697,7 @@ function _vfMedsHTML() {
         const AMP = [g.a, g.b].find(_vfAgeOver) || '', ao = !!AMP;
         let v = S[i] || (g.abx && (_vfCrSuspect() || _vfViSuspect() || _vfNuSuspect()) ? 'x' : pk && pk.n === g.b ? 'b' : 'a');
         if (ao && v !== 'x') v = g.a === AMP ? 'b' : 'a';
-        h += `<div style="font-size:11px;color:var(--muted);margin:6px 0 4px;">${E(g.l)}${ao ? '' : '：どちらか'}<span style="margin-left:6px;">（選んだものをもう一度押すと外せます）</span></div>`;
+        h += `<div style="font-size:11px;color:var(--muted);margin:6px 0 4px;">${E(g.l)}${ao ? '' : '：どちらか'}<span class="vf-exp" style="margin-left:6px;">（選んだものをもう一度押すと外せます）</span></div>`;
         if (pk) h += /^⚠/.test(pk.why) ? `<div style="font-size:12px;color:var(--warn);font-weight:800;margin:0 0 6px;">${E(pk.why)}</div>` : `<div style="font-size:12px;color:var(--info);margin:0 0 6px;">💡 この子牛には <b>${E(_vfDisp(pk.n))}</b> をすすめます：${E(pk.why)}${pk.alt && S[i] == null ? `<div style="margin-top:4px;padding:5px 8px;border:1px dashed var(--info);border-radius:8px;color:var(--text);">💭 ${E(pk.alt)}</div>` : ''}</div>`;
         const ampNo = `<div style="font-size:12px;color:var(--muted);border:1px dashed var(--border);border-radius:8px;padding:7px 10px;margin-bottom:8px;">⛔ ${E(_vfDisp(AMP))}：生後${VF_AGE_MAX[AMP] || ''}か月を超えたので使えません（説明書）</div>`;
         h += ao && g.a === AMP ? ampNo : _vfCard({ gi: i, sv: 'a', n: g.a, d: g.ad, kr: g.akr, lab: g.al, idx: v === 'a' ? itemIdx(i) : null, js: `vfSel(${i},'${v === 'a' ? 'x' : 'a'}')` });
@@ -15698,11 +15706,11 @@ function _vfMedsHTML() {
         const x = _vfData().drugs[Object.keys(_vfData().drugs || {}).find(k => (_vfData().drugs[k] || {}).name === g.n)] || null;
         h += `<div style="font-size:12px;color:var(--warn);border:1px solid var(--warn);border-radius:9px;padding:8px 10px;margin:6px 0 8px;font-weight:700;">⚠ ${E(g.l || '')}：${E(_vfDisp(g.n))} が${!x ? '薬品のリストから消されている' : x.hidden ? '薬品のリストで「かくす」になっている' : '「この病名で出す薬を変える」で外されている'}ので、ここに出せません。<button type="button" class="st-act" style="margin-left:6px;" onclick="vfRestoreDrug('${g.n.replace(/'/g, "\\'")}')">${E(_vfDisp(g.n))}を出す</button></div>`;
       } else if (g.t === 'note') {
-        if (g.plan) h += `<details style="font-size:12px;line-height:1.6;margin:-6px 0 12px;"${_vfPlanOpen ? ' open' : ''} ontoggle="_vfPlanOpen=this.open"><summary style="cursor:pointer;color:var(--info);">かぜの作戦と薬の選び方（押すと開きます）</summary><div style="white-space:pre-line;margin-top:6px;">${E(VF_PNEU_PLAN.replace(/^🩺 小原家畜診療所のかぜの作戦\n/, ''))}</div><div style="margin-top:6px;color:var(--info);">${E(VF_PNEU_WHY)}</div><div style="white-space:pre-line;margin-top:8px;border-top:1px solid var(--border);padding-top:6px;">${E(VF_PNEU_GUIDE)}</div></details>`;
-        else if (!g.top && _vfWhen(G, g, S)) h += g.text.length > 70 && !g.full ? `<details style="font-size:12px;color:var(--info);margin:4px 0 8px;"><summary style="cursor:pointer;">💡 ${E(g.text.replace(/^🩺 /, '').slice(0, 24))}…（押すと開く）</summary><div style="margin-top:3px;">${E(g.text)}</div></details>` : `<div style="font-size:12px;color:var(--info);margin:4px 0 8px;">💡 ${E(g.text)}${(g.back || []).length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:5px;">${g.back.map(n => `<button type="button" class="st-act" style="font-size:12px;padding:4px 10px;" onclick="vfOutSet('${_vfJs(n)}','back')">${E(_vfDisp(n))}がある（元に戻す）</button>`).join('')}</div>` : ''}</div>`;
+        if (g.plan) h += `<details class="vf-exp" style="font-size:12px;line-height:1.6;margin:-6px 0 12px;"${_vfPlanOpen ? ' open' : ''} ontoggle="_vfPlanOpen=this.open"><summary style="cursor:pointer;color:var(--info);">かぜの作戦と薬の選び方（押すと開きます）</summary><div style="white-space:pre-line;margin-top:6px;">${E(VF_PNEU_PLAN.replace(/^🩺 小原家畜診療所のかぜの作戦\n/, ''))}</div><div style="margin-top:6px;color:var(--info);">${E(VF_PNEU_WHY)}</div><div style="white-space:pre-line;margin-top:8px;border-top:1px solid var(--border);padding-top:6px;">${E(VF_PNEU_GUIDE)}</div></details>`;
+        else if (!g.top && _vfWhen(G, g, S)) h += (/^(⛔|⚠)/.test(g.text || '') ? '' : '<div class="vf-exp">') + (g.text.length > 70 && !g.full ? `<details style="font-size:12px;color:var(--info);margin:4px 0 8px;"><summary style="cursor:pointer;">💡 ${E(g.text.replace(/^🩺 /, '').slice(0, 24))}…（押すと開く）</summary><div style="margin-top:3px;">${E(g.text)}</div></details>` : `<div style="font-size:12px;color:var(--info);margin:4px 0 8px;">💡 ${E(g.text)}${(g.back || []).length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:5px;">${g.back.map(n => `<button type="button" class="st-act" style="font-size:12px;padding:4px 10px;" onclick="vfOutSet('${_vfJs(n)}','back')">${E(_vfDisp(n))}がある（元に戻す）</button>`).join('')}</div>` : ''}</div>`) + (/^(⛔|⚠)/.test(g.text || '') ? '' : '</div>');
       } else if (g.t === 'pick') {
         if (!_vfWhen(G, g, S)) return;
-        h += `<div style="font-size:11px;color:var(--muted);margin:6px 0 4px;">${E(g.l)}<span style="margin-left:6px;">（選んだものをもう一度押すと外せます）</span></div>`;
+        h += `<div style="font-size:11px;color:var(--muted);margin:6px 0 4px;">${E(g.l)}<span class="vf-exp" style="margin-left:6px;">（選んだものをもう一度押すと外せます）</span></div>`;
         const sp = S[i] == null ? _vfSubPick(G, g, S) : null, pv = S[i] == null ? (sp ? sp.j : g.def) : S[i];
         { const sp2 = _vfSubPick(G, g, S); if (sp2) h += `<div style="font-size:12px;color:var(--info);margin:0 0 6px;">💡 この子牛には <b>${E(_vfDisp(g.o[sp2.j]))}</b> をすすめます：${E(sp2.why)}${sp2.alt && S[i] == null ? `<div style="margin-top:4px;padding:5px 8px;border:1px dashed var(--info);border-radius:8px;color:var(--text);">⏱ ${E(sp2.alt)}</div>` : ''}</div>`; }   /* ★ 12/03：熱なしはドラクシン。休薬を短くしたいならKPもあり、と目に見える形で */
         g.o.forEach((n, j) => { h += _vfCard({ gi: i, sv: j, n, d: (g.od || {})[n], idx: pv === j ? itemIdxN(i, n) : null, js: `vfSel(${i},${pv === j ? "'x'" : j})` }); });
@@ -15720,7 +15728,7 @@ function _vfMedsHTML() {
         const why = avoid && abxOn ? `${_vfDisp(g.n)}は、抗生剤と一緒に使うのは避けることになっています（生きた菌が抗生剤で死んでしまうため）。今は抗生剤（${_vfAbxNames()}）が入っています。` : !whenOk ? (ws.includes('cocci') ? 'コクシジウムが疑われるときは、ふつうは使いません。' : ws.includes('noabx') ? '抗生剤を使うときは、ふつうは使いません。' : '今の選び方では、ふつうは使いません。') : '';
         const cr = _vfCrSuspect(), isCrKit = /ネッカリッチ|ビオエンチ/.test(g.n) || /生菌|宮入/.test([g.n, (VF_DRUGS[g.n] || {}).ds].join(' '));   // ★ 版0398：クリプトが疑われるときは、ネッカリッチ＋生菌剤＋ビオエンチ（小岩先生コラム）
         const rec = _vfIsPowder(g.n) && /下痢|整腸|生菌|炭/.test([g.l, (VF_DRUGS[g.n] || {}).ds].join(' ')) ? (cr ? isCrKit : abxOn ? !avoid : avoid) : false;
-        const lab = (rec ? (cr ? '👍 おすすめ（クリプト疑い：ネッカリッチ＋生菌剤＋ビオエンチ）　' : abxOn ? '👍 おすすめ（細菌性の下痢：抗生剤と一緒でよい）　' : '👍 おすすめ（抗生剤を使わない下痢：整腸）　') : '') + (g.mine ? '' : (g.l || ''));
+        const lab = (rec ? (cr ? '👍 おすすめ（クリプト疑い：ネッカリッチ＋生菌剤＋ビオエンチ）　' : abxOn ? '👍 おすすめ（抗生剤を使う下痢：抗生剤と一緒でよい粉薬）　' : '👍 おすすめ（抗生剤を使わない下痢：整腸）　') : '') + (g.mine ? '' : (g.l || ''));
         h += _vfCard({ gi: i, sv: true, n: g.n, d: g.d, q: g.q, kr: g.kr, lab, mine: g.mine, idx: on ? itemIdx(i) : null, js: !on && why ? `vfSelAsk(${i},'${encodeURIComponent(why).replace(/'/g, '%27')}')` : `vfSel(${i},${!on})` });
       }
     };
@@ -15754,9 +15762,9 @@ function _vfMedsHTML() {
 function _vfWdSummary() {
   const F = _vfF, d = _vfData(); let best = '', nm = '';
   const cau = _vfCaution(_vfItemNames(F.items)), clash = _vfFirstClash(F.items);
-  const okd = _vfClinic() && F.clashOk ? Object.keys(F.clashOk).filter(r => { const N = _vfItemNames(F.items); return N.some(n => r.includes(_vfDisp(n))); }) : [];
+  const okd = F.clashOk ? Object.keys(F.clashOk).filter(r => { const N = _vfItemNames(F.items); return N.some(n => r.includes(_vfDisp(n))); }) : [];
   const unk = (F.items || []).map(it => d.drugs[it.drugId]).filter(x => x && (x.wdUnknown || ((VF_DRUGS[x.name] || {}).vetWd && !(+x.wdMeat > 0)))).map(x => x.name);
-  const pre = (unk.length ? `<div style="border-radius:10px;border:1px solid var(--warn);padding:8px 11px;font-size:12px;margin:4px 0 8px;color:var(--warn);">⚠ ${_stEsc(unk.join('・'))} は休薬日数がまだ入っていません。出荷の前に説明書で確かめてください。</div>` : '') + (clash ? `<div style="border-radius:10px;background:#3a0d0d;border:1px solid #ef4444;padding:9px 11px;font-size:13px;margin:4px 0 8px;">⛔ ${_stEsc(clash)}<br>どちらかを外してください。</div>` : '') + (okd.length ? `<div style="border-radius:10px;border:1px solid var(--warn);padding:8px 11px;font-size:12px;margin:4px 0 8px;color:var(--warn);">⚠ 獣医師の判断で一緒に使います：${okd.map(r => _stEsc(r.split('。')[0])).join('／')}</div>` : '') + (cau ? `<div style="border-radius:10px;border:1px solid var(--warn);padding:8px 11px;font-size:12px;margin:4px 0 8px;color:var(--warn);">⚠ ${_stEsc(cau)}</div>` : '');
+  const pre = (unk.length ? `<div style="border-radius:10px;border:1px solid var(--warn);padding:8px 11px;font-size:12px;margin:4px 0 8px;color:var(--warn);">⚠ ${_stEsc(unk.join('・'))} は休薬日数がまだ入っていません。出荷の前に説明書で確かめてください。</div>` : '') + (clash ? `<div style="border-radius:10px;background:#3a0d0d;border:1px solid #ef4444;padding:9px 11px;font-size:13px;margin:4px 0 8px;">⛔ ${_stEsc(clash)}<br>どちらかを外してください。</div>` : '') + (okd.length ? `<div style="border-radius:10px;border:1px solid var(--warn);padding:8px 11px;font-size:12px;margin:4px 0 8px;color:var(--warn);">⚠ ${_vfClinic() ? '獣医師の判断で' : '確認したうえで'}一緒に使います：${okd.map(r => _stEsc(r.split('。')[0])).join('／')}</div>` : '') + (cau ? `<div style="border-radius:10px;border:1px solid var(--warn);padding:8px 11px;font-size:12px;margin:4px 0 8px;color:var(--warn);">⚠ ${_stEsc(cau)}</div>` : '');
   (F.items || []).forEach(it => { const x = d.drugs[it.drugId]; if (!x) return; const wd = +x.wdMeat || 0; if (!(wd > 0) || !F.date) return; const e = addDays(F.date, (+it.days || 1) - 1 + wd); if (e > best) { best = e; nm = x.name; } });
   return pre + (best ? `<div style="border-radius:10px;background:#3d2800;border:1px solid var(--warn);padding:9px 11px;font-size:14px;margin:4px 0 8px;">⚠ 出荷できないのは <b>${fmtDate(best)}</b> まで <span style="font-size:11px;color:var(--muted);">（いちばん長い薬：${_stEsc(_vfDisp(nm))}）</span></div>` : '') + _vfShipClashHTML();
 }
@@ -43193,7 +43201,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120398';
+const APP_BUILD = '2026120402';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
