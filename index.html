@@ -3492,7 +3492,8 @@ function jumpToDamRanking(cowId, cowName, _retry){
       if(!cards.length) cards=[...document.querySelectorAll('[id^="rcard-"]')];
       const q=(cowName||'').trim();
       let hit=cards.find(c=>c.dataset.tag===cowId)
-            || cards.find(c=>(c.dataset.dam||'')===q);
+            || cards.find(c=>(c.dataset.dam||'')===q)
+            || cards.find(c=>_damKey(c.dataset.dam)===_damKey(q));   // ★ 版0407：☆ の有無などのゆれでも見つける
       if(!hit){
         // ★ 2026/11/29：出荷したけど枝肉成績がまだの子がいれば、そう言って入れられるようにする
         const T = (typeof window.nuiFatTodoOf === 'function') ? window.nuiFatTodoOf(cowId, q) : [];
@@ -7764,16 +7765,16 @@ function cowOffspringHTML(cow, name, compact){
   // 同名別牛（他農家の同名牛）が混ざらないよう、農家＝小原 かつ 母の父が一致するものだけ拾う。
   const cowName=(name||cow.name||'').trim();
   const cowId=(cow.id||'').trim();
-  const myMSire = normalizeSireName((cow.maternalSire||'').trim());   // この母牛の「母の父」
+  const myMSire = _pedKey(cow.maternalSire);   // この母牛の「母の父」（★ 版0407：漢数字・ハイフンのゆれをそろえて比べる）
   const recs=fatteningRecords.filter(r=>{
     const dam=String(r.dam||'').trim();
-    if(!cowName || dam!==cowName) return false;
+    if(!cowName || _damKey(dam)!==_damKey(cowName)) return false;   // ★ 版0407：☆ の有無・全角半角のちがいで外さない
     // 農家：小原（自分）の産子のみ。farmer空も自分の分として許容
     const f=(r.farmer||'').trim();
     if(f && !_ownFarmer(f)) return false;
     // 母の父が分かっている場合は一致必須（同名別牛の切り分け）
     if(myMSire){
-      const recMSire=normalizeSireName((r.grandsire||'').trim());
+      const recMSire=_pedKey(r.grandsire);
       if(recMSire && recMSire!==myMSire) return false;
     }
     return true;
@@ -33241,6 +33242,15 @@ function fixLotEmbryoCollision() {
    前は名前を文字どおりに比べていたので、同じ人の成績が「別の農家」に分かれ、母牛別で子の数が少なく出たり、「うちの牛」の絞り込みで一部が消えたりしていた。
    ・自分の牧場の名前（FARM.owner）と空白を除いて同じなら、FARM.owner の書き方にする
    ・ほかの人は、いちばん多く使われている書き方にそろえる（どの端末でも同じ結果になるように、数→文字の順で決める） */
+/* ★ 版0407：血統名・母牛名の「表記ゆれ」をそろえた比べ用の名前（表示はそのまま）
+   ・第十六光重 と 第16光重、第二弦光 と 第2弦光（漢数字と数字）
+   ・玉君ETI-2 と 玉君ETI2 と 玉君ＥＴＩ２（ハイフン・全角）
+   ・しげたま☆ と しげたま（☆・★の印）
+   前はこれらを別の牛として分けていたので、母牛別で同じ母牛が2枚以上に分かれ、子の数が少なく出ていた */
+const _KNUM = { '〇': 0, '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9 };
+function _kanjiNum(t) { if (!/[十百]/.test(t)) return t.split('').map(c => _KNUM[c]).join(''); let n = 0, cur = 0; for (const c of t) { if (c in _KNUM) cur = _KNUM[c]; else if (c === '十') { n += (cur || 1) * 10; cur = 0; } else if (c === '百') { n += (cur || 1) * 100; cur = 0; } } return String(n + cur); }
+function _pedKey(s) { s = normalizeSireName(String(s || '').trim()) || ''; return s.replace(/[-‐‑–−－]/g, '').replace(/[〇一二三四五六七八九十百]+/g, _kanjiNum).replace(/\s/g, ''); }
+function _damKey(s) { return String(s || '').normalize('NFKC').replace(/[☆★\s]/g, ''); }
 function _fatFarmerKey(f) { return String(f || '').replace(/[\s\u3000]/g, ''); }
 function normFatFarmers(persist) {
   if (typeof fatteningRecords === 'undefined' || !Array.isArray(fatteningRecords)) return false;
@@ -40562,16 +40572,17 @@ function renderFattening() {
     let k = r[groupKey] || '不明';
     if (groupKey==='sire') k = normalizeSireName(k) || '不明';   // 表記ゆれを吸収
     if (groupKey==='dam') {
-      const name = (r.dam||'不明').trim();
+      const name0 = (r.dam||'不明').trim(), name = _damKey(name0) || '不明';   // ★ 版0407：比べるのは表記ゆれをそろえた名前
       const farmer = _fatFarmerKey(r.farmer);   // ★ 版0406：空白のちがいで別の牛にしない
-      const msire = normalizeSireName((r.grandsire||'').trim());       // 母の父
-      const mgsire = normalizeSireName((r.greatgrandsire||'').trim()); // 母の祖父
+      const msire = _pedKey(r.grandsire);       // 母の父（★ 版0407：漢数字・ハイフンのゆれをそろえて比べる）
+      const mgsire = _pedKey(r.greatgrandsire); // 母の祖父
       if (r.breed === '黒毛') {
         // 黒毛は自分の牛だけなので、同名なら同じ牛として統合する
         // （データ形式によって母の祖父が入らないため、系統でグループを分けない）
         k = [name, farmer].join('|');
-        if (!groupMeta[k]) groupMeta[k] = { name, farmer, msire, mgsire };
+        if (!groupMeta[k]) groupMeta[k] = { name, farmer, msire, mgsire, disp: name0 };
         else {
+          if (/[☆★]/.test(groupMeta[k].disp || '') && !/[☆★]/.test(name0)) groupMeta[k].disp = name0;
           // 系統は分かっている記録の値を採用（空欄のレコードで上書きしない）
           if (!groupMeta[k].msire && msire) groupMeta[k].msire = msire;
           if (!groupMeta[k].mgsire && mgsire) groupMeta[k].mgsire = mgsire;
@@ -40579,7 +40590,8 @@ function renderFattening() {
       } else {
         // 褐毛は他農家のデータも混ざるため、同名でも「農家・母の父・母の祖父」が違えば別の牛として分ける
         k = [name, farmer, msire, mgsire].join('|');
-        if (!groupMeta[k]) groupMeta[k] = { name, farmer, msire, mgsire };
+        if (!groupMeta[k]) groupMeta[k] = { name, farmer, msire, mgsire, disp: name0 };
+        else if (/[☆★]/.test(groupMeta[k].disp || '') && !/[☆★]/.test(name0)) groupMeta[k].disp = name0;   // 表示は ☆ の付かない書き方を優先（牛の名前と合わせるため）
       }
     }
     if (!map[k]) map[k] = [];
@@ -40603,11 +40615,11 @@ function renderFattening() {
     Object.keys(map).forEach(k => { const m = groupMeta[k]; if (!m || !map[k] || (m.msire && m.mgsire)) return;
       const cand = Object.keys(map).filter(k2 => k2 !== k && groupMeta[k2] && groupMeta[k2].name === m.name && groupMeta[k2].farmer === m.farmer
         && (!m.msire || groupMeta[k2].msire === m.msire) && (!m.mgsire || groupMeta[k2].mgsire === m.mgsire) && (groupMeta[k2].msire || groupMeta[k2].mgsire));
-      if (cand.length !== 1) return; map[cand[0]].push(...map[k]); delete map[k]; delete groupMeta[k]; });
+      if (cand.length !== 1) return; map[cand[0]].push(...map[k]); const M2 = groupMeta[cand[0]]; if (/[☆★]/.test(M2.disp || '') && !/[☆★]/.test(m.disp || '')) M2.disp = m.disp; delete map[k]; delete groupMeta[k]; });
   }
   let groups = Object.entries(map).map(([gkey, rs]) => {
     const meta = groupMeta[gkey];
-    const name = meta ? meta.name : gkey;   // 母牛別は表示名を素の母牛名にする（キーは農家＋血統で分離済み）
+    const name = meta ? (meta.disp || meta.name) : gkey;   // 母牛別は表示名を素の母牛名にする（キーは農家＋血統で分離済み）
     const farmers = [...new Set(rs.map(r=>r.farmer).filter(Boolean))];
     const bmsList = rs.filter(r=>r.bms!==null).map(r=>r.bms);
     const wList = rs.filter(r=>r.weight!==null).map(r=>r.weight);
@@ -43246,7 +43258,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120406';
+const APP_BUILD = '2026120407';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
