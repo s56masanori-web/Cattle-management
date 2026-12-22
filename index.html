@@ -13312,6 +13312,7 @@ function vtEdit(id) {
     what: t.complaint || '', items: (t.drugs || []).map(g => ({ drugId: g.drugId, qty: String(g.qty || ''), man: true, ...(g.days ? { days: g.days } : {}) })),
     vtLarge: large, vtCode: t.diseaseCode || '', vtFreeFind: true, vtFind: t.findings || '', vtP: t.pulse || '', vtR: t.resp || '', vtRin: t.complaint || '', vtOut: /^\d+$/.test(String(t.outcome || '')) ? String(t.outcome) : '', vtOutD: t.outcomeDate || '',
     vtOki: ((t.okiGusuri || {}).drugs || []).map(o => ({ drugId: o.drugId, qty: String(o.qty), box: !!o.boxMode })), vtOkc: (t.okiGusuri || {}).count || '' });
+  _vfOkExisting();
   document.getElementById('vt-modal')?.remove(); renderFarmVet();
   setTimeout(() => { const b = document.getElementById('farm-vet'); if (b) b.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50);
 }
@@ -14893,11 +14894,11 @@ function _vfGKey(g) { return String(g.l || '') + '|' + (g.t === 'pair' ? [g.a, g
 function vfDzDef(k, n) { const F = _vfF; if (!F.dz) return; const c = _vfDzC(F.dz); if (n) c.def[k] = n; else delete c.def[k]; _vfDzCSave(F.dz, c); }
 // mode：薬の名前 → 'on'（いつも入れる）／'1'〜'3'（同じ番号どうしで、どれか1つ）
 function vfDzMode(name, v) { const F = _vfF; if (!F.dz) return; const c = _vfDzC(F.dz); if (v) c.mode[name] = v; else delete c.mode[name]; _vfDzCSave(F.dz, c); }
-function _vfDzCSave(id, c) { const all = Object.assign({}, (_vfData().meta || {}).dzCustom || {}); const md = {}; Object.keys(c.mode || {}).forEach(k => { if (c.mode[k]) md[k] = c.mode[k]; }); all[id] = { hide: [...new Set(c.hide)], add: [...new Set(c.add)], mode: md, def: c.def || {} }; _vfSnap(); if (_vfWrite({ 'meta/dzCustom': all })) { _vfF.sel = {}; _vfBuild(); renderFarmVet(); } }
+function _vfDzCSave(id, c) { const md = {}; Object.keys(c.mode || {}).forEach(k => { if (c.mode[k]) md[k] = c.mode[k]; }); _vfSnap(); if (_vfWrite({ ['meta/dzCustom/' + id]: { hide: [...new Set(c.hide)], add: [...new Set(c.add)], mode: md, def: c.def || {} } })) { _vfF.sel = {}; _vfBuild(); renderFarmVet(); } }   // ★ 版0394：病名ごとに書く（前は全部の病名をまとめて上書きしていたので、別のスマホで同時に直すと片方が消えることがあった）
 // ★ 版0391：リストを初期（はじめからの治療パターン）に戻す。足した薬・外した薬・はじめから入れるの設定を消す
 async function vfDzReset() { const F = _vfF; if (!F.dz) return; const z = VF_DZ.find(x => x.id === F.dz);
   if (!(await appConfirm(`「${z ? z.label : F.dz}」の薬のリストを初期に戻しますか？\n足した薬・外した薬・「はじめから入れる」の設定が消えて、最初の状態になります。\n（これまでの治療の記録はそのまま）`, { ok: '初期に戻す', danger: false }))) return;
-  const all = Object.assign({}, (_vfData().meta || {}).dzCustom || {}); delete all[F.dz]; _vfSnap(); if (_vfWrite({ 'meta/dzCustom': all })) { _vfF.sel = {}; _vfBuild(); renderFarmVet(); } }
+  _vfSnap(); if (_vfWrite({ ['meta/dzCustom/' + F.dz]: null })) { _vfF.sel = {}; _vfBuild(); renderFarmVet(); } }
 function _vfDzCustomized(id) { const c = ((_vfData().meta || {}).dzCustom || {})[id]; return !!(c && ((c.hide || []).length || (c.add || []).length || Object.keys(c.mode || {}).length || Object.keys(c.def || {}).length)); }
 function vfDzHide(name, hide) { const F = _vfF; if (!F.dz) return; const c = _vfDzC(F.dz); if (hide) { c.hide.push(name); c.add = c.add.filter(n => n !== name); } else c.hide = c.hide.filter(n => n !== name); _vfDzCSave(F.dz, c); }
 function vfDzAdd(sel) { const F = _vfF; const id = sel && sel.value; if (!F.dz || !id) return; const x = _vfData().drugs[id]; if (!x) return; const c = _vfDzC(F.dz); c.add.push(x.name); c.hide = c.hide.filter(n => n !== x.name); _vfDzCSave(F.dz, c); }
@@ -15054,7 +15055,9 @@ const VF_EQ = [
 function _vfEqOf(name) { return VF_EQ.find(e => e.names.includes(name)) || null; }
 function _vfDisp(name) { const e = _vfEqOf(name); if (e) return e.show; const x = VF_DRUGS[name]; return x && x.al ? `${x.al}（${name}）` : (name || ''); }   // ★ 農家さんになじみのある名前（メタカムなど）
 // ★ 版0385：小原家畜診療所（獣医師）は、一緒に使えない組み合わせでも「それでも追加する」で入れられる。認めた組み合わせは F.clashOk に覚え、その記録の間は止めない
-function _vfClashOk(r) { return !!(r && _vfClinic() && _vfF && (_vfF.clashOk || {})[r]); }
+function _vfClashOk(r) { return !!(r && _vfF && (_vfClinic() || _vfF.editId) && (_vfF.clashOk || {})[r]); }
+// ★ 版0394：前の記録を直すとき、その記録にもともと入っていた組み合わせ（いまの決まりでは止まるもの・今は月齢を超えた薬など）で、保存できなくならないようにする
+function _vfOkExisting() { const F = _vfF; if (!F) return; for (let k = 0; k < 12; k++) { const r = _vfFirstClash(F.items); if (!r) break; F.clashOk = Object.assign({}, F.clashOk || {}, { [r]: true }); } }
 function _vfClash(a, b) { const r = _vfClash0(a, b); if (!r) return ''; return _vfClashOk(r) || _vfClashOk(_vfClash0(b, a)) ? '' : r; }   // 薬の順番が逆でも同じ組み合わせとして見る
 function _vfClash0(a, b) {
   if (!a || !b || a === b) return '';
@@ -16154,7 +16157,7 @@ function vfEditTreat(id) {
     Object.assign(keep, { vet: true, vetName: t.vetName || '', vetWd: t.wdMeatEnd && t.wdMeatEnd !== drugEnd ? t.wdMeatEnd : '', vetDrugs: (t.drugs || []).length ? 'known' : 'unk' });
     if (t.rx && (t.rx.items || []).length) { keep.rx = t.rx.items.map(r => ({ drugId: r.drugId, qty: String(r.qty || ''), days: r.days || 1, per: r.per || 1 })); keep.rxStart = t.rx.start === t.date ? 'today' : 'tm'; }
   }
-  _vfF = _vfBlank(keep); renderFarmVet();
+  _vfF = _vfBlank(keep); _vfOkExisting(); renderFarmVet();
   setTimeout(() => { const b = document.getElementById('farm-vet'); if (b) b.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50);
 }
 async function deleteFarmTreat(id) {
@@ -43161,7 +43164,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120393';
+const APP_BUILD = '2026120394';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
