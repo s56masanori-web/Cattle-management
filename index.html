@@ -5015,6 +5015,7 @@ function initApp() {
   try { fillBlankCalfBreeds(); } catch (e) {}
   try { fixLotEmbryoCollision(); } catch (e) { console.error('fixLotEmbryo', e); }   // ★ 12/13
   try { if (dedupeEtBookRows()) save(); } catch (e) { console.error('dedupeEtBook', e); }   // ★ 12/19
+  try { normFatFarmers(true); } catch (e) { console.error('normFatFarmers', e); }   // ★ 版0406
   try { dedupeFatRecords(); } catch (e) { console.error('dedupeFat', e); }   // ★ 12/12
   try { fixDupFatIds(); } catch (e) {}
   try { if (repairMissingPregTasks()) save(); } catch (e) { console.error('repairPreg', e); }
@@ -33236,6 +33237,21 @@ function fixLotEmbryoCollision() {
 /* ★ 2026/12/12：同じ牛の同じ屠畜日の成績が2つ以上あるとき、1つにまとめる。
    残すのは、金額・単価が正しく入っている方（「¥1・¥841」のように桁が落ちた方は消す）。空いている欄はほかの行から埋める。
    どの端末でも同じ行が残るように、選び方は中身で決める */
+/* ★ 版0406：生産者の名前の空白のちがい（「長島正典」と「長島　正典」など）をそろえる。
+   前は名前を文字どおりに比べていたので、同じ人の成績が「別の農家」に分かれ、母牛別で子の数が少なく出たり、「うちの牛」の絞り込みで一部が消えたりしていた。
+   ・自分の牧場の名前（FARM.owner）と空白を除いて同じなら、FARM.owner の書き方にする
+   ・ほかの人は、いちばん多く使われている書き方にそろえる（どの端末でも同じ結果になるように、数→文字の順で決める） */
+function _fatFarmerKey(f) { return String(f || '').replace(/[\s\u3000]/g, ''); }
+function normFatFarmers(persist) {
+  if (typeof fatteningRecords === 'undefined' || !Array.isArray(fatteningRecords)) return false;
+  const own = String((window.FARM && FARM.owner) || '').trim(), ownK = _fatFarmerKey(own);
+  const cnt = {}; fatteningRecords.forEach(r => { if (!r || !r.farmer) return; const f = String(r.farmer); const k = _fatFarmerKey(f); if (!k) return; (cnt[k] = cnt[k] || {})[f] = (cnt[k][f] || 0) + 1; });
+  const canon = {}; Object.keys(cnt).forEach(k => { const v = cnt[k], forms = Object.keys(v); if (k === ownK && own) { canon[k] = own; return; } if (forms.length < 2) return; canon[k] = forms.sort((a, b) => v[b] - v[a] || a.localeCompare(b))[0]; });
+  let ch = false; fatteningRecords.forEach(r => { if (!r || !r.farmer) return; const c = canon[_fatFarmerKey(r.farmer)]; if (c && r.farmer !== c) { r.farmer = c; ch = true; } });
+  try { if (typeof fatSelectedFarmers !== 'undefined' && fatSelectedFarmers.length) { const m = [...new Set(fatSelectedFarmers.map(f => canon[_fatFarmerKey(f)] || f))]; if (m.join('|') !== fatSelectedFarmers.join('|')) fatSelectedFarmers = m; } } catch (e) {}
+  if (ch) { try { _store.setItem('fatteningRecords', JSON.stringify(fatteningRecords)); } catch (e) {} if (persist) { try { saveFattening(); } catch (e) {} } }
+  return ch;
+}
 function dedupeFatRecords() {
   if (typeof fatteningRecords === 'undefined' || !Array.isArray(fatteningRecords)) return false;
   const G = new Map();
@@ -39016,6 +39032,7 @@ function importFatteningCSV(input) {
         added++;
       }
 
+      try { normFatFarmers(false); } catch (e) {}   // ★ 版0406
       saveFattening();
       updateFatYearFilter();
       renderFattening();
@@ -40418,6 +40435,7 @@ function renderFattening() {
   const summary = document.getElementById('fat-summary');
   if (!list) return;
 
+  try { normFatFarmers(false); } catch (e) {}   // ★ 版0406：同期で古い書き方が戻ってきても、表示の前にそろえる
   let recs = fatteningRecords;
   if (fatSelectedYears.length > 0) recs = recs.filter(r=>fatSelectedYears.includes(r.year));
   if (breedFilter !== 'all') recs = recs.filter(r=>r.breed===breedFilter);
@@ -40545,7 +40563,7 @@ function renderFattening() {
     if (groupKey==='sire') k = normalizeSireName(k) || '不明';   // 表記ゆれを吸収
     if (groupKey==='dam') {
       const name = (r.dam||'不明').trim();
-      const farmer = (r.farmer||'').trim();
+      const farmer = _fatFarmerKey(r.farmer);   // ★ 版0406：空白のちがいで別の牛にしない
       const msire = normalizeSireName((r.grandsire||'').trim());       // 母の父
       const mgsire = normalizeSireName((r.greatgrandsire||'').trim()); // 母の祖父
       if (r.breed === '黒毛') {
@@ -40579,6 +40597,14 @@ function renderFattening() {
   });
   // 各レコードの「性別内での枝重偏差値」（50=その性別の平均、大きいほど性別の中で大きい）
   const wDevOf = r => { if(r.weight==null) return null; const st=SEXW[sexOf(r)].w; return st.sd>0 ? 50+(r.weight-st.m)/st.sd*10 : 50; };
+  /* ★ 版0406：褐毛で、母の父・母の祖父が空欄の成績は、同じ母牛名・同じ生産者の牛が1頭だけなら、その牛に入れる
+     （空欄の行だけ別の牛に分かれて、子の数が少なく出ていた）。候補が2頭以上（同名の別の牛）なら、まちがえないよう分けたまま */
+  if (groupKey==='dam') {
+    Object.keys(map).forEach(k => { const m = groupMeta[k]; if (!m || !map[k] || (m.msire && m.mgsire)) return;
+      const cand = Object.keys(map).filter(k2 => k2 !== k && groupMeta[k2] && groupMeta[k2].name === m.name && groupMeta[k2].farmer === m.farmer
+        && (!m.msire || groupMeta[k2].msire === m.msire) && (!m.mgsire || groupMeta[k2].mgsire === m.mgsire) && (groupMeta[k2].msire || groupMeta[k2].mgsire));
+      if (cand.length !== 1) return; map[cand[0]].push(...map[k]); delete map[k]; delete groupMeta[k]; });
+  }
   let groups = Object.entries(map).map(([gkey, rs]) => {
     const meta = groupMeta[gkey];
     const name = meta ? meta.name : gkey;   // 母牛別は表示名を素の母牛名にする（キーは農家＋血統で分離済み）
@@ -43220,7 +43246,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120405';
+const APP_BUILD = '2026120406';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
