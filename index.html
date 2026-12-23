@@ -644,6 +644,7 @@ html.feat-barnlist .view-seg button{padding:5px 8px;}
 .lf-date-wrap input{background:transparent;border:none;color:var(--text);font-size:13px;text-align:right;padding:0;outline:none;max-width:120px;}
 .lf-date-wrap input:focus{background:rgba(74,222,128,.06);border-radius:6px;padding:2px 6px;}
 /* lf-val内のdate inputも右揃え（iOS Safari対応） */
+input[type=date]{color-scheme:dark;}   /* ★ 版0427：カレンダーのマークが黒くて見えなかった */
 .lf-val input[type=date]{text-align:right;direction:rtl;text-align-last:right;}
 .lf-val input[type=date]::-webkit-datetime-edit{direction:ltr;}
 .lf-clr{background:var(--bg3);border:1px solid var(--border);color:var(--muted);font-size:11px;padding:2px 7px;border-radius:5px;cursor:pointer;flex-shrink:0;}
@@ -35361,7 +35362,8 @@ function openMoveDialog(kind, id, defTo, idx, taskId) {
     </div>
     <div style="font-size:13px;font-weight:700;margin-bottom:4px;">${esc(label)}</div>
     <div style="font-size:11px;color:var(--muted);margin-bottom:10px;">今いる場所：${esc(from || '未記録')}</div>
-    <div class="form-group" style="margin-bottom:10px;"><label>日付</label><input type="date" id="mv-date" value="${esc(cur ? cur.date : today())}"></div>
+    <div class="form-group" style="margin-bottom:10px;"><label>日付</label><input type="date" id="mv-date" value="${esc(cur ? cur.date : today())}" oninput="_mvDayMark()" onchange="_mvDayMark()">
+      <div id="mv-days" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px;">${[['今日', 0], ['昨日', -1], ['おととい', -2]].map(([l, n]) => `<button type="button" class="st-act" data-d="${addDays(today(), n)}" onclick="document.getElementById('mv-date').value=this.dataset.d;_mvDayMark()" style="padding:9px 2px;font-size:13px;">${l}</button>`).join('')}</div></div>
     <div style="font-size:12px;font-weight:700;color:var(--muted);margin-bottom:6px;">移動先</div>
     <div id="mv-dests" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px;">
       ${dests.map(d => `<button type="button" class="st-act" data-to="${esc(d)}" onclick="_mvSetTo(this.dataset.to)" style="padding:10px 4px;font-size:13px;">${esc(d)}</button>`).join('')}
@@ -35375,8 +35377,20 @@ function openMoveDialog(kind, id, defTo, idx, taskId) {
     <button class="btn btn-primary" style="width:100%;" onclick="saveMove()">記録する</button>
   </div>`;
   document.body.appendChild(w);
-  _mvSetTo(window._mv.to); if (window._mv.score) _mvSetScore(window._mv.score, true);
+  _mvDayMark(); _mvSetTo(window._mv.to); if (window._mv.score) _mvSetScore(window._mv.score, true);
 }
+// ★ 版0427：日付は「今日・昨日・おととい」を押すだけでも入る
+function _mvDayMark() {
+  const v = (document.getElementById('mv-date') || {}).value || '';
+  document.querySelectorAll('#mv-days button').forEach(b => { const on = b.dataset.d === v; b.style.borderColor = on ? 'var(--accent)' : ''; b.style.color = on ? 'var(--accent)' : ''; b.style.fontWeight = on ? '900' : ''; });
+}
+// ★ 版0427：日付が途中（2026/12/dd など）のまま記録すると、黙って今日の日付になっていた。どの画面でも、途中なら止めて知らせる
+document.addEventListener('click', e => {
+  const b = e.target && e.target.closest && e.target.closest('button'); if (!b || !/記録する|保存|登録|記録して|更新|修正する/.test(b.textContent || '')) return;
+  let r = b; while (r.parentElement && r.parentElement !== document.body && !/modal|nui-scr/.test(r.id + ' ' + r.className) ) r = r.parentElement;
+  const bad = [...r.querySelectorAll('input[type=date]')].find(i => i.offsetParent && i.validity && i.validity.badInput); if (!bad) return;
+  e.preventDefault(); e.stopImmediatePropagation(); appAlert('日付が途中です。年・月・日を全部入れてから、もう一度押してください。');
+}, true);
 function _mvSetTo(to) {
   window._mv.to = to;
   document.querySelectorAll('#mv-dests button').forEach(b => { const on = b.dataset.to === to; b.style.borderColor = on ? 'var(--accent)' : ''; b.style.color = on ? 'var(--accent)' : ''; b.style.fontWeight = on ? '900' : ''; });
@@ -35389,7 +35403,7 @@ function _mvSetScore(n, force) {
 }
 function saveMove() {
   const m = window._mv; if (!m) return;
-  const date = document.getElementById('mv-date').value || today();
+  const date = document.getElementById('mv-date').value; if (!date) { appAlert('日付を入れてください（「昨日」などを押しても入ります）'); return; }
   const memo = (document.getElementById('mv-memo').value || '').trim();
   if (!m.to) { appAlert('移動先を選んでください'); return; }
   if (m.kind === 'calf' && SCORE_STAGES.includes(m.to) && !m.score) { appAlert(`${m.to}${m.to === '出荷' ? '' : 'へ移す'}ときは、体格（1〜5）も入れてください`); return; }
@@ -43735,7 +43749,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120426';
+const APP_BUILD = '2026120427';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
