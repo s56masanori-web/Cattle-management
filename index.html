@@ -4452,7 +4452,7 @@ function syncPregStages() {
     const s0 = pregStages(isEt)[0];
     let nd = addDays(isEt ? addDays(ins, -7) : ins, s0);
     if (nd < td && t.date && t.date > td) nd = td;   // 前の決まり（45日）で先に入っていた予定が、新しい決まりでは過ぎている → 今日にする
-    t.insemDate = ins; t.date = nd; t.pregStage = s0; t.day = isEt ? s0 - 7 : s0;
+    t.insemDate = ins; t.date = nd; t._lateFrom = nd; t.pregStage = s0; t.day = isEt ? s0 - 7 : s0;
     t.detail = isEt ? `ET後${s0 - 7}日・妊娠${s0}日 (ET日:${fmtDate(ins)})` : `AI後${s0}日 (AI日:${fmtDate(ins)})`;
     changed = true;
   });
@@ -12905,13 +12905,42 @@ function vfFuGo(id, v, how) {
   _vfFuRefresh(); try { showToast && showToast(`${fmtDateShort(nx)}にまた聞きます`); } catch (e) {}
 }
 // 所見だけ記録：牛と病名が入った状態で治療の画面を開く。薬は入れずに体温・ようす・メモだけ保存できる（前の治療は続いたまま）
+// ★ 版0422：経過だけの画面にして、薬の欄を出さない（前は病名を選ぶと「はじめから入れる薬」が入り、そのまま登録すると薬を使ったことになっていた）
 function vfObsForm(id) {
   const t = (_vfData().treatments || {})[id]; if (!t) return; const M = _vfIdMap(), cid = M[String(t.cowId)] || String(t.cowId);
   _vfF = _vfBlank({ cow: cid, kubun: '治療', what: t.complaint || '', obsOf: id });
+  if (_vfClinic()) { const z = VF_DZ.find(x => x.what === t.complaint), code = t.diseaseCode || (z && VT_DZ_CODE[z.id]) || '', lg = t.diseaseLarge || (code ? _vtLargeOf(code) : '');
+    Object.assign(_vfF, { vtCode: code, vtLarge: lg, vtLargeReal: lg, vtRin: t.complaint || '', vtRinAuto: false, vtChk: {}, vtPat: 0, vtP: '', vtR: '' }); }   // 病名は前の治療のまま。所見と TPR は空から（その日に見たものだけ残す）
   try { const mc = document.getElementById('modal-cow'); if (mc && mc.classList.contains('open')) closeModal('modal-cow'); } catch (e) {}
   if (!document.getElementById('page-vet').classList.contains('active')) switchTab('vet');
   renderFarmVet(); try { window.scrollTo(0, 0); } catch (e) {}
 }
+function _vfObsT() { const F = _vfF; return F && F.obsOf && !F.editId && !F.vet ? (_vfData().treatments || {})[F.obsOf] || null : null; }
+function vfObsDrug() {   // 経過を書いている途中で「薬も使った」：書いたものは残して、薬を入れる画面へ
+  _vfSnap(); const F = _vfF, id = F.obsOf, k = {}; ['date', 'worker', 'temp', 'tband', 'memo', 'status', 'vtP', 'vtR', 'vtCode', 'vtLarge', 'vtLargeReal', 'vtRin', 'vtChk', 'vtPat', 'vtExtra', 'vtFind'].forEach(n => { if (F[n] !== undefined) k[n] = F[n]; });
+  vfDoseChange(id); Object.assign(_vfF, k); renderFarmVet();
+}
+function _vfObsPage(t) {
+  const F = _vfF, E = _stEsc, CL = _vtOn(), td = today(), lab = x => `<div style="font-size:13px;font-weight:800;margin:14px 0 6px;">${x}</div>`;
+  const pr = CL && VT_DISEASE_PRESETS[F.vtCode];
+  return `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:12px;">
+      <div style="font-size:16px;font-weight:900;">📝 ようすだけ記録（薬なし）</div>
+      <div style="font-size:14px;font-weight:700;margin-top:6px;overflow-wrap:anywhere;">${E(_vfWho2(F.cow))}</div>
+      <div style="font-size:12.5px;color:var(--muted);line-height:1.5;margin:2px 0 10px;">${fmtDateShort(t.date)}からの治療（${E(_vfTxName(t))}）の経過として残ります。薬・在庫・休薬は変わりません。</div>
+      <input id="vf-cow" type="hidden" value="${E(F.cow)}">
+      <div style="display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted);"><input id="vf-date" type="date" value="${E(F.date || td)}" style="flex:1;min-width:0;font-size:16px;padding:6px;"><span>作業者</span><input id="vf-worker" placeholder="だれ" value="${E(F.worker)}" style="width:96px;font-size:16px;padding:6px;"></div>
+      ${lab(CL ? '体温・脈拍・呼吸（測ったものだけ）' : '体温')}
+      ${CL ? _vtClinicHTML('vit') : `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;">${VF_TB.map(([k, n, r]) => { const on = _vfTb() === k; return `<button type="button" onclick="vfTb('${k}')" style="padding:8px 2px;border-radius:8px;cursor:pointer;border:1px solid ${on ? 'var(--accent)' : 'var(--border)'};background:${on ? '#0d2a1a' : 'var(--bg3)'};color:${on ? 'var(--accent)' : 'var(--text)'};font-weight:${on ? 800 : 600};font-size:13px;line-height:1.2;">${on ? '✓ ' : ''}${n}<br><span style="font-size:9px;color:var(--muted);font-weight:400;">${r}</span></button>`; }).join('')}</div>`}
+      ${lab('ようす・メモ')}<textarea id="vf-memo" rows="3" placeholder="例：ミルクを飲むようになった。せきはまだある" style="width:100%;font-size:16px;">${E(F.memo)}</textarea>
+      ${CL ? `${lab('現症（今日みられるものだけ押す）')}<input id="vt-rin" type="hidden" value="${E(F.vtRin || '')}">${pr ? _vtObsChips(pr) : `<textarea id="vt-find" rows="2" style="width:100%;font-size:16px;" placeholder="所見">${E(F.vtFind || '')}</textarea>`}` : ''}
+      <div style="text-align:right;margin-top:12px;"><button type="button" class="st-act" onclick="vfObsDrug()">💊 薬も使ったとき（薬を入れる画面へ）</button></div>
+      <div class="vf-foot" style="position:sticky;z-index:5;display:flex;gap:8px;margin:12px -12px -12px;padding:10px 12px;background:var(--bg2);border-top:1px solid var(--border);border-radius:0 0 12px 12px;">
+        <button class="btn btn-secondary" style="flex:1;" onclick="_vfF=_vfBlank();renderFarmVet()">やめる</button>
+        <button class="btn btn-primary" style="flex:2;font-weight:900;font-size:16px;" onclick="saveFarmTreat(false)">ようすだけ登録</button></div>
+    </div>`;
+}
+function _vtObsChips(pr) { const F = _vfF, E = _stEsc, seen = new Set(), items = (pr.patterns[F.vtPat || 0] || pr.patterns[0]).items.filter(x => !seen.has(x.id) && seen.add(x.id));
+  return `<div style="display:flex;flex-wrap:wrap;gap:6px;">${items.map(it => { const c = (F.vtChk || {})[it.id] || {}, on = !!c.on; return `<span style="display:inline-flex;align-items:center;gap:4px;max-width:100%;"><button type="button" onclick="vtSet('chk','${E(it.id)}')" style="padding:8px 11px;border-radius:9px;font-size:14px;cursor:pointer;text-align:left;border:1px solid ${on ? 'var(--accent)' : 'var(--border)'};background:${on ? '#0d2a1a' : 'var(--bg3)'};color:${on ? 'var(--accent)' : 'var(--text)'};font-weight:${on ? 800 : 500};">${on ? '✓ ' : ''}${E(it.text)}</button>${on && (it.grade || it.select) ? `<select class="vt-cv" data-id="${E(it.id)}" style="width:auto;font-size:16px;padding:4px;margin:0;">${(it.grade || it.select).map(o => `<option value="${E(o)}" ${String(c.v || (it.grade ? '++' : it.select[0])) === o ? 'selected' : ''}>${E(o === 'normal' ? '正常' : o)}</option>`).join('')}</select>` : ''}</span>`; }).join('')}</div><input id="vt-extra" value="${E(F.vtExtra || '')}" placeholder="ほかの所見" style="width:100%;font-size:16px;margin-top:8px;">`; }
 // 同じ牛で、いま続いている治療（所見だけの記録をつなぐ先）
 function _vfOpenTxFor(cid, date, what) {
   const M = _vfIdMap(), SUP = _vfSupSet(), cat = what ? _vfDzCat(what) : '';
@@ -13251,7 +13280,7 @@ function _vtClinicHTML(part) {   // ★ 版0383：part='dz'（病名）・'exam'
   </div>`;
 }
 function _vtSnap(P) {
-  const b = document.getElementById('farm-vet'); if (!b || !document.getElementById('vt-large')) return;
+  const b = document.getElementById('farm-vet'); if (!b || !(document.getElementById('vt-large') || document.getElementById('vt-p'))) return;
   const g = id => { const e = document.getElementById(id); return e ? e.value : undefined; };
   const set = (k, id) => { const v = g(id); if (v !== undefined) P[k] = v; };
   set('vtP', 'vt-p'); set('vtR', 'vt-r'); set('vtExtra', 'vt-extra'); set('vtFind', 'vt-find'); set('vtOut', 'vt-out'); set('vtOutD', 'vt-outd'); set('vtOkc', 'vt-okc');
@@ -13297,7 +13326,7 @@ function _vtHistHTML() {
     const out = x.outcome ? `<span style="font-size:11px;border:1px solid var(--border);border-radius:8px;padding:0 6px;margin-left:4px;color:var(--muted);">${E(_vtOutLabel(x.outcome))}</span>` : '';
     return `<div onclick="vtOpenDetail('${E(x.id)}')" style="padding:8px 2px;border-bottom:1px solid var(--border);font-size:12.5px;cursor:pointer;">
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:baseline;"><b>${fmtDateShort(x.date)}</b><b>${E(_vtCowLabel(x.cowId))}</b><span>${E(dz)}</span>${out}</div>
-      <div style="color:var(--muted);margin-top:2px;overflow-wrap:anywhere;">${(x.drugs || []).map(g => E(((d.drugs || {})[g.drugId] || {}).name || '（削除された薬品）') + (g.qty ? ' ' + E(g.qty) : '')).join('・')}${x.okiGusuri ? '　🚜置き薬あり' : ''}${end ? `　<span style="color:${end >= td ? 'var(--warn)' : 'var(--muted)'};">休薬 〜${fmtDateShort(end)}</span>` : ''}</div></div>`; };
+      <div style="color:var(--muted);margin-top:2px;overflow-wrap:anywhere;">${x.obs ? `📝 経過（薬なし）${[x.temp ? 'T ' + x.temp : x.tempBand || '', x.pulse ? 'P ' + x.pulse : '', x.resp ? 'R ' + x.resp : '', x.findings || '', x.memo || ''].filter(Boolean).map(v => '・' + E(v)).join('')}` : ''}${(x.drugs || []).map(g => E(((d.drugs || {})[g.drugId] || {}).name || '（削除された薬品）') + (g.qty ? ' ' + E(g.qty) : '')).join('・')}${x.okiGusuri ? '　🚜置き薬あり' : ''}${end ? `　<span style="color:${end >= td ? 'var(--warn)' : 'var(--muted)'};">休薬 〜${fmtDateShort(end)}</span>` : ''}</div></div>`; };
   const op = window._vtHistOpen || !!q;   // ★ 版0381：ふだんは閉じる（探しているときは開いたまま）
   if (!op) return `<div class="nui-a" onclick="window._vtHistOpen=true;_vfSnap();renderFarmVet()" style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><div style="font-size:14px;font-weight:800;">📋 処置履歴 <span style="font-size:12px;font-weight:600;color:var(--muted);">${all}件</span></div><span style="font-size:11px;color:var(--muted);">▼ ひらく</span></div>`;
   return `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px;">
@@ -14240,7 +14269,7 @@ function _vtOkPresetClash() { const F = _vfF, D = _vfData().drugs || {}; const L
 function _vtApplyDefaults() {
   const F = _vfF; if (!F || !_vfClinic() || !F.vtCode) return; const P = _vtPresetList(); if (!P) return;
   const key = F.vtCode + '|' + (P.pi || 0); if (F.vtDefKey === key) return;
-  if (F.editId || F.prevT || F.myPatHold) { F.vtDefKey = key; return; }   // ★ 版0392：前の記録を直すとき・薬を変えるとき・☆ を使うときは、はじめからの薬を足さない（記録の薬がそのまま）
+  if (F.editId || F.prevT || F.myPatHold || F.obsOf) { F.vtDefKey = key; return; }   // ★ 版0392：前の記録を直すとき・薬を変えるとき・☆ を使うときは、はじめからの薬を足さない（記録の薬がそのまま）
   F.items = (F.items || []).filter(it => !it.fromVt); F.vtDefKey = key;
   const hid = new Set(_vtPX(F.vtCode).hide || []), add = x => { const id = x && !hid.has(x.name) && _vtDrugIdByName(x.name); if (id && !F.items.some(it => it.drugId === id)) F.items.push(_vtPresetItem(x, id)); };   // 外した薬ははじめから入れない
   P.list.filter(x => x.def).forEach(add); _vtOkPresetClash();   // はじめからチェックを付ける薬（前の薬品管理ツールの設定＋自分で決めたもの）
@@ -14801,7 +14830,7 @@ const VF_DRUGS = {
   'ネッカリッチ': { lab: ['スーパーネッカリッチは薬ではなく混合飼料（精製木酢液＋炭の粉）', 'クリプト下痢の改善に有効とされる（NR製剤）。治療：10g＋生菌剤10g＋ビオエンチ10gを団子状にして1日3回・哺乳後。予防：代用乳2Lに10g（出典：小岩政照「子牛のクリプトスポリジウム下痢症 ― 炭素末による予防が大切」Sire 小岩先生コラム第5回）', '哺乳用：代用乳に対して約6％（代用乳250gに約15g）（出典：宮崎みどり製薬）', '育成牛：ミルクやえさに1日15〜30g（出典：山陰ネッカリッチ）'], ds: '木酢液を吸わせた炭（スーパーネッカリッチ）。腸の調子を整える', unit: 'g', bd: [[Infinity, 15, 30]], bdDay: true, wd: 0, r: '経口', u: '子牛は1日15〜30g（ミルクやえさにまぜる）' },
   'ノイエル細粒40%': { lab: ['人での効能：急性胃炎・慢性胃炎の急性増悪期の胃粘膜病変（びらん、出血、発赤、浮腫）の改善、胃潰瘍', '人の薬なので牛の量や休薬は獣医さんの指示で', '（出典：PMDA 添付文書）'], ds: '人の胃薬（セトラキサート）。胃炎・胃潰瘍で荒れた胃の粘膜を治す', unit: '袋', wd: 0, vetWd: true, r: '経口', u: '胃の粘膜を守る・量はそのつど' },
   'カンメルブルー(L)': { lab: ['効能：筋炎、関節炎、神経炎、腱炎、腱鞘炎、靭帯炎、打撲、捻挫', '用法：患部に適量を塗る', '休薬期間なし', '（出典：動物用医薬品等データベース）'], ds: '塗る消炎・痛み止め（サリチル酸メチル・メントール・カンフル）。打撲・捻挫・関節炎・腱の炎症などに', unit: '本', wd: 0, r: '塗布', u: '患部に塗る' },
-  '結晶ペニシリンG': { lab: ['用法：1日1〜2回、体重1kgあたりベンジルペニシリンとして2,000〜5,000単位を静脈内に注射', '溶かし方：注射用水か生理食塩液で、50万単位は5〜10mL、100万単位は10〜20mL、300万単位は20〜30mL、600万単位は30〜50mLに溶かす（使う時に溶かす）', '（出典：結晶ペニシリンGの説明書の用法・用量）'], ds: 'ペニシリンの抗生剤（ベンジルペニシリン）。粉を溶かして静脈に打つ', unit: '万単位', kr: [0.2, 0.5], k: 0.2, wd: null, r: '静脈', u: '1日1〜2回・体重1kgあたり2,000〜5,000単位・使う時に注射用水か生理食塩液で溶かす' },
+  '結晶ペニシリンG': { lab: ['用法：1日1〜2回、体重1kgあたりベンジルペニシリンとして2,000〜5,000単位を静脈内に注射', '溶かし方：注射用水か生理食塩液で、50万単位は5〜10mL、100万単位は10〜20mL、300万単位は20〜30mL、600万単位は30〜50mLに溶かす（使う時に溶かす）', '休薬期間：牛 3日（静脈に打ったとき。動物用医薬品の使用の規制に関する省令）', '（出典：結晶ペニシリンGの説明書の用法・用量）'], ds: 'ペニシリンの抗生剤（ベンジルペニシリン）。粉を溶かして静脈に打つ', unit: '万単位', kr: [0.2, 0.5], k: 0.2, wd: 3, r: '静脈', u: '1日1〜2回・体重1kgあたり2,000〜5,000単位・使う時に注射用水か生理食塩液で溶かす' },
   '懸濁性プロカインペニシリンG': { lab: ['牛の適応症：肺炎、気腫疽、放線菌症、乳房炎の治療と術後感染症の予防', '（出典：Meiji Animal Health 製品情報）'], dur: '毎日打つ', ds: 'ペニシリンの抗生剤（筋肉に打つ）。効く病気：牛の肺炎・気腫疽・放線菌症・乳房炎、手術後の化膿予防', unit: 'ml', kr: [0.013, 0.017], k: 0.013, wd: 14, r: '筋肉', u: '筋肉（静脈には打たない）・よく振る' },
   'プロセーブ': { lab: ['分類：動物用医薬品ではなく外用品', '使い方：先に傷の治療をし、化膿がないことを確かめてから適量を塗る', '（出典：あすかアニマルヘルス 製品情報）'], ds: '傷の皮膚を守るクリーム（アセチルヒドロキシプロリン：コラーゲンのもと）。傷の治りを助ける', unit: '包', wd: 0, r: '塗布', u: '患部に塗る' },
   '動物用イソジン液500ml': { lab: ['効能：乳頭の消毒／細菌・カビによる皮膚感染症、外傷、手術部位の消毒／牛のカタル性・化膿性子宮内膜炎、鈍性発情', '用法：子宮内は1回1頭あたり50mLを注入／皮膚は適量を塗るか吹きつける', '休薬期間なし', '（出典：動物用医薬品等データベース）'], ds: 'ヨードの消毒薬（ポビドンヨード）。傷・手術部位の消毒、子宮内膜炎の子宮内注入に', unit: 'ml', wd: 0, r: '子宮内/消毒' },
@@ -16038,7 +16067,7 @@ function _vfObsBanner() {
   if (ot && ot.t) return `<div style="border:1px solid var(--accent2);border-radius:9px;padding:8px 10px;margin-bottom:8px;font-size:12.5px;line-height:1.5;">📝 <b>${fmtDateShort(ot.t.date)}からの治療（${E(_vfTxName(ot.t))}）の経過</b>を記録します。薬は入れなくて大丈夫です。体温・ようす・メモを入れて「登録」してください。<div style="text-align:right;margin-top:4px;"><button type="button" class="st-act" onclick="_vfSnap();delete _vfF.obsOf;renderFarmVet()">やめる</button></div></div>`;
   if ((F.items || []).some(x => x.drugId)) return '';
   const o = _vfOpenTxFor(cid, F.date || today(), F.what); if (!o) return '';
-  return `<div style="font-size:12px;color:var(--muted);border:1px dashed var(--border);border-radius:9px;padding:7px 10px;margin-bottom:8px;line-height:1.5;">💡 ${fmtDateShort(o.t.date)}から治療中（${E(_vfTxName(o.t))}）。薬を入れずに登録すると、その治療の経過（体温・ようす）として残ります。</div>`;
+  return `<div style="font-size:12px;color:var(--muted);border:1px dashed var(--border);border-radius:9px;padding:7px 10px;margin-bottom:8px;line-height:1.5;">💡 ${fmtDateShort(o.t.date)}から治療中（${E(_vfTxName(o.t))}）。<div style="margin-top:5px;"><button type="button" class="st-act" onclick="vfObsForm('${E(o.id)}')">📝 薬なしで、ようすだけ記録する</button></div></div>`;
 }
 function _vfSameHTML() {
   const F = _vfF, E = _stEsc; if (!F || F.editId || F.prevT || F.obsOf || F.vet || (F.multi && F.multi.length > 1)) return '';
@@ -16108,6 +16137,7 @@ function renderFarmVet(cowId) {
   const wdMap = getVetWithdrawalMap();
   const wdIds = Object.keys(wdMap).sort((a, b) => wdMap[a].localeCompare(wdMap[b]));
   const dn = id => (d.drugs[id] || {});
+  { const ot = _vfObsT(); if (ot) { F.items = []; box.innerHTML = _vfObsPage(ot) + (_vfClinic() ? _vtHistHTML() : ''); return; } }   // ★ 版0422
   box.classList.toggle('vf-brief', _vfBrief());
   box.innerHTML = `
     ${_vfBoardHTML()}
@@ -16335,7 +16365,9 @@ async function deleteFarmDrug(id) {
   if (_vfWrite({ ['drugs/' + id]: null })) renderFarmVet();
 }
 function saveFarmTreat(again) {
-  _vfSnap(); if (!_vfGate(again)) return; const F = _vfF;
+  _vfSnap(); if (_vfObsT()) { const O = _vfF; O.items = []; O.vtOki = [];
+    if (![O.temp, O.tband, O.status, O.memo, O.vtP, O.vtR, _vfClinic() ? _vtFindings(O) : ''].some(v => String(v || '').trim())) { appAlert('体温・ようす・メモのどれかを入れてください'); return; } }   // ★ 版0422：経過だけの記録に薬は入れない
+  if (!_vfGate(again)) return; const F = _vfF;
   if (_vfClinic() && F.scope === 'ext' && !F.editId) {   // ★ 版0363：外部の牛（往診）。選んだ牛それぞれに記録する（置き薬は1頭目だけ）
     const ids = [...new Set(F.extCows || [])]; if (!ids.length) { appAlert('外部の牛を選んでください'); return; }
     let ok = 0; ids.forEach((id, k) => { _vfF = Object.assign({}, F, { cow: id, multi: null, _bulk: true, _ext: true, items: F.items.map(x => ({ ...x })), vtOki: k === 0 ? F.vtOki : [] }); if (saveFarmTreat._one(again)) ok++; });
@@ -24160,7 +24192,7 @@ function saveInsemEdit() {
       const isEt = ['et_done','estrus_et'].includes(cow.events[evIdx].type);
       tasks.filter(t=>t.cowId===cowId&&!t.done&&t.action.includes('妊娠鑑定')).forEach(t=>{
         const pregDays = isEt ? 35 : 40;
-        t.date = addDays(newDate, pregDays);
+        t.date = addDays(newDate, pregDays); t._lateFrom = t.date;
         t.detail = `${isEt?'ET':'AI'}実施日（${fmtDate(newDate)}）から${pregDays}日後`;
       });
       // 妊娠中なら分娩予定日も再計算
@@ -24214,7 +24246,7 @@ function saveInsemEdit() {
   if (mode === 'fix') {
     // ── 日付修正モード ──────────────────────────────
     // タスクの日付更新
-    task.date = newDate;
+    task.date = newDate; task._lateFrom = newDate;   // ★ 版0423：日を変えたら、おくれは新しい予定日から数える
     if (newMemo) task.memo = newMemo;
 
     // cow.eventsの対応イベントを更新
@@ -32849,10 +32881,10 @@ function applyReschedule(cascade) {
     cowPending.forEach(t=>{
       const d = new Date(t.date);
       d.setDate(d.getDate() + diffDaysShift);
-      t.date = d.toISOString().slice(0,10);
+      t.date = d.toISOString().slice(0,10); t._lateFrom = t.date;
     });
   } else {
-    task.date = newDate;
+    task.date = newDate; task._lateFrom = newDate;   // ★ 版0423：日を変えたら、おくれは新しい予定日から数える
   }
 
   save();
@@ -43703,7 +43735,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120421';
+const APP_BUILD = '2026120425';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -44426,6 +44458,17 @@ html.nui #page-today > :not(#nui-today){display:none !important;}
 .nui-dbar{display:flex;align-items:center;gap:8px;padding:10px 14px;background:#0d2a1a;border-bottom:1px solid #166534;}
 .nui-dbar button{width:40px;height:40px;border-radius:10px;border:1px solid #166534;background:#0f1117;color:#4ade80;font-size:18px;cursor:pointer;}
 .nui-tg{font-size:13px;font-weight:900;margin:10px 2px 6px;}
+.nui-kg{columns:3 330px;column-gap:14px;margin-top:12px;}
+.nui-kc,.nui-kx{break-inside:avoid;margin:0 0 14px;}
+.nui-kc{background:#1a1f2e;border:1px solid #2a3050;border-radius:12px;overflow:hidden;}
+.nui-kx:empty{display:none;}.nui-kx .tw-box{margin-bottom:0!important;}
+.nui-kh2{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#232a40;font-size:15px;font-weight:800;color:#e2e8f0;}
+.nui-kh2 .n{margin-left:auto;font-size:13px;font-weight:700;color:#cbd5e1;white-space:nowrap;}
+.nui-tm{font-size:12px;border:1px solid #94a3b8;border-radius:6px;padding:1px 7px;white-space:nowrap;}
+.nui-why{padding:7px 12px 0;font-size:12px;color:#94a3b8;line-height:1.45;overflow-wrap:anywhere;}
+.nui-kc .nui-tr,.nui-dnbox .nui-tr{padding:8px 12px;}.nui-kh2 + .nui-tr,.nui-why + .nui-tr{border-top:none;}
+.nui-late{font-size:12px;font-weight:800;border:1px solid #fbbf24;color:#fbbf24;border-radius:6px;padding:2px 6px;white-space:nowrap;flex-shrink:0;text-align:center;line-height:1.3;}.nui-late small{font-size:10.5px;font-weight:500;}
+.nui-dnbox{margin-top:14px;border:1px solid #2a3050;border-radius:12px;padding:0 12px;}.nui-dnbox .nui-dn{border-top:none;}
 .nui-tl{background:#1a1f2e;border:1px solid #2a3050;border-radius:12px;padding:0 12px;}
 .nui-tr{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.06);}
 .nui-tr:last-child{border-bottom:none;}
@@ -44852,7 +44895,8 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     }
     clearPregFromInsemBook(t.cowId, t.insemDate);
   };
-  function taskRow(t, showDate, hideAct) {
+  function taskRow(t, showDate, hideAct, o) {
+    o = o || {};
     const done = !!(t.done || t.pregResult);
     const isPreg = /妊娠鑑定/.test(t.action || '');
     const g = goFor(t);
@@ -44863,7 +44907,8 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     if ((t.etRecipients || []).length && String(t.action || '').startsWith('【受卵牛】')) sub = `受け牛 ${t.etRecipients.length}頭：${t.etRecipients.join('・')}（受け牛ごとの予定は別に出ます）`;   // ★ 2026/11/24
     const slot = t.role === 'recipient' && String(t.action || '').startsWith('【受卵牛】') && !(t.etRecipients || []).length && cowOf(t.cowId) && (cowOf(t.cowId).role || '') !== 'recipient';   /* ★ 12/03：ドナーについている受卵牛用の枠。ドナー本人に打たないように */
     if (/産室移動|分娩予定|分娩前/.test(t.action || '') && !t.done && _cowNeglect(t.cowId)) sub = '⚠ 前回 ネグレクト。分娩後に授乳を確認　' + sub;   /* ★ 12/04 */
-    if (sub.length > 90 && !/^⚠ 前回 ネグレクト/.test(sub)) sub = sub.slice(0, 90) + '…';   // ★ 版0412：40字で切っていたのを、折り返して読めるように90字まで
+    if (sub.length > 90 && !/^⚠ 前回 ネグレクト/.test(sub)) sub = sub.slice(0, 90) + '…';
+    if (o.sub) sub = o.sub(sub);   // ★ 版0412：40字で切っていたのを、折り返して読めるように90字まで
     const who = slot ? `<span style="color:#94a3b8;">受卵牛へ（ドナー</span> <span class="nui-mono" style="color:#e2e8f0;font-weight:700;">${esc(taskCowLabel(t.cowId, t.calfId))}</span> ${esc(nm(t.cowId))}<span style="color:#94a3b8;">の採卵に合わせる）</span>${showDate ? ' <span style="color:#ef4444;">' + md(t.date) + '</span>' : ''}<br><b style="color:#fbbf24;">🚫 ${esc(nm(t.cowId) || taskCowLabel(t.cowId, t.calfId))}本人には打たない</b>　${esc(sub.replace(/^受卵牛\s*/, ''))}` : '';
     return `<div class="nui-tr" style="opacity:${done ? .5 : 1};">
       <button class="nui-ck ${done ? 'on' : ''}" aria-label="済にする" onclick="event.stopPropagation();${ck}">${done ? '✓' : ''}</button>
@@ -44871,8 +44916,9 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
         ${who ? `<div style="font-size:14px;font-weight:700;text-decoration:${done ? 'line-through' : 'none'};">${esc(t.action)}</div><div style="font-size:12px;color:#94a3b8;">${who}</div>`
         /* ★ 版0412：牛を上に大きく、処置の名前と中身は下の行に（見出しで処置がわかるときは処置の名前を省く） */
         : `<div style="font-size:15px;font-weight:700;text-decoration:${done ? 'line-through' : 'none'};overflow-wrap:anywhere;"><span class="nui-mono">${esc(taskCowLabel(t.cowId, t.calfId))}</span> <span style="color:#4ade80;">${esc(taskCalfOf(t.cowId, t.calfId) ? (taskCalfOf(t.cowId, t.calfId).name || '') : nm(t.cowId))}</span>${showDate ? ' <span style="font-size:12px;color:#ef4444;">' + md(t.date) + '</span>' : ''}</div>
-        <div style="font-size:12px;color:#94a3b8;overflow-wrap:anywhere;">${hideAct ? '' : `<span style="color:#e2e8f0;">${esc(t.action)}</span>　`}${esc(sub)}</div>`}
+        ${hideAct && !sub ? '' : `<div style="font-size:12px;color:#a7b2c6;overflow-wrap:anywhere;">${hideAct ? '' : `<span style="color:#e2e8f0;">${esc(t.action)}</span>　`}${esc(sub)}</div>`}`}
       </div>
+      ${o.late ? `<span class="nui-late">${o.late}日おくれ<br><small>${md(o.due || t.date)}の予定</small></span>` : ''}
       ${t.action === '再発情確認' && !done && cowOf(t.cowId) ? `<div style="display:flex;flex-direction:column;gap:4px;flex-shrink:0;"><button class="nui-go" style="color:#fb923c;border-color:#fb923c;padding:4px 8px;" onclick="event.stopPropagation();nuiReheat('${jsq(t.id)}',1)">🔥 来た</button><button class="nui-go" style="color:#94a3b8;border-color:#475569;padding:4px 8px;" onclick="event.stopPropagation();nuiReheat('${jsq(t.id)}',0)">来なかった</button></div>`
         : g ? `<button class="nui-go" style="color:${g[1]};border-color:${g[1]};" onclick="event.stopPropagation();${g[2]}">${g[0]}</button>` : ''}
     </div>`;
@@ -44903,19 +44949,43 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
   }
   window._nuiDoneOpen = window._nuiDoneOpen || {};
   window.nuiDoneTgl = function (k) { window._nuiDoneOpen[k] = !window._nuiDoneOpen[k]; try { renderTasks(); } catch (e) {} };
-  function kindBlocks(L, sd, gt) {
-    const by = {}; L.forEach(t => { const k = taskKind(t); (by[k] = by[k] || []).push(t); });
-    return KIND_ORD.filter(k => by[k]).map(k => {
-      const X = by[k], isDone = t => !!(t.done || t.pregResult), left = X.filter(t => !isDone(t)), dn = X.filter(isDone);
-      const acts = [...new Set(X.map(t => t.action || ''))], same = acts.length === 1;
-      const label = same ? acts[0] : k, key = gt + '|' + k, op = !!window._nuiDoneOpen[key];
-      const nc = A => new Set(A.map(t => t.cowId + '|' + (t.calfId || ''))).size, cn = A => nc(A) === A.length ? A.length + '頭' : `${nc(A)}頭・${A.length}件`;   // 同じ牛に2つ予定があるとき、頭数を多く数えない
-      const cnt = !left.length ? '<span style="color:#4ade80;">✓ 済み</span>' : dn.length ? `のこり ${cn(left)}` : cn(left);
-      const ids = [...new Set(dn.map(t => taskCowLabel(t.cowId, t.calfId)))], idTxt = ids.slice(0, 4).join('・') + (ids.length > 4 ? ` ほか${ids.length - 4}頭` : '');
-      return `<div class="nui-kh"><span style="overflow-wrap:anywhere;">${esc(label)}</span> <span style="font-size:12px;font-weight:600;color:#94a3b8;white-space:nowrap;">${cnt}</span></div>`
-        + left.map(t => taskRow(t, sd, same)).join('')
-        + (dn.length ? `<button type="button" class="nui-dn" onclick="nuiDoneTgl('${jsq(key)}')"><span>✓ 済み ${cn(dn)}（${esc(idTxt)}）</span><span style="color:#94a3b8;white-space:nowrap;">${op ? '▲ とじる' : '▼ ひらく'}</span></button>` + (op ? dn.map(t => taskRow(t, sd, same)).join('') : '') : '');
-    }).join('');
+  /* ★ 版0423：仕事ごとの箱に分けて、パソコンでは3列に並べる（スマホは1列）
+     ・遅れは「○日おくれ」と文字で出す（色だけにしない）・同じ説明は箱に1回だけ書く・済みは一番下の1行にまとめる・朝／夕は見出しに付ける */
+  const KIND_IC = { '授精・移植': '💉', '発情確認': '🔥', 'CIDR・ホルモン': '💊', '採卵': '🥚', '妊娠鑑定': '🔬', '検査・検診': '🩺', '分娩': '🍼', '牛の移動': '🏠', '子牛': '🐮', 'その他': '📌' };
+  function shortSub(t, V) { return sub => { let x = String(sub || ''), m;
+    if ((m = x.match(/^(⚠ .*?　)?分娩予定日（\d{4}\/0?(\d+)\/0?(\d+)）の(\d+)日前(?:（(?:今日から )?(.+?)）)?$/))) return `${m[1] || ''}分娩予定 ${m[2]}/${m[3]}${m[5] ? `（${m[5]}）` : ''}`;
+    if (/妊娠鑑定/.test(t.action || '') && !t.done && !t.pregResult && (m = x.match(/\s*\(ET日:(\d{4})\/(\d\d)\/(\d\d)\)/))) { const n = diffDays(V, `${m[1]}-${m[2]}-${m[3]}`), r = x.replace(m[0], '').replace(/^ET後\d+日[\s・]*/, '').replace(/^妊娠\d+日[\s・]*/, '').trim(); return `ET ${+m[2]}/${+m[3]}・${n}日目（妊娠${n + 7}日）${r ? '。' + r : ''}`; }   // 繰り越した妊鑑でも、日数は見ている日で数える
+    if ((m = x.match(/\s*\((AI)日:(\d{4})\/(\d\d)\/(\d\d)\)/))) { const n = diffDays(V, `${m[2]}-${m[3]}-${m[4]}`), r = x.replace(m[0], '').replace(/^AI後\d+日[\s・]*/, '').trim(); return `${m[1]} ${+m[3]}/${+m[4]}・${n}日目${r ? '。' + r : ''}`; }
+    if (x === String(t.action || '').trim()) return '';
+    return x; }; }
+  // 過ぎた妊娠鑑定は日付が今日に繰り越されるので、もとの予定日から遅れを数える
+  const dueOf = t => { const o = t._lateFrom || t._origDate || ''; return !t.done && !t.pregResult && o && o < t.date && t.date === today() ? o : t.date; };
+  // ★ 版0425：「○日おくれ」は、日がずれると結果が変わる仕事（注射・CIDR・授精・移植・採卵・お産）だけに出す。
+  //   妊鑑・再発情確認・牛の移動などは「39日目」「あと3日」が横に出ているので付けない（日にちの手がかりがない行は「予定 12/11」と小さく出す）
+  const lateMatters = t => { const a = String(t.action || ''); if (/妊娠鑑定|妊鑑|開始可能日|未開始|アラート|できる月齢|入力待ち|移動|へ戻す|エコー|空胎確認/.test(a)) return false;
+    return /投与|CIDR|PG|E2|GnRH|FSH|ホルモン|ゲストロン|ルテウム|アントリン|コンセラール|ボプリバ|薬注|授精|移植|採卵|分娩/.test(a); };
+  function taskCards(all, V, T) {
+    const isDone = t => !!(t.done || t.pregResult), left = all.filter(t => !isDone(t)), C = new Map(), acts = {};
+    left.forEach(t => { const k = taskKind(t); (acts[k] = acts[k] || {})[t.action || ''] = ((acts[k] || {})[t.action || ''] || 0) + 1; });
+    const SPLIT = ['牛の移動', 'CIDR・ホルモン', '採卵', '授精・移植', '子牛', '検査・検診', '分娩'];
+    const keyOf = t => { const k = taskKind(t), a = t.action || '', late = dueOf(t) < V, tm = !late && (t.timeOfDay === '朝' || t.timeOfDay === '夕') ? t.timeOfDay : '', A = acts[k] || {}; return { k, a: SPLIT.includes(k) && ((A[a] || 0) >= 2 || Object.keys(A).length <= 3) ? a : '', tm }; };
+    left.forEach(t => { const q = keyOf(t), id = [q.tm, q.k, q.a].join('|'); if (!C.has(id)) C.set(id, { ...q, L: [] }); C.get(id).L.push(t); });
+    const dn = all.filter(isDone), rank = c => (c.L.some(t => dueOf(t) < V && lateMatters(t)) ? 0 : c.L.some(t => /産室移動/.test(t.action || '')) ? 0.5 : c.tm === '朝' ? 1 : c.tm === '夕' ? 2 : c.L.some(t => dueOf(t) < V) ? 2.5 : 3);
+    const L = [...C.values()].sort((a, b) => rank(a) - rank(b) || KIND_ORD.indexOf(a.k) - KIND_ORD.indexOf(b.k) || a.a.localeCompare(b.a, 'ja'));
+    const nc = A => new Set(A.map(t => t.cowId + '|' + (t.calfId || ''))).size, cn = A => nc(A) === A.length ? A.length + '頭' : `${nc(A)}頭・${A.length}件`;   // 同じ牛に2つ予定があるとき、頭数を多く数えない
+    const card = c => {
+      const X = c.L.sort((a, b) => dueOf(a).localeCompare(dueOf(b))), as = [...new Set(X.map(t => t.action || ''))], same = as.length === 1, title = same ? as[0] : c.k;
+      const plain = t => { let r = ''; try { taskRow(t, false, true, { sub: x => { r = shortSub(t, V)(x); return r; } }); } catch (e) {} return r; };
+      const S = X.map(plain); let why = '';
+      if (X.length > 1 && S[0] && S.every(x => x === S[0])) why = S[0];
+      const pre = X.map(t => String(_liveDetail(t) || '').replace(/<[^>]*>/g, '').match(/分娩予定日（.+?）の(\d+日前)/)); if (same && pre.every(Boolean) && new Set(pre.map(m => m[1])).size === 1) why = '分娩予定日の' + pre[0][1];
+      const some = dn.some(t => taskKind(t) === c.k && (!c.a || t.action === c.a));
+      const all1 = X.length > 1 && S[0] && S.every(x => x === S[0]);
+      return `<div class="nui-kc"><div class="nui-kh2"><span style="overflow-wrap:anywhere;min-width:0;">${/^[\p{Extended_Pictographic}]/u.test(title) ? '' : (KIND_IC[c.k] || '') + ' '}${esc(title)}</span>${c.tm ? `<span class="nui-tm">${c.tm}</span>` : ''}<span class="n">${some ? 'のこり ' : ''}${cn(X)}</span></div>${why ? `<div class="nui-why">${esc(why)}</div>` : ''}`
+        + X.map(t => { const lt = dueOf(t) < V ? diffDays(V, dueOf(t)) : 0; const lm = lt && lateMatters(t); return taskRow(t, false, same || t.action === title, { late: lm ? lt : 0, due: dueOf(t), sub: x => { const y = all1 ? '' : shortSub(t, V)(x); return lt && !lm && !/日目|あと\d+日|今日が|過ぎ|すぎ/.test(y) ? `予定 ${md(dueOf(t))}${y ? '。' + y : ''}` : y; } }); }).join('') + '</div>'; };
+    const op = !!window._nuiDoneOpen.all, by = {}; dn.forEach(t => { const k = taskKind(t); (by[k] = by[k] || []).push(t); });
+    const done = dn.length ? `<div class="nui-dnbox"><button type="button" class="nui-dn" onclick="nuiDoneTgl('all')"><span style="min-width:0;overflow-wrap:anywhere;">✓ 済み ${cn(dn)}<span style="color:#cbd5e1;font-weight:500;">　${KIND_ORD.filter(k => by[k]).map(k => `${esc(k)} ${cn(by[k])}`).join('・')}</span></span><span style="color:#94a3b8;white-space:nowrap;">${op ? '▲ とじる' : '▼ ひらく'}</span></button>${op ? dn.map(t => taskRow(t, false, false, { sub: shortSub(t, V) })).join('') : ''}</div>` : '';
+    return { cards: L.map(card).join(''), done };
   }
   function renderTasks() {
     const pg = $('page-today'); if (!pg) return;
@@ -44925,13 +44995,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     const over = isToday ? tasks.filter(t => !t.done && !t.pregResult && t.date < T && !(t.action || '').includes('流産後') && !_isCoveredRecipSlot(t)) : [];
     const day = tasks.filter(t => t.date === V && !(t.action || '').includes('流産後') && !_isCoveredRecipSlot(t));   // ★ 2026/11/24：受卵牛を登録したドナーの枠は二重になるので出さない
     const all = [...over, ...day], left = all.filter(t => !t.done && !t.pregResult).length;
-    const G = [];
-    if (over.length) G.push(['⚠ 前の日からのこり', '#ef4444', over.sort((a, b) => a.date.localeCompare(b.date)), true]);
-    const ord = (a, b) => (a.action || '').localeCompare(b.action || '');
-    const mo = day.filter(t => t.timeOfDay === '朝'), ev = day.filter(t => t.timeOfDay === '夕'), ot = day.filter(t => t.timeOfDay !== '朝' && t.timeOfDay !== '夕');
-    if (mo.length) G.push(['☀ 朝', '#f59e0b', mo.sort(ord)]);
-    if (ev.length) G.push(['🌙 夕', '#a78bfa', ev.sort(ord)]);
-    if (ot.length) G.push(['📌 時間の決まりなし', '#94a3b8', ot.sort(ord)]);
+    const K = taskCards(all, V, T);
     box.innerHTML = `<div class="nui-dbar">
         <button aria-label="前の日" onclick="shiftViewDate(-1)">‹</button>
         <div style="flex:1;text-align:center;"><div style="font-size:16px;font-weight:900;color:#4ade80;">${esc(mdw(V))}${isToday ? '' : ' <span style="font-size:12px;color:#94a3b8;">' + (V < T ? '（過去）' : '（予定）') + '</span>'}</div><div style="font-size:12px;color:#94a3b8;">のこり ${left}件 ／ ${all.length}件</div></div>
@@ -44939,11 +45003,11 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       </div>
       <div style="padding:2px 14px 0;">
         ${isToday ? '' : '<div style="text-align:center;margin-top:10px;"><button class="nui-chip" onclick="jumpToToday()">今日に戻る</button></div>'}
-        ${G.map(([title, col, L, sd]) => `<div class="nui-tg" style="color:${col};">${title}</div><div class="nui-tl">${kindBlocks(L, sd, title)}</div>`).join('') || '<div style="text-align:center;color:#94a3b8;padding:40px 0;">✅ この日の予定はありません</div>'}
+        <div class="nui-kg">${K.cards}</div>${K.cards ? '' : `<div style="text-align:center;color:#94a3b8;padding:30px 0;">✅ ${K.done ? 'この日の予定は全部済みました' : 'この日の予定はありません'}</div>`}${K.done}
       </div>`;
     // ★ 2026/11/29：ほかの農家で移植した牛の予定（自分のタスクの下に別枠）
-    if (isToday) { const pad = box.lastElementChild; if (pad) { const d = document.createElement('div'); d.id = 'nui-ofet'; d.style.marginTop = '14px'; pad.appendChild(d); try { renderTodayOfEt(); } catch (e) { console.error('ofet', e); } }
-      if (pad && _vfOn()) { try { startVetSync(); const h = _vetData ? _vfDueHTML() : ''; if (h) { const d3 = document.createElement('div'); d3.id = 'nui-vfdue'; d3.style.marginTop = '14px'; d3.innerHTML = h; pad.prepend(d3); } } catch (e) { console.error('vfdue', e); } }   // ★ 12/02：治療の続き
+    if (isToday) { const pad = box.lastElementChild; if (pad) { const d = document.createElement('div'); d.id = 'nui-ofet'; d.className = 'nui-kx'; (pad.querySelector('.nui-kg') || pad).appendChild(d); try { renderTodayOfEt(); } catch (e) { console.error('ofet', e); } }
+      if (pad && _vfOn()) { try { startVetSync(); const h = _vetData ? _vfDueHTML() : ''; if (h) { const d3 = document.createElement('div'); d3.id = 'nui-vfdue'; d3.className = 'nui-kx'; d3.innerHTML = h; (pad.querySelector('.nui-kg') || pad).prepend(d3); } } catch (e) { console.error('vfdue', e); } }   // ★ 12/02：治療の続き
       if (pad && !_isVetFarm()) { const d2 = document.createElement('div'); d2.id = 'nui-shipin'; d2.style.marginTop = '14px'; pad.prepend(d2); try { renderEmbShipIn(); } catch (e) {} } }
   }
   const _rt = window.renderToday;
