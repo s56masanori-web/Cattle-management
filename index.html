@@ -43735,7 +43735,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120425';
+const APP_BUILD = '2026120426';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -44458,8 +44458,8 @@ html.nui #page-today > :not(#nui-today){display:none !important;}
 .nui-dbar{display:flex;align-items:center;gap:8px;padding:10px 14px;background:#0d2a1a;border-bottom:1px solid #166534;}
 .nui-dbar button{width:40px;height:40px;border-radius:10px;border:1px solid #166534;background:#0f1117;color:#4ade80;font-size:18px;cursor:pointer;}
 .nui-tg{font-size:13px;font-weight:900;margin:10px 2px 6px;}
-.nui-kg{columns:3 330px;column-gap:14px;margin-top:12px;}
-.nui-kc,.nui-kx{break-inside:avoid;margin:0 0 14px;}
+.nui-kg{margin-top:12px;}
+.nui-kc,.nui-kx{margin:0 0 14px;}
 .nui-kc{background:#1a1f2e;border:1px solid #2a3050;border-radius:12px;overflow:hidden;}
 .nui-kx:empty{display:none;}.nui-kx .tw-box{margin-bottom:0!important;}
 .nui-kh2{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#232a40;font-size:15px;font-weight:800;color:#e2e8f0;}
@@ -44949,7 +44949,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
   }
   window._nuiDoneOpen = window._nuiDoneOpen || {};
   window.nuiDoneTgl = function (k) { window._nuiDoneOpen[k] = !window._nuiDoneOpen[k]; try { renderTasks(); } catch (e) {} };
-  /* ★ 版0423：仕事ごとの箱に分けて、パソコンでは3列に並べる（スマホは1列）
+  /* ★ 版0423：仕事ごとの箱に分けて、パソコンもスマホも縦1列に並べる（版0426：3列はやめた）
      ・遅れは「○日おくれ」と文字で出す（色だけにしない）・同じ説明は箱に1回だけ書く・済みは一番下の1行にまとめる・朝／夕は見出しに付ける */
   const KIND_IC = { '授精・移植': '💉', '発情確認': '🔥', 'CIDR・ホルモン': '💊', '採卵': '🥚', '妊娠鑑定': '🔬', '検査・検診': '🩺', '分娩': '🍼', '牛の移動': '🏠', '子牛': '🐮', 'その他': '📌' };
   function shortSub(t, V) { return sub => { let x = String(sub || ''), m;
@@ -44970,7 +44970,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
     const SPLIT = ['牛の移動', 'CIDR・ホルモン', '採卵', '授精・移植', '子牛', '検査・検診', '分娩'];
     const keyOf = t => { const k = taskKind(t), a = t.action || '', late = dueOf(t) < V, tm = !late && (t.timeOfDay === '朝' || t.timeOfDay === '夕') ? t.timeOfDay : '', A = acts[k] || {}; return { k, a: SPLIT.includes(k) && ((A[a] || 0) >= 2 || Object.keys(A).length <= 3) ? a : '', tm }; };
     left.forEach(t => { const q = keyOf(t), id = [q.tm, q.k, q.a].join('|'); if (!C.has(id)) C.set(id, { ...q, L: [] }); C.get(id).L.push(t); });
-    const dn = all.filter(isDone), rank = c => (c.L.some(t => dueOf(t) < V && lateMatters(t)) ? 0 : c.L.some(t => /産室移動/.test(t.action || '')) ? 0.5 : c.tm === '朝' ? 1 : c.tm === '夕' ? 2 : c.L.some(t => dueOf(t) < V) ? 2.5 : 3);
+    const dn = all.filter(isDone), rank = c => (c.L.some(t => dueOf(t) < V && lateMatters(t)) ? 0 : c.L.some(t => /分娩予定|予定日を過ぎ/.test(t.action || '')) ? 0.3 : c.L.some(t => /産室移動/.test(t.action || '')) ? 0.5 : c.tm === '朝' ? 1 : c.tm === '夕' ? 2 : c.L.some(t => dueOf(t) < V) ? 2.5 : 3);
     const L = [...C.values()].sort((a, b) => rank(a) - rank(b) || KIND_ORD.indexOf(a.k) - KIND_ORD.indexOf(b.k) || a.a.localeCompare(b.a, 'ja'));
     const nc = A => new Set(A.map(t => t.cowId + '|' + (t.calfId || ''))).size, cn = A => nc(A) === A.length ? A.length + '頭' : `${nc(A)}頭・${A.length}件`;   // 同じ牛に2つ予定があるとき、頭数を多く数えない
     const card = c => {
