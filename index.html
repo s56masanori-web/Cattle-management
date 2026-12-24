@@ -34577,7 +34577,7 @@ function _fatModeApply() {
   if (on) {
     if (!box) { box = document.createElement('div'); box.id = 'fattab-list'; const bar = pg.querySelector('.nui-cowbar'); pg.insertBefore(box, bar ? bar.nextSibling : pg.firstChild); }
     renderFatList();
-  }
+  } else if (box) box.innerHTML = '';   // ★ 版0444：育成・肥育を見たあと子牛に戻ると、かくれた育成の一覧に同じ牛のカードが残り、▼を押すとそちらが開いていた（見えるほうは開かない）。戻ったら空にする
 }
 // ===== ★ 2026/11/26：🌱 育成タブ（◯か月齢〜肥育に入る前の子牛と、保留（繁殖候補）の雌） =====
 function _rearMonths() { return (window.FARM_CFG && +FARM_CFG.rearMonths > 0) ? +FARM_CFG.rearMonths : 5; }
@@ -34678,6 +34678,20 @@ function renderFatList() {
 // ===== ★ 2026/11/24：📥 在籍牛の一覧（JA・改良組合などの表：個体識別番号_10桁・本牛名号・最新分娩日…）から取り込む =====
 // エクセル（.xlsx）・CSV・コピーして貼り付け、のどれでも読める。読んだ中身を見せて、1頭ずつ状態を直してから取り込む
 let ZS = null;
+/* ★ 版0442：在籍の一覧と、ツールにいる牛をくらべる。
+   have＝番号が同じ牛がもういる　fix＝番号の打ちまちがいで別の牛に見えるだけの、もういる牛（生年月日と性別が同じで、番号の下4けたが同じか、ちがう数字が2つまで）→ 足さずに番号だけ直す */
+function _zsNidOK(n) { if (!/^\d{10}$/.test(n)) return false; let s = 0; for (let i = 0; i < 9; i++) s += +n[i] * (i % 2 ? 1 : 3); return (10 - s % 10) % 10 === +n[9]; }   // 個体識別番号の最後の1けたは検査数字
+function _zsMatch(L) {
+  const nd = c => String(c.nationalId || '').replace(/\D/g, ''), all = [...cows.map(c => ['cow', c]), ...calves.map(c => ['calf', c]), ...(retiredCows || []).map(c => ['ret', c])], have = {}, fix = {}, ids = new Set(L.map(a => a.nid)), used = new Set();
+  all.forEach(([k, c]) => { const n = nd(c); if (n && (!have[n] || k !== 'ret')) have[n] = c; });
+  const P = []; L.forEach(a => { if (have[a.nid]) return; all.forEach(([k, c]) => { const n = nd(c); if (n.length !== 10 || (ids.has(n) && !L.some(z => z.nid === n && z.dob && c.dob && z.dob !== String(c.dob).slice(0, 10)))) return;   // 番号は一覧にあっても、生年月日がちがう牛の番号なら、まちがいの候補にする
+       const sx = k === 'calf' ? c.sex : '雌'; if (sx && a.sex && (sx === '雄') !== _zsMale(a.sex)) return; if (String(c.dob || '').slice(0, 10) !== a.dob || !a.dob) return;
+    const df = [...n].filter((x, i) => x !== a.nid[i]).length; if (df <= 2 || n.slice(-4) === a.nid.slice(-4)) P.push([df, a, c]); }); });
+  P.sort((x, y) => x[0] - y[0]).forEach(([, a, c]) => { if (fix[a.nid] || used.has(c)) return; used.add(c); fix[a.nid] = { c, old: nd(c) }; });
+  // 小原農場の 25-c59：母 はれみ（b73）の分娩は 2025/11/10 だけ。子牛のほうだけ 11/13 になっていて、番号も一覧のどの牛とも合わない → 残った 1671539844（2025/11/10・雄）
+  if (window.FARM_CFG && FARM_CFG.farmId === 'obara' && ids.has('1671539844') && !have['1671539844'] && !fix['1671539844']) { const c = calves.find(x => nd(x) === '1725739875' && x.damId === 'b73' && x.dob === '2025-11-13'); if (c) fix['1671539844'] = { c, old: nd(c), dob: '2025-11-10' }; }
+  return { have, fix };
+}
 function _zsN(s) { return String(s == null ? '' : s).normalize('NFKC').trim(); }
 function _zsDate(v) {
   let s = _zsN(v); if (!s) return '';
@@ -34995,17 +35009,31 @@ function _zsSemen(code) { if (!code) return null; const k = _zsN(code).toUpperCa
 // ★ 2026/12/01：性別の書き方いろいろ（雄・牡・♂・去勢・去・オス・M など）。前は「牡」「去」などを雌あつかいしていた
 function _zsMale(v) { return /雄|牡|♂|去|おす|オス|^\s*(m|male|bull|steer)\s*$/i.test(String(v || '')); }
 function _zsCastr(v) { return /去/.test(String(v || '')); }
+/* ★ 版0445：もういる牛に、一覧の名号を入れる（小原農場だけ）。
+   番号と生年月日が両方同じで、ツールの名前が空欄の牛だけ。名前がある牛（「ぐりる➡ななみん」など付けかえた名前）は変えない。番号は同じなのに生年月日・性別がちがう牛は、番号のまちがいかもしれないので入れずに知らせる */
+function _zsNames(L) {
+  const o = { fill: [], keep: [], bad: [] }; if (!(window.FARM_CFG && FARM_CFG.farmId === 'obara')) return o;
+  const nd = c => String(c.nationalId || '').replace(/\D/g, ''), nz = x => _zsN(x).replace(/\s/g, ''), by = {}; L.forEach(a => { by[a.nid] = a; });
+  [['cow', cows], ['calf', calves], ['ret', retiredCows || []]].forEach(([k, X]) => X.forEach(c => { const a = by[nd(c)]; if (!a) return; const dob = _normYMD(c.dob || '') || '', sx = k === 'calf' ? c.sex : '雌';
+    if ((dob && a.dob && dob !== a.dob) || (sx && a.sex && (sx === '雄') !== _zsMale(a.sex))) { o.bad.push({ a, c, k }); return; }
+    if (!a.name) return; const now = k === 'calf' ? (c.name || '') : (c.name || cowDisplayName(c.id) || '');
+    if (!nz(now) || now === '無登録') o.fill.push({ a, c, k }); else if (nz(now) !== nz(a.name)) o.keep.push({ a, c, k, now }); }));
+  return o;
+}
 function _zsAuto(a) {
+  if (ZS.m && ZS.m.fix[a.nid]) return 'fix';
+  if (ZS.m && ZS.m.have[a.nid] && ZS.opt.exist === 'skip') return 'have';
   if (_zsMale(a.sex)) return ZS.opt.male === 'skip' ? 'skip' : 'calf';
   const T = today();
+  if (a.due && a.due < addDays(T, -30) && a.ai && (!a.calv || a.ai > a.calv)) return 'open';   // ★ 版0442：予定日を1か月以上すぎても分娩の記録がない牛は、妊娠中にしない
   if (a.due && a.due >= addDays(T, -30) && (!a.calv || a.due > a.calv)) return 'pregnant';   // ★ 分娩予定日が入っていれば妊娠中
   if (a.ai && (!a.calv || a.ai > a.calv)) return diffDays(T, a.ai) >= ZS.opt.pregDays ? 'pregnant' : 'waiting';
   if (a.par > 0 || a.calv) return 'open';
   return ZS.opt.heifer === 'calf' ? 'calf' : 'heifer';
 }
-const _ZS_ST = { pregnant: ['🤰 妊娠中', '#fbbf24'], waiting: ['🔬 妊鑑待ち', '#60a5fa'], open: ['🍼 分娩後・空胎', '#a78bfa'], heifer: ['🐮 未経産（親牛）', '#4ade80'], calf: ['🍼 子牛・育成・肥育', '#fb923c'], skip: ['✕ 取り込まない', '#64748b'] };
+const _ZS_ST = { pregnant: ['🤰 妊娠中', '#fbbf24'], waiting: ['🔬 妊鑑待ち', '#60a5fa'], open: ['🍼 分娩後・空胎', '#a78bfa'], heifer: ['🐮 未経産（親牛）', '#4ade80'], calf: ['🍼 子牛・育成・肥育', '#fb923c'], fix: ['🔁 番号を直す（もういる牛）', '#f472b6'], have: ['✓ もう入っている（何もしない）', '#64748b'], skip: ['✕ 取り込まない', '#64748b'] };
 function openZaisekiImport() {
-  ZS = { list: [], st: {}, opt: { tag: 't4', pregDays: 60, heifer: 'cow', male: 'calf', exist: 'add' } };
+  ZS = { list: [], st: {}, opt: { tag: 't4', pregDays: 60, heifer: 'cow', male: 'calf', exist: 'add', ctag: 'same', ...(window.FARM_CFG && FARM_CFG.farmId === 'obara' ? { exist: 'skip', heifer: 'calf', ctag: 'blank' } : {}) } };
   document.getElementById('zs-modal')?.remove();
   const w = document.createElement('div'); w.id = 'zs-modal';
   w.style.cssText = 'position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:10px;';
@@ -35038,9 +35066,9 @@ function _zsGo(rows) {
   const L = _zsParse(rows || []);
   if (!L) return _zsStep1('「個体識別番号」の列が見つかりません。在籍牛一覧の表か確かめてください');
   if (!L.length) return _zsStep1('牛の行が見つかりません（個体識別番号が10桁の行がありません）');
-  ZS.list = L; ZS.st = {}; _zsStep2();
+  ZS.list = L; ZS.st = {}; ZS.m = _zsMatch(L); _zsStep2();
 }
-function _zsOpt(k, v) { ZS.opt[k] = v; if (['pregDays', 'heifer', 'male'].includes(k)) ZS.st = {}; _zsStep2(); }
+function _zsOpt(k, v) { ZS.opt[k] = v; if (['pregDays', 'heifer', 'male', 'exist'].includes(k)) ZS.st = {}; _zsStep2(); }
 function _zsSet(nid, v) { ZS.st[nid] = v; _zsStep2(); }
 function _zsStep2() {
   const L = ZS.list, st = a => ZS.st[a.nid] || _zsAuto(a);
@@ -35052,7 +35080,7 @@ function _zsStep2() {
   const sel = (k, opts) => `<select onchange="_zsOpt('${k}',this.value)" style="background:#0b1220;border:1px solid #334155;color:#e2e8f0;border-radius:6px;padding:3px 6px;font-size:12px;">${opts.map(([v, l]) => `<option value="${v}" ${String(ZS.opt[k]) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   // ★ 2026/11/30：取り込む前に耳標を確かめる（桁が足りない・ファイルの中で同じ耳標・もういる牛と同じ耳標でちがう牛・同じ個体識別番号が2行）
   const W = (() => { const want = ZS.opt.tag === 't5' ? 5 : 4, byTag = {}, byNid = {}, out = { short: [], dupTag: [], clash: [], dupNid: [] }, bad = new Set();
-    L.forEach(a => { if (st(a) === 'skip') return; const t = String(a[ZS.opt.tag] || ''); (byTag[t] = byTag[t] || []).push(a); (byNid[a.nid] = byNid[a.nid] || []).push(a);
+    L.forEach(a => { if (['skip', 'have', 'fix'].includes(st(a)) || (st(a) === 'calf' && ZS.opt.ctag === 'blank')) return; const t = String(a[ZS.opt.tag] || ''); (byTag[t] = byTag[t] || []).push(a); (byNid[a.nid] = byNid[a.nid] || []).push(a);
       if (!/^\d+$/.test(t) || t.length !== want) { out.short.push(a); bad.add(a.nid); }
       const ex = cows.concat(retiredCows || []).find(c => c.id === t && String(c.nationalId || '').replace(/\D/g, '') !== a.nid); if (ex) { out.clash.push(a); bad.add(a.nid); } });
     Object.values(byTag).forEach(g => { if (g.length > 1 && new Set(g.map(x => x.nid)).size > 1) g.forEach(a => { out.dupTag.push(a); bad.add(a.nid); }); });
@@ -35075,9 +35103,14 @@ function _zsStep2() {
   const row = a => { const s = st(a), [lab, col] = _ZS_ST[s], sm = _zsSemen(a.code), tag = a[ZS.opt.tag];
     const sub = [a.dob ? fmtDate(a.dob) + '生' : '', a.calv ? `分娩 ${fmtDate(a.calv)}` : '', a.ai ? `授精 ${fmtDate(a.ai)} ${E(a.code)}${a.code ? (sm ? ' → ' + E(sm.name) : ' <span style="color:#fbbf24;">⚠ 在庫にない略号（略号のまま入れます）</span>') : ''}・${diffDays(today(), a.ai)}日` : '授精なし'].filter(Boolean).join('・');
     return `<div style="border-bottom:1px solid #1e2b3a;padding:7px 2px;font-size:12.5px;"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
-      <span>${W.bad.has(a.nid) ? '<span style="color:#fbbf24;">⚠</span> ' : ''}<b class="nui-mono">${E(tag)}</b> ${E(a.name)}・${E(_zsBreed(a.breedRaw))}・${E(a.sex)}・${a.par}産${have.has(a.nid) || haveC.has(a.nid) ? ' <span style="color:#94a3b8;font-size:11px;">（もういる牛）</span>' : ''}</span>
+      <span>${W.bad.has(a.nid) ? '<span style="color:#fbbf24;">⚠</span> ' : ''}<b class="nui-mono">${E(s === 'calf' || s === 'fix' ? a.nid.slice(0, 5) + '-' + a.nid.slice(5, 9) + '-' + a.nid.slice(9) : tag)}</b> ${E(a.name)}・${E(_zsBreed(a.breedRaw))}・${E(a.sex)}・${a.par}産${have.has(a.nid) || haveC.has(a.nid) ? ' <span style="color:#94a3b8;font-size:11px;">（もういる牛）</span>' : ''}</span>
       <select onchange="_zsSet('${a.nid}',this.value)" style="background:#0b1220;border:1px solid ${col};color:${col};border-radius:6px;padding:2px 4px;font-size:11.5px;">${Object.entries(_ZS_ST).map(([k, [l]]) => `<option value="${k}" ${k === s ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-      <div style="font-size:11px;color:#94a3b8;margin-top:2px;">${sub}</div></div>`; };
+      <div style="font-size:11px;color:#94a3b8;margin-top:2px;">${sub}</div>${s === 'fix' && ZS.m.fix[a.nid] ? (() => { const f = ZS.m.fix[a.nid]; return `<div style="font-size:12px;color:#f9a8d4;margin-top:2px;">${E(f.c.earTagId || f.c.id)} の番号を直します：${E(f.old)} → ${E(a.nid)}${f.dob ? `<br>生年月日も直します：${E(fmtDate(f.c.dob))} → ${E(fmtDate(f.dob))}（母の分娩の記録と一覧に合わせる）` : ''}</div>`; })() : ''}</div>`; };
+  const hv = L.filter(a => st(a) === 'have'), nw = L.filter(a => !['have', 'skip', 'fix'].includes(st(a))), fx = L.filter(a => st(a) === 'fix'), sk = L.filter(a => st(a) === 'skip');
+  const newN = nw.filter(a => !have.has(a.nid) && !haveC.has(a.nid)).length;
+  const nm = _zsNames(L), tg = x => E(x.k === 'calf' ? (x.c.earTagId || '耳標なし') : x.c.id), nmBox = (nm.bad.length ? `<div style="background:#1a1508;border:1px solid #b45309;border-radius:10px;padding:9px 10px;font-size:12.5px;line-height:1.7;margin-top:8px;color:#fde68a;">⚠ 番号は同じなのに、生年月日か性別がちがう牛 ${nm.bad.length}頭（番号をもう一度見てください。名号は入れません）${nm.bad.map(x => `<div><b class="nui-mono">${tg(x)}</b> ${E(x.c.name || '')}　ツール ${E(fmtDate(x.c.dob))}${x.k === 'calf' ? E(x.c.sex || '') : ''}／一覧 ${E(fmtDate(x.a.dob))}${E(x.a.sex)}${x.a.name ? '（' + E(x.a.name) + '）' : ''}</div>`).join('')}</div>` : '')
+    + (nm.fill.length ? `<details open style="background:#121c2b;border:1px solid #2a3a4a;border-radius:10px;padding:9px 10px;font-size:12.5px;line-height:1.8;margin-top:8px;"><summary style="cursor:pointer;font-weight:700;">📝 名前が空欄の牛に、名号を入れる ${nm.fill.length}頭</summary>${nm.fill.map(x => `<span style="display:inline-block;margin-right:12px;"><b class="nui-mono">${tg(x)}</b> → ${E(x.a.name)}</span>`).join('')}</details>` : '')
+    + (nm.keep.length ? `<details style="background:#121c2b;border:1px solid #2a3a4a;border-radius:10px;padding:9px 10px;font-size:12.5px;line-height:1.8;margin-top:8px;"><summary style="cursor:pointer;font-weight:700;">名前がちがう牛 ${nm.keep.length}頭（ツールの名前のまま。変えません）</summary>${nm.keep.map(x => `<div><b class="nui-mono">${tg(x)}</b> ツール「${E(x.now)}」／一覧「${E(x.a.name)}」</div>`).join('')}</details>` : '');
   document.getElementById('zs-in').innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;"><b style="font-size:16px;">✓ ${L.length}頭 読めました</b><button class="modal-close" onclick="_zsClose()">✕</button></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0;">${Object.entries(_ZS_ST).filter(([k]) => cnt[k]).map(([k, [l, c]]) => `<div style="background:#1a1f2e;border:1px solid #2a3050;border-radius:9px;padding:7px 9px;font-size:12px;">${l}<b style="display:block;font-size:17px;color:${c};">${cnt[k]}頭</b></div>`).join('')}</div>
     <div style="background:#121c2b;border:1px solid #2a3a4a;border-radius:10px;padding:9px 10px;font-size:12.5px;line-height:2;">
@@ -35085,19 +35118,26 @@ function _zsStep2() {
       授精から <input type="number" value="${ZS.opt.pregDays}" style="width:56px;background:#0b1220;border:1px solid #334155;color:#e2e8f0;border-radius:6px;padding:2px 4px;" onchange="_zsOpt('pregDays',+this.value||60)"> 日以上たっている牛は <b>妊娠中</b> にする<br>
       <span style="font-size:11px;color:#94a3b8;">それより短い牛は「妊鑑待ち」にして、妊鑑のタスクを作ります</span><br>
       産次0の雌 ${sel('heifer', [['cow', '親牛（未経産）にする'], ['calf', '子牛・育成にする']])}　雄 ${sel('male', [['calf', '子牛・肥育に入れる'], ['skip', '取り込まない']])}<br>
-      ${ex ? `もういる牛 ${ex}頭：新しい分娩・授精の記録だけ足します（牛の情報は書きかえません）` : ''}</div>${warnBox}${sireBox}
+      子牛・育成・肥育の耳標 ${sel('ctag', [['blank', '空欄にしておく'], ['same', '上の番号を入れる']])}<br>
+      ${ex ? `もういる牛 ${ex}頭 ${sel('exist', [['skip', '何もしない'], ['add', '新しい分娩・授精の記録だけ足す']])}` : ''}</div>${warnBox}${nmBox}${sireBox}
     <div style="font-size:11px;color:#94a3b8;margin:8px 0 2px;">状態は1頭ずつ直せます</div>
-    <div>${L.map(row).join('')}</div>
-    <button class="btn btn-primary" style="width:100%;margin-top:12px;" onclick="_zsApply()">✓ ${L.filter(a => st(a) !== 'skip').length}頭を取り込む</button>
+    ${fx.length ? `<div style="font-weight:700;margin-top:10px;color:#f9a8d4;">🔁 もういる牛の番号を直す ${fx.length}頭</div>${fx.map(row).join('')}` : ''}
+    ${nw.length ? `<div style="font-weight:700;margin-top:12px;">${hv.length || ZS.opt.exist === 'skip' ? '＋ 新しく入れる' : '入れる・足す'} ${nw.length}頭</div>${nw.map(row).join('')}` : ''}
+    ${sk.length ? `<div style="font-weight:700;margin-top:12px;color:#94a3b8;">取り込まない ${sk.length}頭</div>${sk.map(row).join('')}` : ''}
+    ${hv.length ? `<details style="margin-top:12px;"><summary style="cursor:pointer;color:#94a3b8;">もう入っている牛 ${hv.length}頭（何もしません）</summary>${hv.map(row).join('')}</details>` : ''}
+    <button class="btn btn-primary" style="width:100%;margin-top:12px;" onclick="_zsApply()">✓ ${[newN ? `${newN}頭を新しく入れる` : '', nw.length - newN ? `${nw.length - newN}頭に記録を足す` : '', fx.length ? `${fx.length}頭の番号を直す` : '', nm.fill.length ? `${nm.fill.length}頭に名号を入れる` : ''].filter(Boolean).join('・') || '入れる牛はいません'}</button>
     <div style="text-align:center;font-size:12px;color:#94a3b8;margin-top:8px;cursor:pointer;" onclick="_zsStep1()">‹ もどる</div>`;
 }
 async function _zsApply() {
+  if (ZS.busy) return; ZS.busy = true; ZS.m = _zsMatch(ZS.list); try { armUndo('在籍の一覧を取り込みました'); } catch (e) {}   // 開いている間にほかの端末で入った分も見てから入れる。連打しても1回
   const T = today(), st = a => ZS.st[a.nid] || _zsAuto(a);
   const nidOfX = c => String(c.nationalId || '').replace(/\D/g, '');
-  let nCow = 0, nCalf = 0, nAdd = 0, nIb = 0, nFix = 0;
+  let nCow = 0, nCalf = 0, nAdd = 0, nIb = 0, nFix = 0, nNm = 0; _zsNames(ZS.list).fill.forEach(x => { x.c.name = x.a.name; x.c._mt = Date.now(); nNm++; });
   const fy = d => 'R' + (parseInt(String(d).slice(0, 4)) - 2018);
   ZS.list.forEach(a => {
-    const s = st(a); if (s === 'skip') return;
+    const s = st(a); if (s === 'skip' || s === 'have') return;
+    if (s === 'fix') { const f = (ZS.m || { fix: {} }).fix[a.nid]; if (!f) return; const k = calves.find(x => x.id === f.c.id && nidOfX(x) === f.old) || cows.find(x => x.id === f.c.id && nidOfX(x) === f.old) || retiredCows.find(x => x.id === f.c.id && nidOfX(x) === f.old); if (!k) return;
+      k.nationalId = a.nid; if (f.dob) k.dob = f.dob; if (!k.name && a.name) k.name = a.name; k._mt = Date.now(); insemBookRecords.forEach(r => { if (r && String(r.c || '').startsWith(f.old)) { r.c = a.nid + String(r.c).slice(f.old.length); r._mt = Date.now(); } }); nFix++; return; }
     const sm = _zsSemen(a.code), sireName = sm ? sm.name : ((ZS.aiSire || {})[a.nid] || a.code);   // ★ 取り込む前に選んだ種
     const breed = _zsBreed(a.breedRaw), tag = a[ZS.opt.tag] || a.t4;
     const snap = { at: T, kids: a.kids, firstCalvAge: a.fca, ci: a.ci, ciAvg: a.cia, dim: a.dim, daysAI: a.dai, open: a.open, aiCount: a.aic, code: a.code, deposit: a.dep, depositTo: a.depTo, regNo: a.reg, gs: a.gs, firstAiAge: a.fai, due: a.due };
@@ -35113,7 +35153,8 @@ async function _zsApply() {
     if (s !== 'calf' && calves.some(c => nidOfX(c) === a.nid) && !cows.some(c => nidOfX(c) === a.nid)) return;   // もう子牛のほうにいる牛（振り分けた子）は、親牛にしない
     if (s === 'calf') {
       if (calves.some(c => nidOfX(c) === a.nid)) return;
-      calves.push({ id: 'zs' + a.nid, earTagId: tag, nationalId: a.nid, name: a.name, dob: a.dob, sex: _zsMale(a.sex) ? '雄' : '雌', breed, damId: '', sire: a.sire, maternalSire: a.ms, maternalGrandSire: a.gs,
+      if (cows.some(c => nidOfX(c) === a.nid)) return;
+      calves.push({ id: 'zs' + a.nid, _mt: Date.now(), earTagId: ZS.opt.ctag === 'blank' ? '' : tag, nationalId: a.nid, name: a.name, dob: a.dob, sex: _zsMale(a.sex) ? '雄' : '雌', breed, damId: '', sire: a.sire, maternalSire: a.ms, maternalGrandSire: a.gs,
         insemType: 'ai', embryoNo: '', donor: '', weight: '', castrated: _zsCastr(a.sex), memo: '在籍牛一覧から', status: _ageMonths(a.dob, T) < _rearMonths() ? 'active' : 'moved', moves: [], calvingRecordId: '' });
       nCalf++; return;
     }
@@ -35147,7 +35188,7 @@ async function _zsApply() {
   try { ensureInsemIds(); resetInsemSnap(); } catch (e) {}
   try { repairMissingPregTasks(); } catch (e) {}
   save(); _zsClose(); renderAll();
-  appAlert(`取り込みました。\n親牛 ${nCow}頭・子牛など ${nCalf}頭\n授精簿に ${nIb}行${nAdd ? `\nもういる牛に足した記録 ${nAdd}件` : ''}${nFix ? `\n雌になっていた雄を直した ${nFix}頭` : ''}`);
+  appAlert(`取り込みました。\n親牛 ${nCow}頭・子牛など ${nCalf}頭\n授精簿に ${nIb}行${nAdd ? `\nもういる牛に足した記録 ${nAdd}件` : ''}${nFix ? `\nもういる牛の番号・性別を直した ${nFix}頭` : ''}${nNm ? `\n名号を入れた ${nNm}頭` : ''}`);
 }
 function renderRetFatList() {
   const box = document.getElementById('fattab-list'); if (!box) return;
@@ -35228,9 +35269,10 @@ function _cyStat(c) {
 }
 function _cyCert(c) { try { return calfNeedsCert(c); } catch (e) { return false; } }
 function _calfYearAll() { return (calves || []).filter(c => c.dob && +String(c.dob).slice(0, 4) === _cym.y); }
+function _cyKept(c) { return _isKeptCalf(c) && !_calfGone(c); }   // ★ 版0443：生まれ年度ごとでも、保留（繁殖候補）が分かるように
 function _calfYearList() {
   const f = _cym.f;
-  return _calfYearAll().filter(c => f === 'all' ? true : f === 'f' ? _cySex(c) === '雌' : f === 'm' ? /雄|去勢/.test(_cySex(c)) :
+  return _calfYearAll().filter(c => f === 'all' ? true : f === 'kept' ? _cyKept(c) : f === 'f' ? _cySex(c) === '雌' : f === 'm' ? /雄|去勢/.test(_cySex(c)) :
     f === 'cast' ? _cyAlive(c) && c.sex === '雄' && !c.castrated : f === 'horn' ? _cyAlive(c) && !c.dehorned : f === 'nose' ? _cyAlive(c) && !c.nosePrint :
     f === 'sub' ? _calfSubTodo(c) : f === 'cert' ? _cyCert(c) : f.startsWith('b:') ? _cyBreed(c) === f.slice(2) : true);
 }
@@ -35251,7 +35293,7 @@ function _calfYearUI() {
   document.getElementById('calf-year-sum').innerHTML = `<div style="font-size:11px;color:var(--muted);">R${_cym.y - 2018}年度（${_cym.y}年1〜12月）に生まれた子</div>
     <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;"><span style="font-size:26px;font-weight:900;font-family:'JetBrains Mono',monospace;">${A.length}<span style="font-size:13px;"> 頭</span></span><span style="font-size:12.5px;">雄・去勢 ${nM}　雌 ${nF}${nD ? '　死亡 ' + nD : ''}${nS ? '　出荷 ' + nS : ''}</span></div>
     <div style="font-size:11.5px;color:var(--muted);">${brs.map(x => x[0] + ' ' + x[1]).join('・')}${brs.length ? '　｜　' : ''}AI ${A.length - nET}・ET ${nET}</div>`;
-  const F = [['all', '全て', A.length], ['f', '雌', nF], ['m', '雄', nM], ...brs.map(x => ['b:' + x[0], x[0], x[1]]),
+  const F = [['all', '全て', A.length], ['kept', '🌟 保留', cnt(_cyKept)], ['f', '雌', nF], ['m', '雄', nM], ...brs.map(x => ['b:' + x[0], x[0], x[1]]),
     ['cast', '去勢まだ', cnt(c => _cyAlive(c) && c.sex === '雄' && !c.castrated)], ['horn', '除角まだ', cnt(c => _cyAlive(c) && !c.dehorned)], ['nose', '鼻紋まだ', cnt(c => _cyAlive(c) && !c.nosePrint)],
     _certSubOnG() ? ['sub', '🏛 未提出', cnt(_calfSubTodo)] : ['cert', '📄 証明書まだ', cnt(_cyCert)]];
   document.getElementById('calf-year-filters').innerHTML = F.filter(x => x[0] === 'all' || x[2] || _cym.f === x[0]).map(x => chip(_cym.f === x[0], `${x[1]} ${x[2]}`, `setCalfYF('${x[0]}')`)).join('');
@@ -35262,11 +35304,11 @@ function _cyRowHTML(c) {
   const tag = (l, ok, show = true) => show ? `<span style="font-size:10.5px;padding:0 6px;border-radius:5px;border:1px ${ok ? 'solid' : 'dashed'} ${ok ? 'rgba(74,222,128,.5)' : 'var(--border)'};color:${ok ? '#4ade80' : 'var(--muted)'};">${l} ${ok ? '✓' : 'まだ'}</span>` : '';
   const flags = alive ? [tag('除角', !!c.dehorned), tag('去勢', !!c.castrated, c.sex === '雄'), tag('鼻紋', !!c.nosePrint),
     _certSubOnG() && (c.dob || '') >= '2026-10-01' ? (c.certSubmitted ? `<span style="font-size:10.5px;padding:0 6px;border-radius:5px;border:1px solid rgba(74,222,128,.5);color:#4ade80;">🏛 提出 ${E(fmtDateShort(c.certSubmitted))}</span>` : `<span style="font-size:10.5px;padding:0 6px;border-radius:5px;border:1px dashed rgba(251,191,36,.6);color:#fbbf24;">🏛 未提出</span>`) : ''].filter(Boolean).join('') : '';
-  const st = _cyStat(c);
-  return `<div style="border-bottom:1px solid var(--border);">
+  const kp = _cyKept(c), st = kp ? _cyStat(c).replace(/^繁殖候補・?/, '') : _cyStat(c), kb = !kp ? '' : ` <span style="display:inline-block;font-size:12px;font-weight:800;color:#4ade80;background:#0a2a0a;border:1px solid var(--accent2);border-radius:5px;padding:1px 8px;">${_calfAsCow(c) ? '🌟 保留（親牛に登録済み）' : '🌟 保留'}</span>`;
+  return `<div style="border-bottom:1px solid var(--border);${kp ? 'background:#0d2a1a;' : ''}">
     <div onclick="const n=this.nextElementSibling;n.style.display=n.style.display==='none'?'flex':'none'" style="display:flex;gap:10px;align-items:flex-start;padding:10px 4px;cursor:pointer;">
       <span style="font-size:12px;color:var(--muted);min-width:40px;padding-top:2px;">${E(fmtDateShort(c.dob))}</span>
-      <div style="flex:1;min-width:0;"><span style="font-family:'JetBrains Mono',monospace;font-weight:700;font-size:15px;">${E(c.earTagId || '耳標なし')}</span>${nid.length === 10 ? ` <span class="nui-nid">${E(nid.slice(5, 9) + '-' + nid.slice(9))}</span>` : ''}　<span style="font-size:13px;">${E([_cySex(c), _cyBreed(c)].filter(Boolean).join('・'))}</span>${sz ? ` <span style="font-size:11px;color:var(--muted);">体格${E(sz)}</span>` : ''}
+      <div style="flex:1;min-width:0;"><span style="font-family:'JetBrains Mono',monospace;font-weight:700;font-size:15px;">${E(c.earTagId || '耳標なし')}</span>${nid.length === 10 ? ` <span class="nui-nid">${E(nid.slice(5, 9) + '-' + nid.slice(9))}</span>` : ''}　<span style="font-size:13px;">${E([_cySex(c), _cyBreed(c)].filter(Boolean).join('・'))}</span>${sz ? ` <span style="font-size:11px;color:var(--muted);">体格${E(sz)}</span>` : ''}${kb}
         <div style="font-size:12px;color:var(--muted);">${E([c.sire && dam ? c.sire + '×' + dam : c.sire || (dam ? '母 ' + dam : ''), et ? 'ET' : 'AI'].filter(Boolean).join('　'))}${st ? `　<span style="color:${st === '死亡' ? '#f87171' : st === '出荷' ? '#93c5fd' : 'var(--muted)'};">${E(st)}</span>` : ''}</div>
         ${flags ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">${flags}</div>` : ''}</div>
       <span style="color:var(--muted);font-size:12px;padding-top:2px;">▾</span></div>
@@ -35499,10 +35541,11 @@ function renderCalves() {
   const _cbase = calves.filter(c => !_isFatCalf(c));   // ★ 2026/11/24：肥育の月齢になった牛は「🥩 肥育」のほうに出す
   // ★ 2026/11/26：「全て」は子牛（◯か月まで）だけ。それより上は「🌱 育成」に出す（ほかの絞り込みは今までどおり全部から）
   //   さがすときは、育成・肥育の牛もふくめて全部からさがす（「13」で13番の牛が出ないことがあった）
-  let filtered = calfFilter === 'all' || !calfFilter ? (calfSearchVal ? calves.slice() : _cbase.filter(c => !_isRearCalf(c))) : _cbase;
-  if (calfFilter === 'pending') filtered = _cbase.filter(c => c.status === 'active');
-  else if (calfFilter === 'kept') filtered = _cbase.filter(c => c.status === 'kept' || c.isBreedingCandidate);
-  else if (calfFilter === 'moved') filtered = _cbase.filter(c => c.status === 'moved');
+  let filtered = calfFilter === 'all' || !calfFilter ? (calfSearchVal ? calves.slice() : _cbase.filter(c => !_isRearCalf(c) && !_calfGone(c) && !_calfAsCow(c))) : _cbase;
+  // ★ 版0443：前は「育成ではない牛」を全部「子牛」に入れていたので、死亡・出荷した牛と、親牛に登録した牛（育成からは外れる）まで「いま飼っている子」に出ていた
+  if (calfFilter === 'pending') filtered = _cbase.filter(c => c.status === 'active' && !_calfGone(c));
+  else if (calfFilter === 'kept') filtered = _cbase.filter(c => (c.status === 'kept' || c.isBreedingCandidate) && !_calfGone(c));
+  else if (calfFilter === 'moved') filtered = _cbase.filter(c => c.status === 'moved' && !_calfGone(c));
   else if (calfFilter === 'certTodo') filtered = _cbase.filter(calfNeedsCert);
   else if (calfFilter === 'subTodo') filtered = calves.filter(_calfSubTodo);
   const _ym = _calfYearMode();   // ★ 2026/11/29：「🐮 年度で見る」：その年に生まれた子を全部（出荷・死亡もふくむ）
@@ -39649,7 +39692,7 @@ function exportBackup() {
     otherFarms: (typeof otherFarms!=='undefined' ? otherFarms : []),
     externalUseRecords: (window.externalUseRecords || JSON.parse(_store.getItem('externalUseRecords')||'[]')),
   };
-  ['lastCalfNatIdPrefix','data_version','_base'].forEach(k => { const v = _store.getItem(k); if (v != null) data[k] = v; });
+  ['lastCalfNatIdPrefix','data_version','_base','feedTrials'].forEach(k => { const v = _store.getItem(k); if (v != null) data[k] = v; });
   const html = document.documentElement.outerHTML;
   const allKeys = Object.keys(data);
   const script = `\n<script id="backup-restore">\n(function(){\n  const d=${JSON.stringify(data)};\n  ${JSON.stringify(allKeys)}.forEach(k=>{\n    if(d[k]!==undefined) try{localStorage.setItem(k, typeof d[k]==='string'?d[k]:JSON.stringify(d[k]));}catch(e){}\n  });\n  document.getElementById('backup-restore')?.remove();\n})();\n<\/script>`;
@@ -44209,7 +44252,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120441';
+const APP_BUILD = '2026120445';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -44717,7 +44760,7 @@ function runDailyBackup(dbRef) {
    'collectionRecords','collectionRecordsNew','etRecords','fatteningRecords',
    'insemBookRecords','insemBookEdits','insemBookDelLog','staticDonorAIFlags','donorAIRecords',
    'pendingEtList','pendingUseRecords','transferBook','miscarriageRecords','fattenDeaths','farmTargets',
-   'lastCalfNatIdPrefix','otherFarms','externalUseRecords','data_version','_base'].forEach(k => {
+   'lastCalfNatIdPrefix','otherFarms','externalUseRecords','data_version','_base','feedTrials'].forEach(k => {
     const v = _store.getItem(k);
     if (v) backupData[k] = v;
   });
@@ -45221,6 +45264,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
           <span style="font-size:12px;background:#1e2333;border:1px solid #2a3050;border-radius:8px;padding:3px 8px;">💊 処置 <b>${cat.other}</b></span>
         </div></div>
       ${shortcutsHTML()}
+      ${(() => { try { return window.ftHomeHTML ? ftHomeHTML() : ''; } catch (e) { console.error('ftHome', e); return ''; } })()}
       ${(() => { try { return _vfHomeTxHTML(); } catch (e) { console.error('homeTx', e); return ''; } })()}
       ${homeOpenHTML()}
       ${near ? `<section class="nui-card" style="padding:12px 14px;">
@@ -47962,7 +48006,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       <div class="sec">📅 予定</div><div class="g3">
         ${tile('nui-p', '🍼', 'お産予定', "switchTab('preg')")}${tile('nui-y', '🗓', 'カレンダー', "switchTab('calendar')")}${tile('nui-o', '🔔', '要確認', "switchTab('check')", chk, '#f59e0b')}</div>
       <div class="sec">📊 成績</div><div class="g3">
-        ${tile('nui-o', '📊', '牧場の成績', "_annTab='sum';switchTab('annual')")}${tile('nui-o', '🥩', '肥育成績', "switchTab('fattening')", '', '', 'fattening')}${tile('nui-r', '🚫', '廃用・死亡', "switchTab('retired')")}${tile('nui-y', '🚚', '出荷した牛', 'nuiShipList()', (window.nuiShipTodo && nuiShipTodo()) || '', '#f59e0b')}${_mktOn() ? tile('nui-g', '💴', '販売実績', 'nuiSales()', (calves || []).filter(c => c.sale && !c.sale.price).length || '', '#f59e0b') : ''}</div>
+        ${tile('nui-o', '📊', '牧場の成績', "_annTab='sum';switchTab('annual')")}${tile('nui-o', '🥩', '肥育成績', "switchTab('fattening')", '', '', 'fattening')}${window.ftOn && ftOn() ? tile('nui-o', '🌽', '給与試験', 'ftOpen()') : ''}${tile('nui-r', '🚫', '廃用・死亡', "switchTab('retired')")}${tile('nui-y', '🚚', '出荷した牛', 'nuiShipList()', (window.nuiShipTodo && nuiShipTodo()) || '', '#f59e0b')}${_mktOn() ? tile('nui-g', '💴', '販売実績', 'nuiSales()', (calves || []).filter(c => c.sale && !c.sale.price).length || '', '#f59e0b') : ''}</div>
       <div class="sec">📚 記録簿・在庫</div><div class="g3">
         ${tile('nui-y', '📋', '授精簿', "switchTab('insembook')")}${tile('nui-p', '🌱', '採卵記録', "switchTab('collection')", '', '', 'collection')}${tile('nui-o', '🥚', '種・胚在庫', "switchTab('semen')", sem, '#ef4444')}${tile('nui-b', '💊', '薬品・治療簿', "switchTab('vet')")}</div>
       <div class="sec">🖨 書類・印刷</div><div class="lst">
@@ -48646,6 +48690,376 @@ function _tourDraw() {
   #fsw .fsw-qh.on{background:#60a5fa;color:#000;} #fsw .fsw-tip{margin:4px 0 8px;background:#0f1d33;border:1px solid #60a5fa;border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.65;color:#cbd5e1;}`;
   document.head.appendChild(st);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', btn); else btn();
+})();
+</script>
+<script>
+/* ===== ★ 版0442（2026/12/24）：🌽 給与試験（小原農場だけ） =====
+   データは肥育成績などとは別の場所（<農場>/feedTrials/…）に、記録1件ごとに置く。配列を丸ごと送らない。
+   ・info/<試験>          名前・開始日・終了日
+   ・grp/<試験>/<群>      頭数（牛を選ばないとき）
+   ・cows/<試験>/<牛>     群に入れた牛（識別番号でつなぐ）・入れた日・抜けた日と理由
+   ・chg/<試験>/<番号>    番号の分からない牛が抜けた記録
+   ・rat/<試験>/<群>_<日付>  1頭1日の給与量（その日から）
+   ・day/<試験>/<日付>_<群>  日々の記録    ・dung/<試験>/<日付>_<群>  糞の記録
+   同じ群・同じ日は置き場所が1つしかないので、何台で入れても・連打しても二重にならない。
+   送るときは transaction で「クラウドの今の値」を見てから、直した欄だけを書く。ほかの端末が先にちがう数字を入れていたら、どちらにするか聞く。
+   まだ送れていない分（ftQueue）は端末に残し、つながったら送る。消すときは印（_del）を付けて隠すだけ。 */
+(function () {
+  const ON = () => !!(window.FARM_CFG && FARM_CFG.farmId === 'obara');
+  const E = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const G = { a: { n: 'オリを入れる群', s: 'オリ群', c: '#f59e0b', i: '🍷' }, b: { n: '入れない群', s: '入れない群', c: '#60a5fa', i: '🌽' } };
+  const FEED = [['ori', 'オリサイレージ'], ['dent', 'デントコーンサイレージ'], ['conc', '濃厚飼料'], ['oth', 'そのほか（乾草・わらなど）']];
+  const DAYF = [['fed', '与えた量'], ['left', '残飼'], ['temp', '餌の温度'], ['hrs', '給餌から何時間後'], ['air', '気温'], ['memo', 'メモ']];
+  const DUNGF = [['hard', '硬さ'], ['grain', '未消化の粒'], ['fiber', '長い繊維'], ['memo', 'メモ']];
+  const HARD = ['', '水のよう', 'ゆるい', 'ちょうどよい（積み重なる）', 'やや硬い', '硬い'], LV = { 1: '少ない', 2: 'ふつう', 3: '多い' };
+  const INFOF = [['name', '試験名'], ['start', '開始日'], ['end', '終了日']];
+  const LAB = {}; [...DAYF, ...DUNGF, ...INFOF, ...FEED, ['heads', '頭数'], ['out', '抜けた日'], ['reason', '理由'], ['g', '群'], ['from', '入れた日'], ['_del', '消した印']].forEach(([k, l]) => LAB[k] = l);
+  const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const md = d => d ? +d.slice(5, 7) + '/' + +d.slice(8, 10) : '';
+  const nil = v => v === undefined || v === null || v === '' ? null : v;
+  const num = x => { const s = String(x == null ? '' : x).normalize('NFKC').replace(/[−ー―‐]/g, '-').replace(/[,\s]|kg|℃|度|時間/g, ''); if (s === '') return null; return /^-?\d*\.?\d+$|^-?\d+\.$/.test(s) ? +s : NaN; };
+  const r1 = v => v == null ? '—' : (Math.round(v * 10) / 10).toLocaleString();
+
+  // ---------- データと同期 ----------
+  let R = {}, Q = {}, C = [], M = null, started = false, sending = {}, badWrite = '';
+  const load = (k, d) => { try { return JSON.parse(_store.getItem(k) || '') || d; } catch (e) { return d; } };
+  const keep = () => { try { _store.setItem('ftQueue', JSON.stringify(Q)); _store.setItem('ftConf', JSON.stringify(C)); } catch (e) { appAlert('この端末に記録をしまえませんでした。空き容量を確かめてください'); } };
+  const getAt = (o, p) => p.split('/').reduce((x, k) => x == null ? x : x[k], o);
+  function view() {   // クラウドの中身に、まだ送れていない分を重ねる
+    if (M) return M;
+    M = JSON.parse(JSON.stringify(R || {}));
+    Object.entries(Q).forEach(([p, f]) => { const ks = p.split('/'); let o = M; ks.forEach(k => { if (!o[k] || typeof o[k] !== 'object') o[k] = {}; o = o[k]; }); Object.entries(f).forEach(([k, q]) => { if (q.v === null) delete o[k]; else o[k] = q.v; }); });
+    return M;
+  }
+  const rec = p => { const x = getAt(view(), p); return x && !x._del ? x : null; };
+  const recs = p => Object.entries(getAt(view(), p) || {}).filter(([, x]) => x && typeof x === 'object' && !x._del);
+  function put(p, fields) {   // 変わった欄だけを1件に書く。base＝直す前に見えていた値
+    if (window._tabStopped) { try { _tabShowStop(); } catch (e) {} return false; }
+    const cur = getAt(view(), p) || {}, q = Q[p] || {}; let n = 0;
+    Object.entries(fields).forEach(([k, v]) => { v = nil(v); if (nil(cur[k]) === v) return; q[k] = { v, b: q[k] ? q[k].b : nil((getAt(R, p) || {})[k]) }; n++; });
+    if (!n) return true;
+    q._t = { v: Date.now(), b: null }; try { q._by = { v: _histDevice(), b: null }; } catch (e) {}
+    Q[p] = q; M = null; keep(); flush(); return true;
+  }
+  const base = () => window._fbDb && window._DATA_PATH ? window._fbDb.ref(window._DATA_PATH + '/feedTrials') : null;
+  function flush() {
+    const b = base(); if (!b || !started || window._tabStopped) return;
+    Object.keys(Q).forEach(p => {
+      if (sending[p]) return; sending[p] = 1; let sent = {}, conf = [];
+      b.child(p).transaction(cur => {
+        const o = cur && typeof cur === 'object' ? { ...cur } : {}, f = Q[p] || {}; sent = {}; conf = [];
+        Object.entries(f).forEach(([k, q]) => { const c = nil(o[k]);
+          if (k[0] !== '_' && c !== nil(q.b) && c !== q.v) { conf.push({ p, k, mine: q.v, theirs: c }); sent[k] = q.v; return; }   // ほかの端末が先に直していた → 書かずに聞く
+          if (q.v === null) delete o[k]; else o[k] = q.v; sent[k] = q.v; });
+        return o;
+      }, (err, ok, snap) => {
+        delete sending[p];
+        if (err || !ok) { badWrite = err ? String(err.message || err) : ''; paint(); return; }
+        badWrite = '';
+        const f = Q[p] || {}; Object.entries(sent).forEach(([k, v]) => { if (f[k] && f[k].v === v) delete f[k]; });
+        const v = snap && snap.val(); if (v) setAt(R, p, v);
+        Object.entries(f).forEach(([k, q]) => { q.b = nil((v || {})[k]); });   // 送っている間に直した分は、いま書いた値を元にする
+        if (!Object.keys(f).length) delete Q[p]; else setTimeout(flush, 50);
+        conf.forEach(c => { C = C.filter(x => !(x.p === c.p && x.k === c.k)); C.push(c); });
+        M = null; keep(); paint(); if (conf.length) askConf();
+      }, false);
+    });
+  }
+  function setAt(o, p, v) { const ks = p.split('/'), l = ks.pop(); ks.forEach(k => { if (!o[k] || typeof o[k] !== 'object') o[k] = {}; o = o[k]; }); o[l] = v; }
+  let asking = false;
+  async function askConf() {   // 同じ欄に、2台でちがう値が入った
+    if (asking || !S.open) return; asking = true;
+    while (C.length && S.open) { const c = C[0], ks = c.p.split('/'), key = ks[2] || '', g = /_[ab]$/.test(key) ? key.slice(-1) : /^[ab]$/.test(key) ? key : '', d = (key.match(/\d{4}-\d{2}-\d{2}/) || [''])[0];
+      const now = nil((getAt(R, c.p) || {})[c.k]); if (now === c.mine) { C.shift(); keep(); continue; }
+      const sh = v => v === null ? '（空欄）' : c.k === 'hard' ? v + ' ' + HARD[v] : c.k === 'grain' || c.k === 'fiber' ? LV[v] : c.k === 'g' ? (G[v] || {}).n : c.k === '_del' ? '消した' : v;
+      const mine = await appConfirm(`ほかの端末と、ちがう値が入りました。\n\n${[md(d), g ? G[g].n : '', LAB[c.k] || c.k].filter(Boolean).join('・')}\n\nこの端末：${sh(c.mine)}\nほかの端末：${sh(now)}\n\nどちらを残しますか？`, { ok: 'この端末のほう', cancel: 'ほかの端末のほう', danger: false });
+      C = C.filter(x => x !== c); if (mine) { const q = Q[c.p] || {}; q[c.k] = { v: c.mine, b: now }; Q[c.p] = q; M = null; } keep(); flush(); paint(true); }
+    asking = false;
+  }
+  function start() {
+    if (started || !ON() || !window._fbDb || !window._DATA_PATH) return; started = true;
+    base().on('value', s => { const v = s.val() || {}, was = JSON.stringify(R); R = v; M = null; try { _store.setItem('feedTrials', JSON.stringify(v)); } catch (e) {} if (JSON.stringify(v) !== was) { paint(); home(); } }, e => { badWrite = String(e && e.message || e); paint(); });
+    flush();
+  }
+  let homeT = 0; function home() { clearTimeout(homeT); homeT = setTimeout(() => { try { if (document.body.classList.contains('is-home') && window.bbSync) window.bbSync('home'); } catch (e) {} }, 200); }
+
+  // ---------- 計算 ----------
+  const trials = () => recs('info').sort((a, b) => String(b[1].start || '').localeCompare(String(a[1].start || '')));
+  const running = t => { const x = rec('info/' + t), d = today(); return !!x && x.start <= d && (!x.end || d <= addDays(x.end, 1)); };   // 最後の日の残飼は次の朝に量るので、終わりの次の日まで出す
+  const cowsOf = (t, g) => recs('cows/' + t).filter(([, c]) => !g || c.g === g);
+  const baseN = (t, g) => { const n = nil((rec('grp/' + t + '/' + g) || {}).heads); return n; };
+  // 出荷・死亡は、ツールの記録から自動で分かる（識別番号・牛の記録でつなぐ）。手で「抜けた」を入れなくても頭数から減る
+  let _gone = null, _goneAt = 0;
+  function goneMap() { if (_gone && Date.now() - _goneAt < 3000) return _gone; const m = {}, ymd = d => { const x = d ? _normYMD(d) : ''; return /^\d{4}-\d{2}-\d{2}$/.test(x || '') ? x : ''; };
+    (typeof fatteningRecords !== 'undefined' ? fatteningRecords : []).forEach(r => { const n = nd(r.nationalId), d = ymd(r.slaughterDate); if (n && d) m[n] = [d, '出荷']; });
+    const add = (c, k) => { const mv = (c.moves || c.events || []).filter(x => x.to === '出荷' && x.date).pop(), d = ymd(c.deathDate), sh = ymd(c.shipDate || (mv && mv.date)); if (d) m[k] = [d, '死亡']; else if (sh) m[k] = [sh, '出荷']; };
+    (typeof calves !== 'undefined' ? calves : []).forEach(c => c && add(c, nd(c.nationalId) || 'c' + skey(c.id))); (typeof retiredCows !== 'undefined' ? retiredCows : []).forEach(c => c && c.retireExit === 'fatten' && add(c, nd(c.nationalId) || 'r' + skey(c.id)));
+    _gone = m; _goneAt = Date.now(); return m; }
+  const skey = x => String(x).replace(/[.#$\[\]\/]/g, '_');
+  function outOf(k, c) { if (c.out) return [c.out, c.reason || '']; const x = goneMap()[k]; return x || null; }
+  const shipped = o => !!o && /出荷/.test(o[1]);
+  function heads(t, g, d) {   // その日の頭数。抜けた日からは数えない
+    const n = baseN(t, g), L = cowsOf(t, g).map(([k, c]) => ({ from: c.from, out: (outOf(k, c) || [''])[0] })); let h;
+    if (n != null) h = n - L.filter(c => c.out && c.out <= d).length; else { h = L.filter(c => (c.from || '') <= d && !(c.out && c.out <= d)).length; }
+    recs('chg/' + t).forEach(([, c]) => { if (c.g === g && c.date <= d) h -= (+c.n || 1); });
+    return h > 0 ? h : null;
+  }
+  function ration(t, g, d) { return recs('rat/' + t).filter(([k]) => k.startsWith(g + '_') && k.slice(2) <= d).sort((a, b) => a[0].localeCompare(b[0])).map(([k, x]) => ({ ...x, from: k.slice(2) })).pop() || null; }
+  const rsum = r => r ? FEED.reduce((s, [k]) => s + (+r[k] || 0), 0) : 0;
+  const usual = (t, g, d) => { const s = rsum(ration(t, g, d)), h = heads(t, g, d); return s && h ? Math.round(s * h * 10) / 10 : null; };
+  const inT = (t, d) => { const x = rec('info/' + t); return !!x && d >= x.start && (!x.end || d <= x.end); };
+  function dayCalc(t, g, d, o) {   // d に与えた分。残飼は次の日の朝に量ったもの
+    const a = (o && o[d]) || rec(`day/${t}/${d}_${g}`) || {}, n = (o && o[addDays(d, 1)]) || rec(`day/${t}/${addDays(d, 1)}_${g}`) || {};
+    const fed = nil(a.fed), left = nil(n.left), h = heads(t, g, d), ok = fed != null && left != null && inT(t, d);
+    return { fed, left, h, eat: ok && h ? (fed - left) / h : null, rate: ok && fed > 0 ? left / fed * 100 : null, diff: nil(a.temp) != null && nil(a.air) != null && inT(t, d) ? a.temp - a.air : null, hrs: nil(a.hrs) };
+  }
+  function series(t) {
+    const D = new Set(), out = { eat: {}, rate: {}, diff: {}, hard: {}, hrs: {}, grain: {}, fiber: {} }; Object.keys(out).forEach(k => { out[k] = { a: {}, b: {} }; });
+    recs('day/' + t).forEach(([k]) => { const d = k.slice(0, 10); D.add(d); });
+    D.forEach(d => ['a', 'b'].forEach(g => { const c = dayCalc(t, g, d); ['eat', 'rate', 'diff'].forEach(k => { if (c[k] != null) out[k][g][d] = c[k]; }); if (c.diff != null && c.hrs != null) out.hrs[g][d] = c.hrs; }));
+    recs('dung/' + t).forEach(([k, x]) => { const d = k.slice(0, 10), g = k.slice(-1); if (!inT(t, d)) return; ['hard', 'grain', 'fiber'].forEach(f => { if (nil(x[f]) != null) out[f][g][d] = +x[f]; }); });
+    return out;
+  }
+  const avg = L => L.length ? L.reduce((s, x) => s + x, 0) / L.length : null;
+
+  // ---------- 画面 ----------
+  const S = { open: false, t: '', tab: 'day', g: 'a', d: '', f: null, orig: null, dirty: false, m: 'eat', sex: 'all', brd: 'all', add: null, saved: '', busy: false, setup: null };
+  const el = () => { let x = document.getElementById('ft-scr'); if (!x) { x = document.createElement('div'); x.id = 'ft-scr'; document.body.appendChild(x); } return x; };
+  function paint(force) {   // 入力の途中では、描き直して消さない
+    if (!S.open) return;
+    const st = document.getElementById('ft-sync'); if (st) st.innerHTML = syncTxt();
+    if (!force && (S.dirty || S.setup || S.add || S.tab === 'set')) return;
+    const a = document.activeElement; if (!force && a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && el().contains(a)) return;
+    draw(true);
+  }
+  const syncTxt = () => { const n = Object.keys(Q).length; return badWrite ? `<span style="color:#fca5a5;">⚠ 送れません（端末には残っています）</span>` : n ? `<span style="color:#fbbf24;">⏳ まだ送っていない記録 ${n}件（つながると送ります）</span>` : '<span style="color:#4ade80;">✓ 送信済み</span>'; };
+  const btn = (l, js, cls, x) => `<button type="button" class="ft-b ${cls || ''}" onclick="${js}" ${x || ''}>${l}</button>`;
+  const gsel = js => `<div class="ft-2">${['a', 'b'].map(g => btn(`${G[g].i} ${G[g].n}`, `${js}('${g}')`, S.g === g ? 'on' : '', `aria-pressed="${S.g === g}"`)).join('')}</div>`;
+  const dsel = () => `<div class="ft-date">${btn('◀', "ftDate(-1)", '', 'aria-label="前の日"')}<input type="date" id="ft-d" value="${S.d}" onchange="ftDate(0,this.value)">${btn('▶', "ftDate(1)", '', 'aria-label="次の日"')}</div>`;
+  const inp = (k, l, u, v, note) => `<div class="ft-f"><label for="ft-${k}">${l}</label><div class="ft-iu"><input id="ft-${k}" inputmode="decimal" autocomplete="off" value="${E(v == null ? '' : v)}" oninput="ftIn()"><span>${u}</span></div>${note || ''}</div>`;
+  function draw(keepY) {
+    const x = el(), sb = x.querySelector('.ft-sb'), y = keepY && sb ? sb.scrollTop : 0; if (!S.open) { x.className = ''; x.innerHTML = ''; document.body.style.overflow = ''; return; }
+    if (S.t && !rec('info/' + S.t)) S.t = '';
+    if (!S.t && !S.setup) { const T = trials(); S.t = (T.find(z => running(z[0])) || T[0] || [''])[0]; if (S.t) openRec(); }
+    const inf = S.t ? rec('info/' + S.t) : null, T = trials();
+    let body = '', foot = '';
+    if (S.setup) [body, foot] = vNew(); else if (!inf) body = `<div class="ft-c"><b>まだ試験がありません</b><p>オリサイレージに置き換えた群と、置き換えない群を比べます。牛を選ばず、頭数だけでも始められます。</p>${btn('＋ 試験を始める', 'ftNew()', 'go')}</div>`;
+    else [body, foot] = S.add ? vAdd() : S.tab === 'day' ? vDay() : S.tab === 'dung' ? vDung() : S.tab === 'cmp' ? [vCmp(), ''] : [vSet(), ''];
+    const tabs = inf && !S.setup && !S.add ? `<div class="ft-tabs">${[['day', '📝 毎日'], ['dung', '💩 糞'], ['cmp', '📈 比べる'], ['set', '⚙ 設定']].map(([k, l]) => btn(l, `ftTab('${k}')`, S.tab === k ? 'on' : '')).join('')}</div>` : '';
+    x.className = 'open'; document.body.style.overflow = 'hidden';
+    x.innerHTML = `<div class="ft-sh">${btn(S.setup || S.add ? '◀ もどる' : '✕ 閉じる', S.setup || S.add ? 'ftBack()' : 'ftClose()')}<div class="ft-t"><b>🌽 給与試験</b><small id="ft-sync">${syncTxt()}</small></div></div>
+      <div class="ft-sb"><div class="ft-w">${inf && !S.setup && !S.add ? `<div class="ft-nm">${T.length > 1 ? `<select onchange="ftPick(this.value)" aria-label="試験を選ぶ">${T.map(([k, z]) => `<option value="${k}" ${k === S.t ? 'selected' : ''}>${E(z.name)}（${md(z.start)}〜${z.end ? md(z.end) : ''}）</option>`).join('')}</select>` : `<b>${E(inf.name)}</b>`}<small>${E(fmtDate(inf.start))}〜${inf.end ? E(fmtDate(inf.end)) : '（終わりは未定）'}</small></div>` : ''}${tabs}${body}</div></div>${foot ? `<div class="ft-sf"><div class="ft-w">${foot}</div></div>` : ''}`;
+    const s2 = x.querySelector('.ft-sb'); if (s2) s2.scrollTop = y;
+    if (S.tab === 'day' && inf && !S.setup && !S.add) calcShow();
+  }
+  // --- 日々の記録 ---
+  const rp = () => `${S.tab === 'dung' ? 'dung' : 'day'}/${S.t}/${S.d}_${S.g}`;
+  function openRec() {
+    if (!S.d) S.d = today(); const x = S.t ? rec(rp()) : null; S.f = {}; (S.tab === 'dung' ? DUNGF : DAYF).forEach(([k]) => { S.f[k] = x && nil(x[k]) != null ? x[k] : null; });
+    if (S.tab === 'day' && S.t && S.f.air == null && !x) { const o = rec(`day/${S.t}/${S.d}_${S.g === 'a' ? 'b' : 'a'}`); if (o && nil(o.air) != null) { S.f.air = o.air; S.airFrom = true; } else S.airFrom = false; } else S.airFrom = false;
+    S.orig = x ? { ...x } : {}; S.dirty = false;
+  }
+  function readDay() { ['fed', 'left', 'temp', 'hrs', 'air'].forEach(k => { const i = document.getElementById('ft-' + k); if (i) S.f[k] = i.value.trim() === '' ? null : num(i.value); }); const m = document.getElementById('ft-memo'); if (m) S.f.memo = m.value.trim() || null; }
+  function vDay() {
+    const f = S.f || {}, y = addDays(S.d, -1), u = usual(S.t, S.g, S.d), has = !!rec(rp()), h = heads(S.t, S.g, S.d), sh = v => Number.isNaN(v) ? '' : v;
+    return [`${gsel('ftG')}${dsel()}
+      <div class="ft-c">
+        ${inp('left', `今朝の残飼 <small>${md(y)}にやった分の残り</small>`, 'kg', sh(f.left), '<small class="ft-n">量らない日は空欄のままで大丈夫です</small>')}
+        ${inp('fed', `今日与えた量 <small>群の合計${h ? '・' + h + '頭' : ''}</small>`, 'kg', sh(f.fed), u ? btn(`いつもの量 ${r1(u)}kg を入れる`, `ftUsual(${u})`, 'sm') : '')}
+        <div class="ft-2 ft-top">${inp('temp', '餌の温度', '℃', sh(f.temp))}${inp('hrs', '給餌から', '時間後', sh(f.hrs))}</div>
+        ${inp('air', '気温', '℃', sh(f.air), S.airFrom ? '<small class="ft-n">もう一つの群で入れた気温です。ちがうときは直してください</small>' : '')}
+        <div class="ft-f"><label for="ft-memo">メモ</label><textarea id="ft-memo" rows="2" oninput="ftIn()">${E(f.memo || '')}</textarea></div>
+        <div id="ft-calc" class="ft-calc"></div></div>
+      ${has ? btn('🗑 この記録を消す', 'ftDel()', 'del') : ''}${vList('day')}`, saveBtn(has)];
+  }
+  const saveBtn = has => `${S.saved ? `<div class="ft-ok">✓ ${E(S.saved)}</div>` : ''}<div class="ft-2 ${S.saved ? '' : 'one'}">${btn(has ? '💾 直して保存' : '💾 保存', 'ftSave()', 'go')}${S.saved ? btn(`→ ${G[S.g === 'a' ? 'b' : 'a'].n}を入れる`, `ftG('${S.g === 'a' ? 'b' : 'a'}')`, 'nx') : ''}</div>`;
+  function calcShow() {
+    const x = document.getElementById('ft-calc'); if (!x || !S.f) return; const y = addDays(S.d, -1), o = {}, clean = f => { const z = {}; Object.keys(f).forEach(k => { z[k] = Number.isNaN(f[k]) ? null : f[k]; }); return z; }; o[S.d] = clean(S.f);
+    const a = dayCalc(S.t, S.g, y, o), b = dayCalc(S.t, S.g, S.d, o);
+    x.innerHTML = `<div><span>${md(y)}に食べた量（1頭）</span><b>${a.eat == null ? '—' : r1(a.eat) + 'kg'}</b></div><div><span>${md(y)}の残飼率</span><b>${a.rate == null ? '—' : r1(a.rate) + '%'}</b></div><div><span>餌の温度と気温の差</span><b>${b.diff == null ? '—' : (b.diff > 0 ? '＋' : '') + r1(b.diff) + '℃'}</b></div>${S.f.left != null && a.fed == null ? `<small>${md(y)}に与えた量が入っていないので「—」です</small>` : ''}`;
+  }
+  // --- 糞の記録 ---
+  function vDung() {
+    const f = S.f || {}, has = !!rec(rp()), b3 = k => `<div class="ft-3">${[1, 2, 3].map(v => btn(LV[v], `ftSet('${k}',${v})`, f[k] === v ? 'on' : '', `aria-pressed="${f[k] === v}"`)).join('')}</div>`;
+    return [`${gsel('ftG')}${dsel()}<div class="ft-c">
+        <div class="ft-f"><label>糞の硬さ</label><div class="ft-5">${[1, 2, 3, 4, 5].map(v => btn(`<b>${v}</b> ${HARD[v]}`, `ftSet('hard',${v})`, f.hard === v ? 'on' : '', `aria-pressed="${f.hard === v}"`)).join('')}</div></div>
+        <div class="ft-f"><label>糞洗い：未消化の粒</label>${b3('grain')}</div><div class="ft-f"><label>糞洗い：長い繊維</label>${b3('fiber')}</div>
+        <div class="ft-f"><label for="ft-memo">メモ</label><textarea id="ft-memo" rows="2" oninput="ftIn()">${E(f.memo || '')}</textarea></div></div>
+      ${has ? btn('🗑 この記録を消す', 'ftDel()', 'del') : ''}${vList('dung')}`, saveBtn(has)];
+  }
+  function vList(kind) {
+    const L = recs(kind + '/' + S.t).sort((a, b) => b[0].localeCompare(a[0])); if (!L.length) return '';
+    const txt = x => kind === 'day' ? [nil(x.left) != null && '残飼' + x.left + 'kg', nil(x.fed) != null && '与えた' + x.fed + 'kg', nil(x.temp) != null && '餌' + x.temp + '℃', nil(x.air) != null && '気温' + x.air + '℃', x.memo] : [x.hard && '硬さ' + x.hard, x.grain && '粒 ' + LV[x.grain], x.fiber && '繊維 ' + LV[x.fiber], x.memo];
+    return `<details class="ft-c" ${S.lo ? 'open' : ''} ontoggle="ftLo(this.open)"><summary>📋 今までの記録 ${L.length}件 <small>押すと直せます</small></summary>${L.slice(0, S.all ? 9999 : 20).map(([k, x]) => `<button type="button" class="ft-r" onclick="ftJump('${k}')"><b>${md(k)} ${G[k.slice(-1)].i} ${G[k.slice(-1)].s}</b><span>${E(txt(x).filter(Boolean).join('・') || '（空欄）')}</span></button>`).join('')}${L.length > 20 && !S.all ? btn('もっと見る', 'ftAll()', 'sm') : ''}</details>`;
+  }
+  // --- 比べる ---
+  const MET = { eat: ['1頭1日に食べた量', 'kg'], rate: ['残飼率', '%'], diff: ['餌の温度と気温の差', '℃'], hard: ['糞の硬さ（1〜5）', ''] };
+  function chart(s, k) {
+    const D = [...new Set([...Object.keys(s.a), ...Object.keys(s.b)])].sort(); if (!D.length) return '<div class="ft-n" style="padding:24px 0;text-align:center;">まだ測った日がありません</div>';
+    const W = 340, H = 190, L = 34, B = 24, t0 = D[0], span = Math.max(1, diffDays(D[D.length - 1], t0)), all = [...Object.values(s.a), ...Object.values(s.b)]; let lo = Math.min(...all), hi = Math.max(...all);
+    if (k === 'hard') { lo = 1; hi = 5; } else { const p = (hi - lo) * .15 || 1; lo -= p; hi += p; if (k !== 'diff') lo = Math.max(0, lo); }
+    const X = d => D.length === 1 ? (L + W) / 2 : L + 6 + (W - L - 16) * diffDays(d, t0) / span, Y = v => 10 + (H - B - 10) * (1 - (v - lo) / (hi - lo)), tk = k === 'hard' ? [1, 2, 3, 4, 5] : [0, 1, 2, 3].map(i => lo + (hi - lo) * i / 3);
+    const line = g => { const P = Object.keys(s[g]).sort(); const c = G[g].c; return `<polyline fill="none" stroke="${c}" stroke-width="2" ${g === 'b' ? 'stroke-dasharray="6 4"' : ''} points="${P.map(d => X(d).toFixed(1) + ',' + Y(s[g][d]).toFixed(1)).join(' ')}"/>` + P.map(d => { const x = X(d), y = Y(s[g][d]), T = `<title>${md(d)} ${G[g].n} ${r1(s[g][d])}${MET[k][1]}</title>`; return g === 'a' ? `<circle cx="${x}" cy="${y}" r="4" fill="${c}" stroke="#1a1f2e" stroke-width="1.5">${T}</circle>` : `<rect x="${x - 4}" y="${y - 4}" width="8" height="8" fill="${c}" stroke="#1a1f2e" stroke-width="1.5">${T}</rect>`; }).join(''); };
+    const xl = D.length < 4 ? D : [D[0], D[Math.floor((D.length - 1) / 2)], D[D.length - 1]];
+    return `<div class="ft-lg"><span><svg width="26" height="10"><line x1="0" y1="5" x2="26" y2="5" stroke="${G.a.c}" stroke-width="2"/><circle cx="13" cy="5" r="4" fill="${G.a.c}"/></svg>${G.a.n}（●）</span><span><svg width="26" height="10"><line x1="0" y1="5" x2="26" y2="5" stroke="${G.b.c}" stroke-width="2" stroke-dasharray="6 4"/><rect x="9" y="1" width="8" height="8" fill="${G.b.c}"/></svg>${G.b.n}（■）</span></div>
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;" role="img" aria-label="${MET[k][0]}の折れ線グラフ">${tk.map(v => `<line x1="${L}" x2="${W - 4}" y1="${Y(v)}" y2="${Y(v)}" stroke="#2a3050"/><text x="${L - 4}" y="${Y(v) + 4}" text-anchor="end" font-size="10" fill="#94a3b8">${k === 'hard' ? v : r1(v)}</text>`).join('')}${xl.map((d, i) => `<text x="${X(d)}" y="${H - 6}" text-anchor="${xl.length > 1 && i === xl.length - 1 ? 'end' : xl.length > 1 && !i ? 'start' : 'middle'}" font-size="10" fill="#94a3b8">${md(d)}</text>`).join('')}${line('b')}${line('a')}</svg>`;
+  }
+  const tbl = rows => `<div class="ft-tb"><div class="h"><span></span><span>${G.a.i} ${G.a.n}</span><span>${G.b.i} ${G.b.n}</span></div>${rows.map(([l, a, b, n]) => `<div><span>${l}${n ? `<small>${n}</small>` : ''}</span><span>${a}</span><span>${b}</span></div>`).join('')}</div>`;
+  const nd = s => String(s || '').replace(/\D/g, '');
+  const sexOf = c => /去勢|雄|おす|♂/.test(c || '') ? '去勢' : /雌|めす|未経|経産|♀/.test(c || '') ? '雌' : '不明';
+  function vCmp() {
+    const s = series(S.t), inf = rec('info/' + S.t), rows = Object.keys(MET).map(k => { const both = Object.keys(s[k].a).filter(d => s[k].b[d] !== undefined), v = g => { const m = avg(both.map(d => s[k][g][d])); return `<b>${m == null ? '—' : (k === 'diff' && m > 0 ? '＋' : '') + r1(m) + MET[k][1]}</b><small>測った ${Object.keys(s[k][g]).length}回</small>`; }; return [MET[k][0], v('a'), v('b'), `両方測れた日 ${both.length}日の平均`]; });
+    const cnt = (k, g) => { const L = Object.values(s[k][g]); return L.length ? `<b>${L.filter(v => v === 3).length}回</b><small>${L.length}回のうち</small>` : '—'; }, hr = g => { const m = avg(Object.values(s.hrs[g])); return m == null ? '—' : r1(m) + '時間後'; };
+    rows.push(['餌の温度を測った時刻', hr('a'), hr('b'), '給餌からの平均。差が大きいと比べられません'], ['未消化の粒が「多い」', cnt('grain', 'a'), cnt('grain', 'b')], ['長い繊維が「多い」', cnt('fiber', 'a'), cnt('fiber', 'b')]);
+    // 群の中身
+    const comp = g => { const L = cowsOf(S.t, g).map(x => x[1]); if (!L.length) return { b: '—', s: '—', m: '—', n: 0 }; const c = f => Object.entries(L.reduce((o, x) => { const k = f(x) || '不明'; o[k] = (o[k] || 0) + 1; return o; }, {})).map(([k, n]) => E(k) + n).join('・'), A = L.filter(x => x.dob).map(x => diffDays(inf.start, x.dob) / 30.4); return { b: c(x => x.breed), s: c(x => sexOf(x.sex)), m: A.length ? r1(avg(A)) + 'か月' : '—', n: L.length }; }, ca = comp('a'), cb = comp('b'), hn = g => (heads(S.t, g, inf.start) || '—') + '頭';
+    // 枝肉成績（肥育成績を読むだけ）
+    const F = {}; (typeof fatteningRecords !== 'undefined' ? fatteningRecords : []).forEach(r => { const n = nd(r.nationalId); if (n) F[n] = r; });
+    const cat = c => { const r = F[nd(c.nid)], d = r ? _normYMD(r.slaughterDate) || '' : ''; return r && (!d || d >= inf.start) ? r : null; };
+    const members = cowsOf(S.t).map(([k, c]) => ({ ...c, _o: outOf(k, c) })), stay = members.filter(c => !c._o || shipped(c._o)), brs = [...new Set(stay.map(c => c.breed).filter(Boolean))]; if (S.brd !== 'all' && !brs.includes(S.brd)) S.brd = 'all';
+    const sxr = c => { const r = cat(c); return sexOf(r && r.sex ? r.sex : c.sex); }, pick = g => stay.filter(c => c.g === g && (S.sex === 'all' || sxr(c) === S.sex) && (S.brd === 'all' || c.breed === S.brd));
+    const X = {}; ['a', 'b'].forEach(g => { const P = pick(g), D = P.map(cat).filter(Boolean), m = (k, u, f) => { const L = D.map(r => nil(r[k])).filter(v => v != null && !isNaN(v) && +v > 0).map(Number); return L.length ? `<b>${f ? f(avg(L)) : r1(avg(L))}${u}</b><small>${L.length}頭</small>` : '—'; }, yen = v => Math.round(v).toLocaleString();
+      const gr = D.reduce((o, r) => { const k = String(r.meatGrade || '') ; const z = /^[ABC][1-5]$/.test(k) ? k : (r.yieldGrade || '') + k; if (z) o[z] = (o[z] || 0) + 1; return o; }, {}), of = D.filter(r => r.offalChecked), lv = of.filter(r => (r.offal || []).includes('肝臓')), why = lv.reduce((o, r) => { const k = r.liverReason || '理由なし'; o[k] = (o[k] || 0) + 1; return o; }, {});
+      X[g] = { n: `<b>${D.length}頭</b><small>群に入れた${P.length}頭のうち</small>`, w: m('weight', 'kg'), gr: Object.keys(gr).length ? Object.entries(gr).sort((p, q) => q[0].slice(-1) - p[0].slice(-1) || p[0].localeCompare(q[0])).map(([k, n]) => `<b>${E(k)}</b> ${n}頭`).join('<br>') : '—', u: m('unitPrice', '円', yen), a: m('amount', '円', yen), l: of.length ? `<b>${lv.length}頭</b><small>確かめた${of.length}頭のうち</small>${Object.entries(why).map(([k, n]) => `<small>${E(k)} ${n}頭</small>`).join('')}` : '—' }; });
+    const outN = members.length - stay.length, noId = stay.filter(c => !nd(c.nid)).length, chip = (k, v, l) => btn(l, `ftF('${k}','${E(v)}')`, 'chip ' + (S[k] === v ? 'on' : ''));
+    return `<div class="ft-c"><div class="ft-chips">${Object.entries({ eat: '食べた量', rate: '残飼率', diff: '温度差', hard: '糞の硬さ' }).map(([k, l]) => chip('m', k, l)).join('')}</div><b class="ft-h">${MET[S.m][0]}${MET[S.m][1] ? `（${MET[S.m][1]}）` : ''}</b>${chart(s[S.m], S.m)}</div>
+      <div class="ft-c"><b class="ft-h">平均</b>${tbl(rows)}<small class="ft-n">平均は、両方の群で測れた日だけで出しています（片方だけ暑い日に測ると、天気の差が混ざるため）。食べた量は、与えた日の日付で出します。</small></div>
+      <div class="ft-c"><b class="ft-h">群の中身（始めたとき）</b>${tbl([['頭数', hn('a'), hn('b')], ['品種', ca.b, cb.b], ['性別', ca.s, cb.s], ['平均の月齢', ca.m, cb.m]])}<small class="ft-n">品種・性別・月齢は、選んだ牛だけで出しています。始めから差があると、枝肉の差が餌のせいとは言えません。</small></div>
+      <div class="ft-c"><b class="ft-h">🥩 枝肉成績（出荷した牛）</b>${members.length ? `<div class="ft-chips">${chip('sex', 'all', '全部')}${chip('sex', '去勢', '去勢')}${chip('sex', '雌', '雌')}</div>${brs.length > 1 ? `<div class="ft-chips">${chip('brd', 'all', '全品種')}${brs.map(b => chip('brd', b, E(b))).join('')}</div>` : ''}${tbl([['成績のある牛', X.a.n, X.b.n], ['枝重', X.a.w, X.b.w], ['格付', X.a.gr, X.b.gr], ['枝肉単価', X.a.u, X.b.u], ['販売金額', X.a.a, X.b.a], ['肝廃棄', X.a.l, X.b.l]])}<small class="ft-n">「肥育成績」に入っている数字を、識別番号でつないで出しています。肝廃棄は、枝肉成績の「内臓の廃棄」を入れた牛だけで数えます。${outN ? `途中で抜けた${outN}頭は入れていません。` : ''}${noId ? `識別番号のない${noId}頭はつながりません。` : ''}</small>` : '<p class="ft-n">頭数だけで始めているので、まだ出せません。「⚙ 設定」で群に牛を入れると、出荷のあとに出ます。</p>'}</div>
+      <p class="ft-n">頭数が少ないので、「効果あり・なし」は出しません。</p>`;
+  }
+  // --- 設定 ---
+  function vNew() { const f = S.setup; return [`<div class="ft-c"><b class="ft-h">試験を始める</b>
+      <div class="ft-f"><label for="ft-name">試験名</label><input id="ft-name" value="${E(f.name)}"></div>
+      <div class="ft-f"><label for="ft-start">開始日</label><input type="date" id="ft-start" value="${f.start}"></div><div class="ft-f"><label for="ft-end">終了日 <small>決まっていなければ空欄</small></label><input type="date" id="ft-end" value="${f.end}"></div>
+      ${['a', 'b'].map(g => `<div class="ft-f"><label for="ft-n${g}">${G[g].i} ${G[g].n}の頭数 <small>あとで牛を選ぶなら空欄</small></label><div class="ft-iu"><input id="ft-n${g}" inputmode="numeric" value="${E(f['n' + g] || '')}"><span>頭</span></div></div>`).join('')}</div>`, btn('この内容で始める', 'ftCreate()', 'go')]; }
+  function vSet() {
+    const inf = rec('info/' + S.t), T = today();
+    const grp = g => { const L = cowsOf(S.t, g).sort((a, b) => String(a[1].tag || '').localeCompare(String(b[1].tag || ''), 'ja', { numeric: true })), n = baseN(S.t, g), hs = recs('rat/' + S.t).filter(([k]) => k.startsWith(g + '_')).sort((a, b) => b[0].localeCompare(a[0])), ch = recs('chg/' + S.t).filter(([, c]) => c.g === g), cur = hs[0] ? hs[0][1] : {};
+      return `<div class="ft-c"><b class="ft-h">${G[g].i} ${G[g].n}　今 ${heads(S.t, g, T < inf.start ? inf.start : T) || 0}頭</b>
+        <div class="ft-f"><label for="ft-h${g}">始めの頭数 <small>空欄なら、下で選んだ牛の数</small></label><div class="ft-row"><div class="ft-iu"><input id="ft-h${g}" inputmode="numeric" value="${E(n == null ? '' : n)}"><span>頭</span></div>${btn('保存', `ftHeads('${g}')`)}</div>${n != null && L.length > n ? `<small style="color:#fbbf24;">⚠ 選んだ牛（${L.length}頭）が、始めの頭数より多くなっています</small>` : ''}</div>
+        <div class="ft-f"><label>1頭1日の給与量</label>${hs.length ? hs.map(([k, x]) => `<div class="ft-li"><span><b>${md(k.slice(2))}から</b> ${FEED.filter(([f]) => nil(x[f]) != null).map(([f, l]) => E(l) + ' ' + x[f] + 'kg').join('・') || '（空欄）'}（計${r1(rsum(x))}kg）</span>${btn('消す', `ftRatDel('${k}')`, 'sm')}</div>`).join('') : '<small class="ft-n">まだ入っていません</small>'}
+          <details class="ft-in" ${hs.length ? '' : 'open'}><summary>${hs.length ? '＋ 量を変えた・直す' : '量を入れる'}</summary><label for="ft-rd${g}">いつから <small>同じ日付なら上書き</small></label><input type="date" id="ft-rd${g}" value="${hs.length ? T : inf.start}">${FEED.map(([f, l]) => `<label for="ft-r${f}${g}">${l}</label><div class="ft-iu"><input id="ft-r${f}${g}" inputmode="decimal" value="${E(nil(cur[f]) == null ? '' : cur[f])}"><span>kg</span></div>`).join('')}${btn('この量で保存', `ftRat('${g}')`, 'go')}</details></div>
+        <div class="ft-f"><label>群の牛 ${L.length}頭</label>${L.map(([k, c]) => `<div class="ft-li"><span><b>${E(c.tag || '耳標なし')}</b> ${E(c.name || '')} ${nd(c.nid) ? `<small>${E(nd(c.nid).slice(-5, -1))}-${E(nd(c.nid).slice(-1))}</small>` : ''} ${E([c.breed, sexOf(c.sex) === '不明' ? '' : sexOf(c.sex)].filter(Boolean).join('・'))}${c.from > inf.start ? `<small>${md(c.from)}から</small>` : ''}${(o => o ? `<small style="color:#fbbf24;">${md(o[0])}に${c.out ? '抜けた：' : ''}${E(o[1])}${c.out ? '' : '（牛の記録から）'}</small>` : '')(outOf(k, c))}</span>${c.out ? btn('戻す', `ftBackIn('${k}')`, 'sm') : outOf(k, c) ? '' : btn('抜けた', `ftOut('${g}','${k}')`, 'sm')}${btn('外す', `ftRm('${k}')`, 'sm')}</div>`).join('')}
+          ${ch.map(([k, c]) => `<div class="ft-li"><span>${md(c.date)}に${c.n || 1}頭抜けた：${E(c.reason || '')}<small>番号なし</small></span>${btn('消す', `ftChgDel('${k}')`, 'sm')}</div>`).join('')}
+          <div class="ft-2">${btn('＋ 牛を入れる', `ftAdd('${g}')`)}${n != null ? btn('番号の分からない牛が抜けた', `ftOut('${g}','')`) : ''}</div></div></div>`; };
+    return `<div class="ft-c"><b class="ft-h">試験</b><div class="ft-f"><label for="ft-name">試験名</label><input id="ft-name" value="${E(inf.name)}"></div><div class="ft-f"><label for="ft-start">開始日</label><input type="date" id="ft-start" value="${inf.start}"></div><div class="ft-f"><label for="ft-end">終了日 <small>未定なら空欄</small></label><input type="date" id="ft-end" value="${inf.end || ''}"></div>${btn('試験名・日付を保存', 'ftInfo()', 'go')}</div>
+      ${grp('a')}${grp('b')}<div class="ft-2">${btn('＋ 別の試験を始める', 'ftNew()')}${btn('🗑 この試験を消す', 'ftTDel()', 'del')}</div>`;
+  }
+  function cand() {   // 群に入れられる牛（出荷・死亡はのぞく）
+    const L = [], st = rec('info/' + S.t).start, GM = goneMap(), okG = k => !GM[k] || (GM[k][1] === '出荷' && GM[k][0] >= st);   // 試験が始まってから出荷した牛は、あとからでも入れられる
+    (typeof calves !== 'undefined' ? calves : []).forEach(c => { if (!c || !c.dob || c.status === 'dead' || c.deathDate) return; const kk = nd(c.nationalId) || 'c' + skey(c.id); if (GM[kk] ? !okG(kk) : _calfGone(c)) return; if (c.earTagId && cows.some(x => x.id === c.earTagId)) return; let b = ''; try { b = calfLocation(c) || ''; } catch (e) {} L.push({ key: kk, nid: nd(c.nationalId), tag: c.earTagId || '', name: c.name || '', sex: c.sex || '', breed: c.breed || '', dob: String(c.dob).slice(0, 10), barn: b, mo: _ageMonths(c.dob, today()) }); });
+    (typeof retiredCows !== 'undefined' ? retiredCows : []).forEach(c => { if (!c || c.retireExit !== 'fatten' || c.deathDate || !okG(nd(c.nationalId) || 'r' + skey(c.id))) return; let b = ''; try { b = cowLocation(c) || ''; } catch (e) {} L.push({ key: nd(c.nationalId) || 'r' + skey(c.id), nid: nd(c.nationalId), tag: c.id, name: c.name || '', sex: '経産', breed: c.breed || '', dob: String(c.dob || '').slice(0, 10), barn: b, mo: c.dob ? _ageMonths(c.dob, today()) : 0 }); });
+    const inn = {}; cowsOf(S.t).forEach(([k, c]) => { inn[k] = c.g; }); return L.map(c => ({ ...c, inn: inn[c.key] || '', barn: GM[c.key] ? '出荷した牛' : c.barn })).sort((a, b) => b.mo - a.mo || String(a.tag).localeCompare(String(b.tag), 'ja', { numeric: true }));
+  }
+  function addList() {
+    const A = S.add, q = (A.q || '').trim(); let L = cand().filter(c => A.sel.has(c.key) || (q ? cowQueryMatch(q, { id: c.tag, name: c.name, nationalId: c.nid }) : A.barn ? c.barn === (A.barn === '-' ? '' : A.barn) : false));
+    return L.length ? L.map(c => `<button type="button" class="ft-r ${A.sel.has(c.key) ? 'on' : ''}" ${c.inn ? 'disabled' : `onclick="ftSel('${c.key}')"`}><b>${c.inn ? '' : A.sel.has(c.key) ? '☑ ' : '☐ '}${E(c.tag || '耳標なし')} ${E(c.name)}</b><span>${E([c.nid ? c.nid.slice(-5, -1) + '-' + c.nid.slice(-1) : '番号なし', c.breed, sexOf(c.sex), c.mo + 'か月', c.barn].filter(Boolean).join('・'))}${c.inn ? `　もう${G[c.inn].n}に入っています` : ''}</span></button>`).join('') : `<p class="ft-n">${q || A.barn ? '当てはまる牛がいません。ツールに入っていない牛は、下で識別番号だけで入れられます' : '牛舎を選ぶか、番号や名前で探してください'}</p>`;
+  }
+  function vAdd() {
+    const A = S.add, K = cand(), B = {}; K.forEach(c => { if (!c.inn) B[c.barn || '-'] = (B[c.barn || '-'] || 0) + 1; }); const inf = rec('info/' + S.t);
+    return [`<div class="ft-c"><b class="ft-h">${G[A.g].i} ${G[A.g].n}に牛を入れる</b><div class="ft-f"><label>牛舎でまとめて選ぶ</label><div class="ft-chips">${Object.entries(B).map(([b, n]) => btn(`${b === '-' ? '牛舎が未設定' : E(b)} ${n}頭`, `ftBarn('${E(b.replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}')`, 'chip ' + (A.barn === b ? 'on' : ''))).join('')}</div></div>
+      <div class="ft-f"><label for="ft-q">探す <small>耳標・名前・識別番号の下4桁</small></label><input id="ft-q" value="${E(A.q || '')}" oninput="ftQ(this.value)" autocomplete="off"></div>
+      ${A.barn && !A.q ? `<div class="ft-2">${btn('全部 ☑', 'ftSelAll(1)', 'sm')}${btn('全部 ☐', 'ftSelAll(0)', 'sm')}</div>` : ''}<div id="ft-al">${addList()}</div>
+      <details class="ft-in"><summary>ツールに入っていない牛を、番号だけで入れる</summary><label for="ft-xn">個体識別番号（10けた）</label><input id="ft-xn" inputmode="numeric" autocomplete="off"><label>性別</label><div class="ft-2">${btn('去勢', "ftXs('去勢')", S.xs === '去勢' ? 'on' : '')}${btn('雌', "ftXs('雌')", S.xs === '雌' ? 'on' : '')}</div>${btn('この番号の牛を入れる', 'ftXadd()', 'go')}</details>
+      <div class="ft-f"><label for="ft-from">この群に入れた日</label><input type="date" id="ft-from" value="${A.from}" onchange="ftFrom(this.value)">${inf && baseN(S.t, A.g) != null ? '<small class="ft-n">「始めの頭数」が入っている群では、頭数はそちらで数えます</small>' : ''}</div></div>`, `<div id="ft-ab">${addBtn()}</div>`];
+  }
+  const addBtn = () => btn(S.add.sel.size ? `選んだ ${S.add.sel.size}頭 を入れる` : '牛を選んでください', 'ftAddGo()', 'go', S.add.sel.size ? '' : 'disabled');
+
+  // ---------- 操作 ----------
+  async function leave() { if (!S.dirty) return true; if (await appConfirm('まだ保存していない入力があります。保存しますか？', { ok: '保存する', cancel: '保存しない', danger: false })) return await save(); S.dirty = false; return true; }
+  async function save() {
+    if (S.busy) return false; S.busy = true;   // 連打しても1回
+    try {
+      const dung = S.tab === 'dung', F = dung ? DUNGF : DAYF; if (dung) { const m = document.getElementById('ft-memo'); if (m) S.f.memo = m.value.trim() || null; } else readDay();
+      const f = S.f, g = S.g, d = S.d; if (!d) { await appAlert('日付を入れてください'); return false; }
+      if (d > today()) { await appAlert('先の日付には入れられません'); return false; }
+      const bad = F.find(([k]) => Number.isNaN(f[k])); if (bad) { await appAlert(`「${bad[1]}」は数字で入れてください`); return false; }
+      if (!dung) {
+        const neg = ['fed', 'left', 'hrs'].find(k => f[k] != null && f[k] < 0); if (neg) { await appAlert(`「${LAB[neg]}」がマイナスになっています`); return false; }
+        const W = [], y = rec(`day/${S.t}/${addDays(d, -1)}_${g}`), n = rec(`day/${S.t}/${addDays(d, 1)}_${g}`), u = usual(S.t, g, d);
+        if (f.left != null && y && nil(y.fed) != null && f.left > y.fed) W.push(`残飼 ${f.left}kg が、${md(addDays(d, -1))}に与えた量 ${y.fed}kg より多くなっています`);
+        if (f.fed != null && n && nil(n.left) != null && n.left > f.fed) W.push(`与えた量 ${f.fed}kg が、${md(addDays(d, 1))}の残飼 ${n.left}kg より少なくなっています`);
+        if (f.temp != null && (f.temp < -30 || f.temp > 80)) W.push(`餌の温度が ${f.temp}℃ です`); if (f.air != null && (f.air < -40 || f.air > 45)) W.push(`気温が ${f.air}℃ です`); if (f.hrs != null && f.hrs > 24) W.push(`給餌から ${f.hrs}時間後 です`);
+        if (u && f.fed != null && (f.fed > u * 2 || f.fed < u / 2)) W.push(`与えた量 ${f.fed}kg が、いつもの量（${r1(u)}kg）と大きくちがいます`);
+        if (W.length && !await appConfirm('⚠ ' + W.join('\n⚠ ') + '\n\nこのまま保存しますか？', { ok: 'このまま保存', cancel: '直す', danger: false })) return false;
+      }
+      const inf = rec('info/' + S.t); if (!inf) return false;
+      if ((d < inf.start || (inf.end && d > addDays(inf.end, 1))) && !await appConfirm(`${md(d)}は試験の期間の外です。このまま保存しますか？（平均には入りません）`, { ok: 'このまま保存', cancel: '直す', danger: false })) return false;
+      const o = { _del: null, on: 1 }; F.forEach(([k]) => { if (nil(f[k]) !== nil(S.orig[k])) o[k] = f[k]; });   // 自分が直した欄だけ送る。画面を開いたあとにほかの端末が入れた欄は、そのまま残る
+      const was = getAt(view(), rp()), now = {}; if (was && !was._del) Object.keys(o).forEach(k => { if (k[0] !== '_' && nil(was[k]) !== nil(S.orig[k]) && nil(was[k]) !== nil(o[k])) now[k] = nil(was[k]); });
+      const ck = Object.keys(now); if (ck.length && !await appConfirm(`入力している間に、ほかの端末でも入りました。\n\n${ck.map(k => `${LAB[k] || k}　この端末：${nil(o[k]) == null ? '（空欄）' : o[k]}／ほかの端末：${now[k] == null ? '（空欄）' : now[k]}`).join('\n')}\n\nどちらを残しますか？`, { ok: 'この端末のほう', cancel: 'ほかの端末のほう', danger: false })) ck.forEach(k => delete o[k]);
+      if (was && was._del) F.forEach(([k]) => { o[k] = f[k]; });
+      if (!put(rp(), o)) return false;
+      S.saved = `${md(d)} ${G[g].n}を保存しました`; S.dirty = false; openRec(); home(); return true;
+    } finally { S.busy = false; }
+  }
+  const W = window, go = f => async (...a) => { if (!await leave()) return; f(...a); draw(); };
+  W.ftOpen = function (tab) { if (!ON()) return; start(); M = null; Object.assign(S, { open: true, tab: tab || 'day', d: today(), setup: null, add: null, saved: '', dirty: false }); const T = trials(); if (!S.t || !rec('info/' + S.t) || !running(S.t)) S.t = (T.find(z => running(z[0])) || T.find(z => z[0] === S.t) || T[0] || [''])[0]; if (S.t) openRec(); draw(); flush(); askConf(); };
+  W.ftClose = async () => { if (!await leave()) return; S.open = false; draw(); home(); };
+  W.ftBack = () => { S.setup = null; S.add = null; draw(); };
+  W.ftTab = go(k => { S.tab = k; S.saved = ''; openRec(); }); W.ftPick = go(t => { S.t = t; S.saved = ''; openRec(); });
+  W.ftG = go(g => { S.g = g; S.saved = ''; openRec(); });
+  W.ftDate = go((n, v) => { const d = n ? addDays(S.d, n) : v; if (/^\d{4}-\d{2}-\d{2}$/.test(d || '') && d <= today()) S.d = d; S.saved = ''; openRec(); });
+  W.ftJump = go(k => { S.d = k.slice(0, 10); S.g = k.slice(-1); S.saved = ''; openRec(); setTimeout(() => { const b = el().querySelector('.ft-sb'); if (b) b.scrollTop = 0; }, 0); });
+  W.ftLo = v => { S.lo = v; }; W.ftAll = () => { if (S.tab === 'day') readDay(); S.all = true; draw(true); };
+  W.ftIn = () => { S.dirty = true; if (S.saved) { S.saved = ''; const o = el().querySelector('.ft-ok'); if (o) o.remove(); } if (S.tab === 'day') { readDay(); calcShow(); } };
+  W.ftUsual = u => { const i = document.getElementById('ft-fed'); if (i) { i.value = u; ftIn(); } };
+  W.ftSet = (k, v) => { const m = document.getElementById('ft-memo'); if (m) S.f.memo = m.value.trim() || null; S.f[k] = S.f[k] === v ? null : v; S.dirty = true; S.saved = ''; draw(true); };
+  W.ftSave = async () => { if (await save()) { draw(true); } };
+  W.ftDel = async () => { const p = rp(); if (!await appConfirm(`${md(S.d)} ${G[S.g].n}の${S.tab === 'dung' ? '糞の' : ''}記録を消しますか？`, { ok: '消す', danger: true })) return; put(p, { _del: Date.now() }); S.saved = ''; openRec(); draw(true); home(); };
+  W.ftF = (k, v) => { S[k] = v; draw(true); };
+  W.ftNew = () => { S.setup = { id: 't' + rid(), name: today().slice(0, 4) + '年 オリサイレージ試験', start: today(), end: '' }; draw(); };
+  const v = id => ((document.getElementById(id) || {}).value || '').trim();
+  async function infoChk(o) { if (!o.name) { await appAlert('試験名を入れてください'); return false; } if (!o.start) { await appAlert('開始日を入れてください'); return false; } if (o.end && o.end < o.start) { await appAlert('終了日が開始日より前になっています'); return false; } return true; }
+  const intOK = async (x, l) => { const n = num(x); if (n != null && (Number.isNaN(n) || n < 1 || n !== Math.floor(n))) { await appAlert(`${l}は1以上の整数で入れてください`); return undefined; } return n; };
+  W.ftCreate = async () => { if (S.busy || !S.setup) return; S.busy = true; try { const f = S.setup, o = { name: v('ft-name'), start: v('ft-start'), end: v('ft-end') || null }; if (!await infoChk(o)) return; const na = await intOK(v('ft-na'), G.a.n + 'の頭数'); if (na === undefined) return; const nb = await intOK(v('ft-nb'), G.b.n + 'の頭数'); if (nb === undefined) return;
+    if (!put('info/' + f.id, { ...o, on: 1 })) return; if (na != null) put(`grp/${f.id}/a`, { heads: na }); if (nb != null) put(`grp/${f.id}/b`, { heads: nb }); S.t = f.id; S.setup = null; S.tab = 'set'; S.d = today(); openRec(); draw(); home(); } finally { S.busy = false; } };
+  W.ftInfo = async () => { const o = { name: v('ft-name'), start: v('ft-start'), end: v('ft-end') || null }; if (!await infoChk(o)) return; if (put('info/' + S.t, o)) { draw(true); home(); appAlert('保存しました'); } };
+  W.ftHeads = async g => { const n = await intOK(v('ft-h' + g), '頭数'); if (n === undefined) return; if (put(`grp/${S.t}/${g}`, { heads: n })) { draw(true); appAlert('保存しました'); } };
+  W.ftRat = async g => { const d = v('ft-rd' + g), o = { _del: null, on: 1 }; if (!d) { appAlert('いつからかを入れてください'); return; } for (const [f, l] of FEED) { const n = num(v(`ft-r${f}${g}`)); if (Number.isNaN(n) || n < 0) { appAlert(`${l}は数字で入れてください`); return; } o[f] = n; } if (FEED.every(([f]) => o[f] == null)) { appAlert('量を入れてください'); return; }
+    if (g === 'b' && o.ori > 0 && !await appConfirm('「入れない群」にオリサイレージの量が入っています。このまま保存しますか？', { ok: 'このまま保存', cancel: '直す', danger: false })) return; put(`rat/${S.t}/${g}_${d}`, o); draw(true); };
+  W.ftRatDel = async k => { if (await appConfirm(`${md(k.slice(2))}からの給与量を消しますか？`, { ok: '消す', danger: true })) { put(`rat/${S.t}/${k}`, { _del: Date.now() }); draw(true); } };
+  W.ftOut = (g, k) => { const c = k ? rec(`cows/${S.t}/${k}`) : null, w = document.createElement('div'); w.className = 'ft-pop'; w.innerHTML = `<div class="ft-c"><b class="ft-h">${c ? E((c.tag || '耳標なし') + ' ' + (c.name || '')) : '番号の分からない牛'}が抜けた</b>${c ? '' : '<div class="ft-f"><label for="ft-on">頭数</label><div class="ft-iu"><input id="ft-on" inputmode="numeric" value="1"><span>頭</span></div></div>'}<div class="ft-f"><label for="ft-od">抜けた日 <small>この日から頭数に数えません</small></label><input type="date" id="ft-od" value="${today()}"></div><div class="ft-f"><label for="ft-or">理由</label><div class="ft-chips">${['病気', '死亡', '移動', '出荷'].map(x => btn(x, `document.getElementById('ft-or').value='${x}'`, 'chip')).join('')}</div><input id="ft-or"></div><div class="ft-2">${btn('やめる', "this.closest('.ft-pop').remove()")}${btn('保存', `ftOutGo('${g}','${k}',this)`, 'go')}</div></div>`; el().appendChild(w); w.dataset.id = rid(); };
+  W.ftOutGo = async (g, k, b) => { const w = b.closest('.ft-pop'), d = v('ft-od'), r = v('ft-or'), inf = rec('info/' + S.t); if (!d || d < inf.start) { appAlert('抜けた日は、試験の開始日からあとの日を入れてください'); return; } if (!r) { appAlert('理由を入れてください'); return; } if (k) put(`cows/${S.t}/${k}`, { out: d, reason: r }); else { const n = await intOK(v('ft-on'), '頭数'); if (!n) return; put(`chg/${S.t}/${w.dataset.id}`, { g, date: d, n, reason: r }); } w.remove(); draw(true); };
+  W.ftBackIn = async k => { if (await appConfirm('抜けた記録を取り消して、群に戻しますか？', { ok: '戻す', danger: false })) { put(`cows/${S.t}/${k}`, { out: null, reason: null }); draw(true); } };
+  W.ftRm = async k => { if (await appConfirm('この牛を群から外しますか？\n（選びまちがいのときだけ。途中で抜けた牛は「抜けた」を使ってください）', { ok: '外す', danger: true })) { put(`cows/${S.t}/${k}`, { _del: Date.now() }); draw(true); } };
+  W.ftChgDel = async k => { if (await appConfirm('この「抜けた」記録を消しますか？', { ok: '消す', danger: true })) { put(`chg/${S.t}/${k}`, { _del: Date.now() }); draw(true); } };
+  W.ftTDel = async () => { if (await appConfirm(`試験「${rec('info/' + S.t).name}」を消しますか？\n日々の記録も見えなくなります。`, { ok: '消す', danger: true })) { put('info/' + S.t, { _del: Date.now() }); S.t = ''; S.tab = 'day'; draw(); home(); } };
+  W.ftAdd = g => { S.add = { g, sel: new Set(), barn: '', q: '', from: rec('info/' + S.t).start }; S.xs = ''; draw(); };
+  const addPaint = () => { const a = document.getElementById('ft-al'), b = document.getElementById('ft-ab'); if (a) a.innerHTML = addList(); if (b) b.innerHTML = addBtn(); };
+  W.ftBarn = b => { const A = S.add; A.barn = A.barn === b ? '' : b; A.q = ''; if (A.barn) W.ftSelAll(1); else draw(true); };
+  W.ftSelAll = on => { const A = S.add, L = cand().filter(c => !c.inn && c.barn === (A.barn === '-' ? '' : A.barn)); L.forEach(c => on ? A.sel.add(c.key) : A.sel.delete(c.key)); draw(true); };
+  W.ftQ = q => { S.add.q = q; addPaint(); }; W.ftSel = k => { const s = S.add.sel; s.has(k) ? s.delete(k) : s.add(k); addPaint(); }; W.ftFrom = d => { S.add.from = d; };
+  function addCow(k, c) { const from = v('ft-from') || S.add.from; put(`cows/${S.t}/${k}`, { g: S.add.g, nid: c.nid || null, tag: c.tag || null, name: c.name || null, sex: c.sex || null, breed: c.breed || null, dob: c.dob || null, from, out: null, reason: null, _del: null }); }
+  W.ftAddGo = () => { if (!S.add || !S.add.sel.size) return; const L = cand().filter(c => S.add.sel.has(c.key) && !c.inn); L.forEach(c => addCow(c.key, c)); S.add = null; draw(); };
+  W.ftXs = s => { const n = v('ft-xn'); S.xs = s; draw(true); const d = el().querySelector('details.ft-in'); if (d) d.open = true; const i = document.getElementById('ft-xn'); if (i) i.value = n; };
+  W.ftXadd = async () => { const n = nd(String(v('ft-xn')).normalize('NFKC')); if (n.length !== 10) { appAlert('個体識別番号は10けたで入れてください'); return; } if (!S.xs) { appAlert('去勢か雌を選んでください'); return; } const x = rec(`cows/${S.t}/${n}`); if (x) { appAlert(`この番号の牛は、もう${G[x.g].n}に入っています`); return; } const c = cand().find(z => z.key === n) || { nid: n, sex: S.xs }; addCow(n, c); S.xs = ''; draw(true); appAlert('入れました'); };
+  // ホームのボタン（試験中だけ）
+  W.ftHomeHTML = function () { if (!ON()) return ''; const L = trials().filter(z => running(z[0])); if (!L.length) return ''; const d = today(), dn = ['a', 'b'].filter(g => rec(`day/${L[0][0]}/${d}_${g}`)); return `<button type="button" class="ft-home" onclick="ftOpen('day')"><b>🌽 給与試験の記録</b>${dn.length ? `<small>今日入れた：${dn.map(g => G[g].n).join('・')}</small>` : ''}</button>`; };
+  W.ftOn = ON;
+  W._ftDbg = { view, heads, dayCalc, series, usual, S, get Q() { return Q; }, get C() { return C; }, flush };
+  const css = document.createElement('style'); css.textContent = `
+#ft-scr{display:none;position:fixed;inset:0;z-index:9100;background:#0f1117;color:#e2e8f0;flex-direction:column;font-size:15px;line-height:1.5;overflow-wrap:anywhere;}#ft-scr.open{display:flex;}#ft-scr *{box-sizing:border-box;}
+#ft-scr .ft-sh{display:flex;gap:10px;align-items:center;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;background:#171b26;border-bottom:1px solid #2a3050;}#ft-scr .ft-t{flex:1;min-width:0;}#ft-scr .ft-t b{display:block;font-size:17px;}#ft-scr small{font-size:12px;color:#94a3b8;font-weight:400;}
+#ft-scr .ft-sb{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 12px 32px;}#ft-scr .ft-w{max-width:620px;margin:0 auto;}#ft-scr .ft-sf{padding:10px 12px calc(12px + env(safe-area-inset-bottom));background:#171b26;border-top:1px solid #2a3050;}
+#ft-scr .ft-b{min-height:46px;padding:8px 12px;border-radius:11px;border:1px solid #3a4160;background:#1e2333;color:#e2e8f0;font-size:15px;font-weight:700;font-family:inherit;cursor:pointer;line-height:1.35;white-space:normal;margin:0;}#ft-scr .ft-b.on{border:2px solid #4ade80;background:#0d2a1a;}#ft-scr .ft-b.go{background:#22c55e;border-color:#22c55e;color:#000;font-weight:900;font-size:17px;width:100%;min-height:54px;}#ft-scr .ft-b:disabled{opacity:.45;}#ft-scr .ft-b.sm{min-height:40px;font-size:13px;padding:6px 10px;}#ft-scr .ft-b.chip{min-height:42px;font-size:14px;border-radius:999px;}#ft-scr .ft-b.del{color:#fca5a5;border-color:#7f1d1d;width:100%;margin-bottom:12px;}#ft-scr .ft-b.nx{border-color:#60a5fa;}
+#ft-scr .ft-2,#ft-scr .ft-3{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}#ft-scr .ft-2.one{grid-template-columns:1fr;}#ft-scr .ft-3{grid-template-columns:repeat(3,minmax(0,1fr));}#ft-scr .ft-5{display:grid;gap:7px;}#ft-scr .ft-5 .ft-b{text-align:left;}#ft-scr .ft-top{align-items:start;}
+#ft-scr .ft-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:12px;}#ft-scr .ft-tabs .ft-b{padding:6px 3px;font-size:13px;}#ft-scr .ft-chips{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:8px;}
+#ft-scr .ft-nm{margin-bottom:10px;}#ft-scr .ft-nm>*{display:block;}#ft-scr .ft-c{display:block;background:#1a1f2e;border:1px solid #2a3050;border-radius:13px;padding:14px;margin-bottom:12px;}#ft-scr .ft-h{display:block;font-size:16px;margin-bottom:8px;}#ft-scr p{margin:8px 0;}#ft-scr .ft-n{color:#94a3b8;font-size:12.5px;display:block;}
+#ft-scr .ft-date{display:grid;grid-template-columns:52px minmax(0,1fr) 52px;gap:8px;margin:10px 0 12px;}#ft-scr input,#ft-scr select,#ft-scr textarea{width:100%;min-width:0;height:50px;margin:0;font-size:18px;padding:6px 12px;border-radius:10px;border:1px solid #3a4160;background:#0f1320;color:#e2e8f0;font-family:inherit;}#ft-scr textarea{height:auto;font-size:16px;}#ft-scr select{font-size:16px;}
+#ft-scr .ft-f{margin-bottom:14px;}#ft-scr label{display:block;font-size:14.5px;font-weight:700;color:#e2e8f0;margin:0 0 5px;}#ft-scr .ft-iu{display:flex;align-items:center;gap:7px;flex:1;min-width:0;}#ft-scr .ft-iu input{flex:1;text-align:right;}#ft-scr .ft-iu span{flex-shrink:0;color:#94a3b8;font-size:14px;}#ft-scr .ft-f .ft-b.sm{margin-top:7px;}#ft-scr .ft-row{display:flex;gap:8px;}
+#ft-scr .ft-calc{border-top:1px solid #2a3050;padding-top:10px;}#ft-scr .ft-calc>div{display:flex;justify-content:space-between;gap:10px;padding:2px 0;}#ft-scr .ft-calc span{color:#94a3b8;font-size:13.5px;}#ft-scr .ft-ok{color:#4ade80;font-weight:700;margin-bottom:8px;}
+#ft-scr summary{cursor:pointer;font-weight:700;padding:4px 0;}#ft-scr .ft-r{display:block;width:100%;text-align:left;background:none;border:0;border-top:1px solid #2a3050;padding:11px 2px;color:#e2e8f0;font-family:inherit;font-size:14.5px;cursor:pointer;min-height:48px;}#ft-scr .ft-r span{display:block;color:#94a3b8;font-size:13px;}#ft-scr .ft-r.on b{color:#4ade80;}#ft-scr .ft-r:disabled{opacity:.55;}
+#ft-scr .ft-li{display:flex;gap:7px;align-items:center;border-top:1px solid #2a3050;padding:8px 0;}#ft-scr .ft-li>span{flex:1;min-width:0;font-size:14px;}#ft-scr .ft-li .ft-b.sm{margin:0;flex-shrink:0;}#ft-scr .ft-li small{display:block;}#ft-scr .ft-in{border:1px solid #2a3050;border-radius:10px;padding:8px 12px;margin:8px 0;}#ft-scr .ft-in label{margin-top:10px;}#ft-scr .ft-in .go{margin-top:12px;}
+#ft-scr .ft-lg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;margin-bottom:6px;}#ft-scr .ft-lg svg{margin-right:5px;vertical-align:middle;}#ft-scr .ft-tb>div{display:grid;grid-template-columns:1.15fr 1fr 1fr;gap:8px;border-top:1px solid #2a3050;padding:8px 0;font-size:14px;}#ft-scr .ft-tb>.h{border-top:0;font-weight:700;font-size:13px;}#ft-scr .ft-tb>div>span{min-width:0;}#ft-scr .ft-tb small{display:block;}
+#ft-scr .ft-pop{position:absolute;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:14px;overflow:auto;}#ft-scr .ft-pop .ft-c{width:100%;max-width:420px;margin:auto;}
+.ft-home{display:block;width:100%;min-height:56px;margin:0 0 12px;padding:10px 14px;border-radius:12px;border:1px solid #2a3050;background:#1a1f2e;color:#e2e8f0;font-family:inherit;font-size:16px;text-align:left;cursor:pointer;line-height:1.4;}.ft-home small{display:block;color:#94a3b8;font-size:12.5px;}
+@media print{#ft-scr{display:none!important;}}`;
+  document.head.appendChild(css);
+  R = load('feedTrials', {}); Q = load('ftQueue', {}); C = load('ftConf', []); if (!Array.isArray(C)) C = [];
+  const iv = setInterval(() => { if (window.FARM_CFG && !ON()) { clearInterval(iv); return; } start(); if (started) { clearInterval(iv); home(); } }, 1000);
+  setInterval(() => { if (started && Object.keys(Q).length) flush(); }, 20000); window.addEventListener('online', () => flush());
 })();
 </script>
 </body>
