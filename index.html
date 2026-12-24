@@ -15662,9 +15662,10 @@ function _nvHTML(step, stepC) {
   const g = (q, v, L) => `<div class="c2">${L.map(([k, t, s]) => `<button type="button" class="${v === k ? 'on' : ''}" onclick="nvSet('${q}','${k}')">${v === k ? '✓ ' : ''}${t}<small>${s}</small></button>`).join('')}</div>`;
   let top = '', cz = '';
   if (G && calf) { const EH = _vfEcHTML().split(/\n  <\/div>\n  (?=<div style="border:1px solid)/), ab = _vfAgeBand(), HI = { d5: ['ec'], w2: ['vi', 'cr'], w4: ['cr', 'co'], m1: ['co'] }[ab] || [], ad = _vfAgeDays(), B = L => g('su', n.su, L.map(k => [k, NV_SN[k], NV_ST_TX[k]]));
-    top = EH.length === 2 ? `<div class="lv">${EH[0]}</div></div>` : ''; cz = `${stepC}<div class="gh" style="border-top:0;margin-top:0;padding-top:0">🔎 疑われるもの</div><div class="s">自分で選べます。迷うときは、下の「下痢の原因をしぼる」で便や元気を押すと、当てはまるものに✓が付きます</div>${HI.length ? `<div class="g" style="color:#93c5fd">▶ この日齢で多いもの${ad != null ? `（生後${ad}日）` : ''}</div>${B(HI)}<div class="g">ほか</div>` : ''}${B(Object.keys(NV_SN).filter(k => !HI.includes(k)))}<div class="lv" style="margin-top:14px">${EH.length === 2 ? EH[1] : EH[0]}</div>`; }
+    top = EH.length === 2 ? `<div class="lv">${EH[0]}</div></div>` : ''; cz = `<div class="lv" style="margin-top:14px">${EH.length === 2 ? EH[1] : EH[0]}</div><div class="gh">🔎 疑われるもの</div><div class="s">上で便や元気を押すと、当てはまるものに✓が付きます。自分で選んでもかまいません</div>${HI.length ? `<div class="g" style="color:#93c5fd">▶ この日齢で多いもの${ad != null ? `（生後${ad}日）` : ''}</div>${B(HI)}<div class="g">ほか</div>` : ''}${B(Object.keys(NV_SN).filter(k => !HI.includes(k)))}`; }
   const sev = calf && (_vfSevRes() || {}).lv >= 3, big = G ? `${calf && (n.su === 'sa' || n.su === 'cl' || (_vfSevRes() || {}).lv >= 3) ? `<div class="big"><b>🚨 すぐ獣医さんに連絡してください</b><br>${(_vfSevRes() || {}).lv >= 3 ? '点滴が必要です。吸わない子牛に無理に飲ませると、気管に入ることがあります。' : NV_SN[n.su] + 'は命にかかわります。'}</div>` : ''}` : '';
-  if (G) { const du = `<div class="gh">📅 下痢は何日目？</div>${g('du', n.du, [['a', 'はじめ', '〜3日目'], ['b', '3日以上続く', '下痢止めを変える']])}`; if (calf) { cz += du + big; if (sev) top += big; } else top += du; }
+  if (G) { const du = `<div class="gh">📅 下痢は何日目？</div>${g('du', n.du, [['a', 'はじめ', '〜3日目'], ['b', '3日以上続く', '下痢止めを変える']])}`; if (calf) { cz = stepC + du.replace('class="gh"', 'class="gh" style="border-top:0;margin-top:0;padding-top:0"') + cz + big; if (sev) top += big; }   // ★ 版0441：何日目 → 便や元気のようす → 疑われるもの、の順（見たことを先に、答えを後に）
+   else top += du; }
   const mine = n.tab === 'c' && _nvSame(c, _nvPre()), sp = !G && n.tab === 'c' ? _nvSpecial() : null, st = !G && n.tab === 'c' && !n.longSet ? _vfPneuState() : null, lg = !G && _nvLong(), df = _vfSrcDef() === 'farm' ? 's' : 'c';
   const tabs = `<div class="tabs">${[['s', '🏠 ふだん使う治療'], ['c', '🩺 診療所の治療']].map(([k, l]) => `<button type="button" class="${n.tab === k ? 'on' : ''}" onclick="nvTab('${k}')">${l}<span class="sr${df === k ? ' y' : ''}" role="button" aria-label="最初に開く方にする" onclick="event.stopPropagation();nvDef('${k}')">${df === k ? '★' : '☆'}</span></button>`).join('')}</div><div class="s" style="text-align:right;margin-top:3px">★＝最初に開く方（☆を押すと変わります）</div>`;
   const kept = c.length && !n.mk ? _nvKept() : null, keep = !c.length || n.mk ? '' : kept ? '<div class="s" style="margin-top:9px">📌 この組み合わせは「ふだん使う治療」に入っています</div>' : '<button type="button" class="keep" onclick="nvKeep()">📌 この組み合わせを「ふだん使う治療」に残す</button>';
@@ -44208,7 +44209,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120440';
+const APP_BUILD = '2026120441';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
