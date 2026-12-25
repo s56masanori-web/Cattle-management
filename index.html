@@ -15728,6 +15728,17 @@ function nvSet(q, v) { _nvGo(n => { if (q === 'su') { n.suM = n.su !== v; n.su =
 function nvReset() { _nvGo(n => { n.a = null; n.star = ''; n.toast = null; n.msg = ''; }); }
 function nvInfo(k) { _nvGo(n => { n.info = n.info === k ? '' : k; }); }
 function nvAdd(id) { if (!id) return; _nvGo(n => { const x = (_vfData().drugs || {})[id]; const k = x ? _nvKey(x.name) : ''; if (k) { _nvBack(k); n.a = _nvOrd([..._nvCur(), k]); n.star = ''; n.msg = ''; } }); }
+/* ★ 版0474：かぜ・下痢でも「ふだん使う治療」を、自分で名前を付けて、いくつでも登録できるようにした。
+   登録する処理（名前を入れる画面・この内容で登録する）はもともとあったのに、そこへ入るボタンが
+   どこにも作られておらず、ツールが自動で出した候補を「直す」経由でしか作れなかった。
+   同じ組み合わせがもう登録してあるときは出さない（二重に登録しないため） */
+function _nvSaveLink() {
+  const F = _vfF, D = _vfData().drugs || {};
+  const it = (F.items || []).filter(x => D[x.drugId]); if (!it.length) return '';
+  const sg = it.map(x => D[x.drugId].name).sort().join('|');
+  if (_vfMyPats().some(p => !p.code && p.dz === F.dz && (p.kubun || '治療') === '治療' && (p.items || []).map(y => y.n).sort().join('|') === sg)) return '';
+  return '<button type="button" class="keep" onclick="nvMk(true)">☆ この組み合わせに名前を付けて、ふだん使う治療に登録</button>';
+}
 function nvMk(from) { _nvGo(n => { const c = _nvCur(); n.tab = 's'; n.mk = true; n.ed = ''; n.nm = ''; n.star = ''; n.toast = null; n.msg = ''; n.a = from ? c : []; }); const e = document.querySelector('.nv .step'); if (e) e.scrollIntoView({ block: 'center' }); }
 function nvEdit(id) { _nvGo(n => { const p = _nvStars().find(x => x.id === id); if (!p) return; _nvUse(p); n.mk = true; n.ed = id; n.nm = p.nm; n.msg = ''; }); const e = document.querySelector('.nv .step'); if (e) e.scrollIntoView({ block: 'center' }); }
 function nvNm(v) { if (_vfF && _vfF.nv) _vfF.nv.nm = v; }
@@ -15798,7 +15809,7 @@ function _nvHTML(step, stepC) {
     : `<div class="gh">🦠 主な抗生剤（どれか1つ）</div>${L(['NF', 'RF', 'FL', ...X('abx')])}<div class="gh">🤝 一緒に併用する抗生剤（どれか1つ）</div><div class="s" style="margin-bottom:5px">ドラクシンとKPは、ある方でOK。KPには消炎剤が入っています</div>${L(NV_SUB)}<div class="gh">🌡️ 熱・痛みをおさえる薬</div>${L(['ME', ...X('ns')], 1)}${fold('opM', '👂 マイコの症状があるとき', opM, L(['MA']))}${fold('opX', '🔁 最初の薬が効かないとき', opX, '<div class="s">まずバイトリルかエクセネル。それでも効かなければペニシリン＋カナマイシン</div>' + L(NV_SEC))}`;
   const opts = `<select class="add" onchange="nvAdd(this.value)" aria-label="ほかの薬を足す">${_vfOptsByCat(Object.entries(D).filter(([id, v]) => v && !v.hidden && !(F.items || []).some(x => x.drugId === id)).sort((a, b) => (a[1].name || '').localeCompare(b[1].name || '', 'ja')), '', '＋ ほかの薬を足す')}</select>`;
   const T = d => (F.items || []).filter(x => (+x.days || 1) > d).map(x => E(_nvNm(x.nv))), t1 = T(1), t2 = T(2), por = c.some(k => NV_POW.includes(k) || k === 'DM');
-  const sum = n.mk ? `<div class="sum">${c.length ? E(_nvNmx(c)) : 'まだ薬を選んでいません'}</div><button type="button" class="go" onclick="nvSave()">この内容で登録する</button>` : `<div class="sum">${c.length ? `<b>今日使う</b>　${(F.items || []).map(x => { const d = D[x.drugId] || {}; return E(_nvNm(x.nv)) + (_vfNoQty(d) || !x.qty ? '' : ' ' + E(x.qty) + E(_vfUnit(d).replace(/^ml$/, 'mL'))); }).join('、')}${t1.length ? (t1.join() === t2.join() ? `<br><b>明日・あさって</b>　${t1.join('、')}` : `<br><b>明日</b>　${t1.join('、')}${t2.length ? `<br><b>あさって</b>　${t2.join('、')}` : ''}`) : por ? '' : '<br><b>明日から</b>　打つ薬はありません'}${por ? '<br><b>飲ませる薬</b>　便を見ながら続ける' : ''}` : '薬を選んでください'}</div>`;
+  const sum = n.mk ? `<div class="sum">${c.length ? E(_nvNmx(c)) : 'まだ薬を選んでいません'}</div><button type="button" class="go" onclick="nvSave()">この内容で登録する</button>` : `<div class="sum">${c.length ? `<b>今日使う</b>　${(F.items || []).map(x => { const d = D[x.drugId] || {}; return E(_nvNm(x.nv)) + (_vfNoQty(d) || !x.qty ? '' : ' ' + E(x.qty) + E(_vfUnit(d).replace(/^ml$/, 'mL'))); }).join('、')}${t1.length ? (t1.join() === t2.join() ? `<br><b>明日・あさって</b>　${t1.join('、')}` : `<br><b>明日</b>　${t1.join('、')}${t2.length ? `<br><b>あさって</b>　${t2.join('、')}` : ''}`) : por ? '' : '<br><b>明日から</b>　打つ薬はありません'}${por ? '<br><b>飲ませる薬</b>　便を見ながら続ける' : ''}` : '薬を選んでください'}</div>${_nvSaveLink()}`;
   return `<div class="nv"><div data-pg="2">${top}</div>${cz ? `<div data-pg="c">${cz}</div>` : ''}<div data-pg="3">${step}${big}${tabs}${n.msg ? `<div class="msg">${E(n.msg)}</div>` : ''}${mid}${n.mk ? '' : `<div style="margin-top:12px">${_vfPrevResHTML(z)}</div>`}${meds}${ex.length ? `<div class="gh">💊 そのほかの薬</div>${L(ex, 1)}` : ''}${opts}${_nvSame(ns, ['RF', 'KP']) ? '<div class="s" style="margin-top:10px">💡 レスフロールとドラクシンKPは併用できます。熱を下げる成分が重なる点だけ気をつけてください</div>' : ''}${W.map(x => `<div class="warn">⚠ ${E(x)}</div>`).join('')}${sum}${keep}</div></div>`;
 }
 
@@ -16596,7 +16607,7 @@ function renderFarmVet(cowId) {
         ${lab('メモ')}<textarea id="vf-memo" rows="2" style="width:100%;font-size:16px;margin-bottom:4px;">${E(F.memo)}</textarea>
       </details>
       </div>
-      ${_vfPg() ? `<div class="vf-foot pgf" style="position:sticky;z-index:5;gap:8px;margin:12px -12px -12px;padding:10px 12px;background:var(--bg2);border-top:1px solid var(--border);border-radius:0 0 12px 12px;">${_vfPg() !== '1' ? `<button type="button" class="btn" style="flex:1;border:1px solid var(--border);background:var(--bg3);color:var(--text);" onclick="vfPgGo(-1)">◀ もどる</button>` : ''}${_vfPg() === '1' ? `<button type="button" class="btn" style="flex:1;min-width:0;border:1px solid var(--border);background:var(--bg3);color:var(--text);font-size:13px;font-weight:800;line-height:1.25;overflow-wrap:anywhere;white-space:normal;" onclick="vfSkipToMeds()">⏭ とばして<br>使った薬だけ記録</button>` : ''}<button type="button" class="btn btn-primary" style="flex:${_vfPg() === '1' ? '1.5' : '2'};min-width:0;font-weight:900;font-size:16px;" onclick="vfPgGo(1)">次へ ▶</button></div>` : ''}
+      ${_vfPg() ? `<div class="vf-foot pgf" style="position:sticky;z-index:5;flex-direction:column;align-items:stretch;gap:6px;margin:12px -12px -12px;padding:10px 12px;background:var(--bg2);border-top:1px solid var(--border);border-radius:0 0 12px 12px;"><div style="display:flex;gap:8px;align-items:stretch;">${_vfPg() !== '1' ? `<button type="button" class="btn" style="flex:1;border:1px solid var(--border);background:var(--bg3);color:var(--text);" onclick="vfPgGo(-1)">◀ もどる</button>` : ''}<button type="button" class="btn btn-primary" style="flex:${_vfPg() === '1' ? '1.5' : '2'};min-width:0;font-weight:900;font-size:16px;" onclick="vfPgGo(1)">次へ ▶</button></div>${_vfPg() === '1' ? `<button type="button" class="btn" style="width:100%;border:1px solid var(--border);background:var(--bg3);color:var(--text);font-size:13px;font-weight:800;line-height:1.35;white-space:normal;word-break:keep-all;padding:8px 10px;" onclick="vfSkipToMeds()">細かい記録はスキップして「使う薬」へ ▶▶</button>` : ''}</div>` : ''}
       <div class="vf-foot" ${_vfPg() ? 'data-pg="3"' : ''} style="position:sticky;z-index:5;display:flex;gap:8px;margin:12px -12px -12px;padding:10px 12px;background:var(--bg2);border-top:1px solid var(--border);border-radius:0 0 12px 12px;">
         ${_vfPg() ? '<button type="button" class="btn" style="flex:.7;padding-left:4px;padding-right:4px;border:1px solid var(--border);background:var(--bg3);color:var(--text);" onclick="vfPgGo(-1)">◀ もどる</button>' : ''}
         <button class="btn" style="flex:1;border:1px solid var(--accent2);color:var(--accent);background:#0d2a1a;font-weight:800;" onclick="saveFarmTreat(true)">続けて次の牛</button>
@@ -44618,7 +44629,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120472';
+const APP_BUILD = '2026120474';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
