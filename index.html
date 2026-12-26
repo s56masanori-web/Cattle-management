@@ -19360,21 +19360,39 @@ async function openLostRecover() {
   const db = window._fbDb, key = String(window._DATA_PATH || '').split('/').pop();
   if (db && key) {
     appAlert('バックアップを調べています…');
-    for (let i = 0; i <= 3; i++) {
+    for (let i = 0; i <= 8; i++) {   /* ★ 版0476：3日前までしか見ていなかったので、自動バックアップが残っている8日前まで見る */
       const d = addDays(today(), -i);
       for (const k of ['cows', 'calves', 'tasks', 'calvingRecords']) {
         try {
           const v = (await db.ref(`backups/${key}/${d}/${k}`).once('value')).val(); if (!v) continue;
           const L = typeof v === 'string' ? JSON.parse(v) : v; if (!Array.isArray(L)) continue;
-          (k === 'cows' ? srcCows : k === 'calves' ? srcCalves : k === 'calvingRecords' ? srcRecs : srcTasks).push(...L.map(o => ({ o, from: fmtDate(d) + 'のバックアップ' })));
+          (k === 'cows' ? srcCows : k === 'calves' ? srcCalves : k === 'calvingRecords' ? srcRecs : srcTasks).push(...L.map(o => ({ o, day: d, from: fmtDate(d) + 'のバックアップ' })));
         } catch (e) {}
       }
     }
     try { closeModal('modal-confirm'); } catch (e) {}
   }
+  const lim3 = addDays(today(), -3);
+  const old3 = x => x.day && x.day < lim3;   // ★ 版0478：3日より前のバックアップは「牛ごと消えた」を探すときだけ使う（古い日まで広げると、わざと消した重複記録まで出てくるため）
   const items = [], seen = new Set();
+  window._lostCowSeen = new Set();   /* ★ 版0477：開くたびに数え直す */
   const add = (kind, id, label, data, from) => { const u = kind + '|' + id + '|' + JSON.stringify(data); if (seen.has(u)) return; seen.add(u); items.push({ kind, id, label, data, from }); };
-  srcCows.forEach(({ o, from }) => {
+  /* ★ 版0476：牛そのものが消えている場合に、まるごと戻せるようにした。
+     今までは下の forEach が「今いない牛は飛ばす」作りだったので、牛ごと消えると
+     「消えた記録を戻す」にも一切出てこなかった。子牛（calf）は前から拾えていた */
+  /* ★ 版0478：変更履歴は古い順に入っているので、新しい順に並べかえてから探す（消える直前の中身で戻すため）。バックアップは新しい日から順に入っている */
+  const goneSrc = srcCows.filter(x => !x.day).reverse().concat(srcCows.filter(x => x.day));
+  goneSrc.forEach(({ o, from }) => {
+    if (!o || !o.id || cows.some(x => x.id === o.id)) return;
+    if ((typeof retiredCows !== 'undefined' ? retiredCows : []).some(x => x && x.id === o.id)) return;   // 廃用・死亡に移っただけなら出さない
+    if (o.earTagId && cows.some(x => x.earTagId && x.earTagId === o.earTagId)) return;                   // 同じ耳標の牛がもういるなら出さない
+    /* ★ 版0477：同じ牛がバックアップの日付ごとに何度も並ぶと選べないので、
+       いちばん新しい日（＝消える直前）のものだけ出す */
+    if (!window._lostCowSeen) window._lostCowSeen = new Set();
+    if (window._lostCowSeen.has(o.id)) return; window._lostCowSeen.add(o.id);
+    add('cowGone', o.id, `🐄 牛ごと消えている　${o.id} ${o.name || ''}　${o.earTagId || ''}${o.nationalId ? '・' + o.nationalId : ''}`, o, from);
+  });
+  srcCows.filter(x => !old3(x)).forEach(({ o, from }) => {
     const c = cows.find(x => x.id === o.id); if (!c) return;
     (o.events || []).filter(e => e && e.type === 'move').forEach(e => { if (!(c.events || []).some(x => x.type === 'move' && x.date === e.date && x.to === e.to)) add('cowMove', c.id, `${c.id} ${cowDisplayName(c.id) || ''}　${fmtDate(e.date)} → ${e.to}`, e, from); });
     (o.tags || []).forEach(t => { if (!(c.tags || []).includes(t)) add('tag', c.id, `${c.id} ${cowDisplayName(c.id) || ''}　🏷 ${t}`, t, from); });
@@ -19382,36 +19400,36 @@ async function openLostRecover() {
     if (o.calvingDate && (!c.calvingDate || o.calvingDate > c.calvingDate)) add('calving', c.id, `${c.id} ${cowDisplayName(c.id) || ''}　🍼 お産 ${fmtDate(o.calvingDate)}（今は「${c.status === 'pregnant' ? '妊娠中' : c.status || ''}」）`,
       { calvingDate: o.calvingDate, status: o.status, lactation: o.lactation, dueDate: o.dueDate || null, ev: (o.events || []).filter(e => e && e.type === 'calving' && e.date === o.calvingDate) }, from);
   });
-  srcCalves.forEach(({ o, from }) => {
+  srcCalves.filter(x => !old3(x)).forEach(({ o, from }) => {
     if (!o || !o.id || calves.some(x => x.id === o.id)) return;
     if (o.earTagId && calves.some(x => x.earTagId && x.earTagId === o.earTagId)) return;
     add('calf', o.id, `🍼 子牛 ${o.earTagId || '耳標なし'}　${o.dob ? fmtDate(o.dob) + '生まれ' : ''}　母 ${o.damId || '?'}${o.sex ? '・' + (o.sex === '雄' ? '♂' : o.sex === '雌' ? '♀' : o.sex) : ''}`, o, from);
   });
-  srcRecs.forEach(({ o, from }) => {
+  srcRecs.filter(x => !old3(x)).forEach(({ o, from }) => {
     if (!o || !o.id || calvingRecords.some(x => x.id === o.id)) return;
     add('calvRec', o.id, `📋 分娩記録 ${o.date ? fmtDate(o.date) : ''}　母 ${o.cowId || o.damId || '?'}`, o, from);
   });
-  srcCalves.forEach(({ o, from }) => {
+  srcCalves.filter(x => !old3(x)).forEach(({ o, from }) => {
     const c = calves.find(x => x.id === o.id); if (!c) return;
     (o.moves || []).forEach(m => { if (m && !(c.moves || []).some(x => x.date === m.date && x.to === m.to)) add('calfMove', c.id, `子牛 ${c.earTagId || c.id}　${fmtDate(m.date)} → ${m.to}`, m, from); });
     (o.tags || []).forEach(t => { if (!(c.tags || []).includes(t)) add('calfTag', c.id, `子牛 ${c.earTagId || c.id}　🏷 ${t}`, t, from); });
   });
   // この端末の予定の控え（4日分）
   try { (JSON.parse(localStorage.getItem('taskJournal') || '[]') || []).forEach(x => srcTasks.push({ o: x.o, from: 'この端末の控え ' + String(x.t).slice(5, 16).replace('T', ' ') })); } catch (e) {}
-  srcTasks.forEach(({ o, from }) => {
+  srcTasks.filter(x => !old3(x)).forEach(({ o, from }) => {
     if (!o || !o.done) return; const t = tasks.find(x => x.id === o.id); if (!t || t.done) return;
     add('taskDone', t.id, `${fmtDate(t.date)} ${t.cowId}　${t.action}`, null, from);
   });
   // ★ 2026/11/21：消えた予定（まだ済んでいないもの・済んだもの）。いま無い予定で、牛がいて、日付が7日前より後のもの
   { const lim = addDays(today(), -7), seenT = new Set();
-    srcTasks.slice().reverse().forEach(({ o, from }) => {
+    srcTasks.filter(x => !old3(x)).reverse().forEach(({ o, from }) => {
       if (!o || !o.id || seenT.has(o.id) || tasks.some(x => x.id === o.id)) return; seenT.add(o.id);
       if ((o.date || '') < lim || !cows.some(c => c.id === o.cowId)) return;
       if (tasks.some(x => x.cowId === o.cowId && x.date === o.date && x.action === o.action)) return;
       add('taskGone', o.id, `${fmtDate(o.date)} ${o.cowId} ${cowDisplayName(o.cowId) || ''}　${o.action}${o.done ? '（済）' : ''}`, o, from);
     }); }
   // ★ 2026/11/21：消えた記録（授精・移植・プログラム開始・妊鑑・発情・メモなど）。お産と移動は上で見ている
-  srcCows.forEach(({ o, from }) => {
+  srcCows.filter(x => !old3(x)).forEach(({ o, from }) => {
     const c = cows.find(x => x.id === o.id); if (!c) return;
     (o.events || []).forEach(e => {
       if (!e || !e.type || ['move', 'calving'].includes(e.type)) return;
@@ -19431,21 +19449,89 @@ async function openLostRecover() {
       add('ibFromEv', c.id, `${c.id} ${cowDisplayName(c.id) || ''}　${fmtDate(e.date)} ${isEt ? '🧬 移植' : '💉 AI'}${no ? '　' + no : ''}`, e, '牛の記録（ストーリー）');
     })); }
   _lostData = items;
+  try { _bulkB = await bulkRestoreScan(); } catch (e) { console.error('bulkScan', e); _bulkB = null; }
   document.getElementById('lost-modal')?.remove();
-  const G = [['ibFromEv', '📒 授精簿に無い授精・移植（牛の記録にはある。戻すと在庫も1本引きます）'], ['cowEvent', '📝 記録（授精・移植・プログラム・妊鑑など）'], ['taskGone', '📅 消えた予定'], ['calving', '🍼 お産（母牛）'], ['calf', '🍼 子牛'], ['calvRec', '📋 分娩記録'], ['cowMove', '🏠 牛舎の移動（親牛）'], ['calfMove', '🏠 牛舎の移動（子牛）'], ['tag', '🏷 タグ（親牛）'], ['calfTag', '🏷 タグ（子牛）'], ['taskDone', '✓ タスクのチェック']];
+  const G = [['cowGone', '🐄 消えた牛（まるごと戻します）'], ['ibFromEv', '📒 授精簿に無い授精・移植（牛の記録にはある。戻すと在庫も1本引きます）'], ['cowEvent', '📝 記録（授精・移植・プログラム・妊鑑など）'], ['taskGone', '📅 消えた予定'], ['calving', '🍼 お産（母牛）'], ['calf', '🍼 子牛'], ['calvRec', '📋 分娩記録'], ['cowMove', '🏠 牛舎の移動（親牛）'], ['calfMove', '🏠 牛舎の移動（子牛）'], ['tag', '🏷 タグ（親牛）'], ['calfTag', '🏷 タグ（子牛）'], ['taskDone', '✓ タスクのチェック']];
   const w = document.createElement('div'); w.id = 'lost-modal';
   w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9300;display:flex;align-items:center;justify-content:center;padding:12px;';
   w.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;width:100%;max-width:560px;max-height:92vh;max-height:92dvh;overflow:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b>🩹 消えた記録を取り戻す（授精・予定・お産・移動・タグ・チェック）</b><button class="modal-close" onclick="document.getElementById('lost-modal').remove()">✕</button></div>
-    <div style="font-size:12px;color:var(--muted);margin-bottom:10px;line-height:1.6;">ここ3日の変更履歴とクラウドのバックアップにあって、今は無いものです。わざと消したものはチェックを外してください。</div>
+    
+    ${bulkRestoreHTML(_bulkB)}
+    <details><summary style="font-size:13px;color:var(--muted);cursor:pointer;padding:6px 0;">1件ずつ選んで戻す（牛の中の記録・予定・タグなど）</summary>
+    <div style="font-size:12px;color:var(--warn);margin:4px 0 8px;line-height:1.6;">わざと消した重複の記録も混ざっています。必要なものだけ選んでください。</div>
     ${items.length ? G.map(([k, l]) => { const L = items.map((x, i) => ({ x, i })).filter(o => o.x.kind === k); if (!L.length) return '';
       return `<div style="font-size:13px;font-weight:700;margin:12px 0 4px;">${l}（${L.length}）　<button class="st-act" onclick="document.querySelectorAll('.lost-${k}').forEach(c=>c.checked=true)">全部</button> <button class="st-act" onclick="document.querySelectorAll('.lost-${k}').forEach(c=>c.checked=false)">外す</button></div>
-        <div style="max-height:30vh;max-height:30dvh;overflow:auto;">${L.map(({ x, i }) => `<label style="display:flex;gap:8px;align-items:flex-start;justify-content:flex-start;font-size:13px;padding:6px 2px;border-bottom:1px solid var(--border);text-transform:none;letter-spacing:0;font-weight:400;color:var(--text);"><input type="checkbox" class="lost-${k} lost-c" data-i="${i}" checked style="width:18px;height:18px;flex:none;margin:2px 0 0;"><span style="text-align:left;">${_stEsc(x.label)}<br><span style="font-size:11px;color:var(--muted);">${_stEsc(x.from)}</span></span></label>`).join('')}</div>`; }).join('')
+        <div style="max-height:30vh;max-height:30dvh;overflow:auto;">${L.map(({ x, i }) => `<label style="display:flex;gap:8px;align-items:flex-start;justify-content:flex-start;font-size:13px;padding:6px 2px;border-bottom:1px solid var(--border);text-transform:none;letter-spacing:0;font-weight:400;color:var(--text);"><input type="checkbox" class="lost-${k} lost-c" data-i="${i}" style="width:18px;height:18px;flex:none;margin:2px 0 0;"><span style="text-align:left;">${_stEsc(x.label)}<br><span style="font-size:11px;color:var(--muted);">${_stEsc(x.from)}</span></span></label>`).join('')}</div>`; }).join('')
       + `<button class="btn btn-primary" style="width:100%;margin-top:12px;" onclick="runLostRecover()">チェックしたものを戻す</button>`
-      : '<div style="font-size:13px;color:var(--accent);">✓ 消えているものは見つかりませんでした</div>'}
-  </div>`;
+      : '<div style="font-size:13px;color:var(--accent);">✓ ほかに消えているものは見つかりませんでした</div>'}
+  </details></div>`;
   document.body.appendChild(w);
 }
+/* ★ 版0479：バックアップの1日分と今を比べて、「今は無い1件」だけを足す。今ある記録は1文字も変えない。
+   牛の中の1つ1つの記録（わざと消した重複の授精など）には触らない */
+async function bulkRestoreScan() {
+  const db = window._fbDb, key = String(window._DATA_PATH || '').split('/').pop(); if (!db || !key) return null;
+  const P = v => { try { const x = typeof v === 'string' ? JSON.parse(v) : v; return x || null; } catch (e) { return null; } };
+  const days = [];
+  for (let i = 0; i <= 8; i++) { const d = addDays(today(), -i); try { const c = P((await db.ref(`backups/${key}/${d}/cows`).once('value')).val()), r = P((await db.ref(`backups/${key}/${d}/calvingRecords`).once('value')).val()); if (Array.isArray(c) && c.length) days.push({ d, n: c.length + (Array.isArray(r) ? r.length : 0) }); } catch (e) {} }
+  if (!days.length) return null;
+  const mx = Math.max(...days.map(x => x.n)), day = days.find(x => x.n >= mx * 0.95).d;   // 減る前の日のうち、いちばん新しい日
+  const all = {}; for (const k of ['cows', 'calves', 'calvingRecords', 'retiredCows', 'insemBookRecords', 'miscarriageRecords', 'transferBook', 'collectionRecordsNew', 'semenInventory', 'embryoInventory', 'fatteningRecords', 'tasks']) { try { const v = P((await db.ref(`backups/${key}/${day}/${k}`).once('value')).val()); all[k] = Array.isArray(v) ? v : []; } catch (e) { all[k] = []; } }
+  const ids = L => new Set((L || []).map(x => x && String(x.id))), nid = x => String((x && x.nationalId) || '').replace(/\D/g, '');
+  const cowIds = ids(cows), calfIds = ids(calves), retIds = ids(retiredCows), nids = new Set([...cows, ...retiredCows, ...calves].map(nid).filter(x => x.length >= 9));
+  const out = {};
+  out.cows = all.cows.filter(c => c && c.id && !cowIds.has(String(c.id)) && !retIds.has(String(c.id)) && !(nid(c).length >= 9 && [...cows, ...retiredCows].some(x => nid(x) === nid(c))));
+  const backIds = ids(out.cows);
+  out.calves = all.calves.filter(c => c && c.id && !calfIds.has(String(c.id)) && !(nid(c).length >= 9 && nids.has(nid(c))));
+  out.calvingRecords = all.calvingRecords.filter(r => r && r.id && !ids(calvingRecords).has(String(r.id)));
+  out.retiredCows = all.retiredCows.filter(c => c && c.id && !retIds.has(String(c.id)) && !cowIds.has(String(c.id)));
+  { const ck = r => `${r.d}|${String(r.t || '').toLowerCase()}`, n = new Map(); insemBookRecords.forEach(r => r && n.set(ck(r), (n.get(ck(r)) || 0) + 1));
+    const idn = ids(insemBookRecords.filter(r => r && r.id)); let TB = {}; try { TB = _ibTombOf(); } catch (e) {}
+    out.insemBookRecords = all.insemBookRecords.filter(r => { if (!r || !r.d) return false; if (r.id && idn.has(String(r.id))) return false; if (TB(r)) return false; const c = n.get(ck(r)) || 0; if (c > 0) { n.set(ck(r), c - 1); return false; } return true; }); }
+  [['miscarriageRecords', miscarriageRecords], ['transferBook', transferBook], ['collectionRecordsNew', collectionRecordsNew], ['semenInventory', semenInventory], ['embryoInventory', embryoInventory], ['fatteningRecords', fatteningRecords]].forEach(([k, L]) => { const h = ids(L); out[k] = all[k].filter(x => x && x.id != null && !h.has(String(x.id))); });
+  { const mk = r => `${r.cowId}|${r.date}`, h = new Set((miscarriageRecords || []).map(mk)); out.miscarriageRecords = out.miscarriageRecords.filter(r => !h.has(mk(r))); }   // 流産記録は、開いたときに牛の記録から自動で作り直されるので、同じ牛・同じ日は足さない
+  { const h = ids(tasks); out.tasks = all.tasks.filter(t => t && t.id && !h.has(String(t.id)) && (backIds.has(String(t.cowId)) || t.done)); }
+  { let v = {}; try { v = P((await db.ref(`backups/${key}/${day}/insemBookEdits`).once('value')).val()) || {}; } catch (e) {}
+    out.insemBookEdits = Array.isArray(v) ? [] : Object.keys(v).filter(k => !(k in (insemBookEdits || {}))).map(k => ({ k, v: v[k] })); }
+  return { day, out };
+}
+const _BULK_LBL = { cows: '🐄 牛', calves: '🍼 子牛', calvingRecords: '📋 分娩記録', retiredCows: '🏁 廃用・死亡', insemBookRecords: '📒 授精簿の行', insemBookEdits: '📒 授精簿の手直し', miscarriageRecords: '🌀 流産記録', transferBook: '移植簿', collectionRecordsNew: '採卵記録', semenInventory: '精液の在庫', embryoInventory: '受精卵の在庫', fatteningRecords: '肥育成績', tasks: '📅 予定（戻す牛の予定・済みの予定）' };
+function bulkRestoreHTML(b) {
+  const E = _stEsc, ks = b ? Object.keys(_BULK_LBL).filter(k => b.out[k] && b.out[k].length) : [];
+  if (!ks.length) return '<div style="font-size:14px;color:var(--accent);font-weight:700;margin:6px 0 12px;">✓ まるごと消えている牛や記録はありません</div>';
+  const nm = b.out.cows.concat(b.out.calves).map(c => `${c.id && String(c.id).length < 9 ? c.id : (c.earTagId || '')} ${c.name || ''}`.trim());
+  return `<div style="border:2px solid var(--accent);border-radius:12px;padding:12px;margin-bottom:14px;"><div style="font-size:15px;font-weight:800;line-height:1.5;">${fmtDate(b.day)}のバックアップにあって、今は無いもの</div>
+    ${ks.map(k => `<div style="display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:5px 0;border-bottom:1px solid var(--border);"><span style="overflow-wrap:anywhere;">${_BULK_LBL[k]}</span><b style="white-space:nowrap;">${b.out[k].length}件</b></div>`).join('')}
+    ${nm.length ? `<div style="font-size:12px;color:var(--muted);line-height:1.6;margin-top:8px;overflow-wrap:anywhere;">${E(nm.join('、'))}</div>` : ''}
+    <button class="btn btn-primary" style="width:100%;margin-top:12px;white-space:normal;font-size:15px;" onclick="bulkRestoreRun()">無くなったものだけ、全部戻す</button>
+    <div style="font-size:12px;color:var(--muted);line-height:1.6;margin-top:6px;">今ある記録は変えません。在庫の本数も引きません。戻す前の状態もクラウドに控えます。</div></div>`;
+}
+let _bulkB = null, _bulkBusy = false;
+async function bulkRestoreRun() {
+  if (_bulkBusy) return; _bulkBusy = true;
+  try {
+    const db = window._fbDb, key = String(window._DATA_PATH || '').split('/').pop(), b = await bulkRestoreScan();   // 押した時点でもう一度比べる
+    if (!b) { appAlert('バックアップを読めませんでした。何も変えていません'); return; }
+    // 戻す前の状態と、使うバックアップを、8日で消えない場所に控える。控えられなければ中止
+    try {
+      const now = {}; Object.keys(_BULK_LBL).forEach(k => { const v = _store.getItem(k); if (v) now[k] = v; });
+      await db.ref(`backups/${key}/_before_${today()}_${Date.now().toString(36)}`).set(now);
+      const g = (await db.ref(`backups/${key}/${b.day}`).once('value')).val(); await db.ref(`backups/${key}/_keep_${b.day}`).set(g);
+    } catch (e) { appAlert('戻す前の控えを保存できなかったので、中止しました。何も変えていません'); return; }
+    const t = Date.now(), cp = x => { const o = JSON.parse(JSON.stringify(x)); o._mt = t; return o; }, O = b.out;
+    const T = { cows, calves, calvingRecords, retiredCows, insemBookRecords, miscarriageRecords, transferBook, collectionRecordsNew, semenInventory, embryoInventory, fatteningRecords, tasks };
+    armUndo('消えた記録を戻しました');
+    let n = 0; Object.keys(T).forEach(k => (O[k] || []).forEach(x => { T[k].push(cp(x)); n++; }));
+    (O.insemBookEdits || []).forEach(x => { insemBookEdits[x.k] = x.v; n++; });
+    if (farmTargets && Array.isArray(farmTargets._deletedCows)) { const g = new Set(O.cows.map(c => c.id)); farmTargets._deletedCows = farmTargets._deletedCows.filter(i => !g.has(i)); }
+    window._histAuto = true; try { save(); } finally { window._histAuto = false; try { _histReset(); } catch (e) {} }
+    try { renderAll(); } catch (e) {}
+    document.getElementById('lost-modal')?.remove();
+    appAlert(`${n}件戻しました（牛 ${O.cows.length}頭・子牛 ${O.calves.length}頭・分娩記録 ${O.calvingRecords.length}件・授精簿 ${O.insemBookRecords.length}行）`);
+  } finally { _bulkBusy = false; }
+}
+function _ibTombOf() { const TB = _ibTombLoad(); return r => { try { return !!_ibTombOK(TB, r, _ibRowKey(r)); } catch (e) { return false; } }; }
 function runLostRecover() {
   const L = _lostData || [];
   const pick = [...document.querySelectorAll('#lost-modal .lost-c')].filter(c => c.checked).map(c => L[+c.dataset.i]).filter(Boolean);
@@ -19477,6 +19563,10 @@ function runLostRecover() {
         c.events = c.events || []; (d.ev || []).forEach(e => { if (!c.events.some(y => y.type === 'calving' && y.date === e.date)) c.events.push(JSON.parse(JSON.stringify(e))); });
         c._mt = now;
       }
+    } else if (x.kind === 'cowGone') {
+      /* ★ 版0476：消えた牛をまるごと戻す。中身はバックアップのそのまま（記録・タグ・牛舎も一緒に戻る） */
+      if (!cows.some(o => o.id === x.id)) { const o = JSON.parse(JSON.stringify(x.data)); o._mt = now; cows.push(o);
+        if (typeof farmTargets !== 'undefined' && farmTargets && Array.isArray(farmTargets._deletedCows)) farmTargets._deletedCows = farmTargets._deletedCows.filter(i => i !== x.id); }   // 「削除した牛」の印も外す（残すと同期でまた消えるため）
     } else if (x.kind === 'calf') {
       if (!calves.some(o => o.id === x.id)) { const o = JSON.parse(JSON.stringify(x.data)); o._mt = now; calves.push(o); }
     } else if (x.kind === 'calvRec') {
@@ -44490,8 +44580,41 @@ function _syncReconcile(k, rv, lv) {
   if (k === 'changeLog') { const r = _syncHistUnion(rv, lv); return r == null ? r : _histCapStr(r); }
   let m = _syncReconcile0(k, rv, lv);
   try { if (k === 'tasks' || k === 'cows') m = _syncKeepChecks(k, rv, lv, m); } catch (e) { console.error(e); }
-  try { m = _syncNoSilentLoss(k, lv, m); } catch (e) { console.error('noSilentLoss', e); }
+  try { if (!_staleNow) m = _syncNoSilentLoss(k, lv, m); } catch (e) { console.error('noSilentLoss', e); }
+  try { m = _syncBulkGuard(k, rv, lv, m); } catch (e) { console.error('bulkGuard', e); }
   return m;
+}
+/* ★ 版0479：クラウドか手元のどちらかにある記録が、「消した印」なしに一度に5件以上（または全部）消えるときは、消さずに全部残す。
+   前の守りは「ここ10日の記録だけ残す」だったので、しばらく触っていない牛や古い分娩記録が守られていなかった */
+const _BULK_KEYS = ['cows', 'calves', 'calvingRecords', 'retiredCows', 'tasks', 'miscarriageRecords', 'transferBook', 'collectionRecordsNew', 'semenInventory', 'embryoInventory', 'insemBookRecords'];   // 消した印が付くもの
+const _BULK_HALF = ['fatteningRecords', 'collectionRecords', 'etRecords', 'fattenDeaths', 'donorAIRecords', 'externalUseRecords', 'otherFarms'];   // 印が付かないもの：半分より多く減るときだけ
+/* ★ 版0480：消した印は45日で片づく。長く開いていなかった端末には「もう消した記録」が残っていて、印も無いので、
+   上の守りが「消えそうな記録」と取りちがえて戻してしまう。最後にクラウドとそろえてから30日を過ぎた端末（または分からない端末）では、
+   手元にだけある記録は守らず、クラウドの側の記録だけを守る */
+const _syncStale = (() => { try { const t = +localStorage.getItem('_lastSyncAt') || 0; return !t || Date.now() - t > 30 * 86400000; } catch (e) { return true; } })();
+let _staleNow = _syncStale;
+function _syncTouch() { try { localStorage.setItem('_lastSyncAt', String(Date.now())); } catch (e) {} }
+function _syncBulkGuard(k, rv, lv, m) {
+  const A = _BULK_KEYS.includes(k), B = _BULK_HALF.includes(k);
+  if ((!A && !B) || m == null) return m;
+  const P = x => { try { const v = JSON.parse(x || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+  const Rm = P(rv), Lm = P(lv), M = P(m), big = Math.max(Rm.length, Lm.length);
+  let T = {}; try { T = JSON.parse(_store.getItem('delMarks') || '{}') || {}; } catch (e) {}
+  let TB = null; if (k === 'insemBookRecords') { try { TB = _ibTombLoad(); } catch (e) {} }
+  const bk = r => r && typeof r === 'object' ? `${r.d}|${String(r.t || '').toLowerCase()}|${r.s}|${r._seq || ''}` : '';
+  const have = new Set(M.map(_syncItemKey)), haveB = new Set(k === 'insemBookRecords' ? M.map(bk) : []), lost = [];
+  (_staleNow ? [Rm] : [Lm, Rm]).forEach(X => X.forEach(x => {
+    const key = _syncItemKey(x); if (have.has(key)) return;
+    if (k === 'insemBookRecords' && haveB.has(bk(x))) return;
+    if (T[k + '|' + key]) return;
+    if (TB) { try { if (_ibTombOK(TB, x, key)) return; } catch (e) {} }
+    have.add(key); lost.push(x);
+  }));
+  if (!lost.length) return m;
+  const rk = new Set(Rm.map(_syncItemKey)), drop = Lm.filter(x => !rk.has(_syncItemKey(x))).length;   // クラウドの側で減っていた数。大量に減っていたら、残りが1〜4件でも全部守る
+  if (B ? lost.length <= big * 0.5 : (lost.length < 5 && drop < 5 && M.length)) return m;
+  _syncLostLog({ k, step: 'bulk', kept: lost.length, ids: lost.slice(0, 8).map(_syncItemKey) });
+  return JSON.stringify(M.concat(lost));
 }
 // 変更履歴は、どちらかにあるものは全部残す（古いものは _histCapStr で片づける）
 function _syncHistUnion(rv, lv) {
@@ -44646,7 +44769,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120475';
+const APP_BUILD = '2026120480';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -44710,6 +44833,7 @@ function initFirebaseSync() {
     }
     if (window._fbOnline === false) window._fbOnline = true;
     setSyncStatus('synced');
+    try { localStorage.setItem(_ALIVE_KEY, '1'); window._aliveSet = localStorage.getItem(_ALIVE_KEY) === '1'; } catch (e) {}
     // ★ initApp()内のsave()がFirebaseに送れるよう、先に_firebaseReadyをtrueにする
     _firebaseReady = true;
     if (startedOffline) _syncAfterLocalChange();   // 端末のデータで先に開いていた → まとめた結果で描き直す
@@ -44717,12 +44841,14 @@ function initFirebaseSync() {
     else if (typeof loadData === 'function') { loadData(); renderAll(); }
     // 手元にしかない記録（電波がない間に入れた分など）を送る
     setTimeout(() => { if (typeof saveToFirebase === 'function') saveToFirebase(); }, needPush ? 300 : 500);
+    _staleNow = false; _syncTouch(); setInterval(() => { if (window._fbOnline !== false && !window._tabStopped && !_storeWiped()) _syncTouch(); }, 10 * 60000);
     // 自動日次バックアップ（1日1回）
     setTimeout(() => { runDailyBackup(dbRef); }, 3000);
 
     // リアルタイムリスナー：ほかの端末の変更を、手元のまだ送っていない変更とまとめて取り込む（無視しない）
     dbRef.on('value', snapshot => {
       if (window._tabStopped) return;   // 止めた画面は、端末の中身を書きかえない（動いている画面がやる）
+      if (_storeWiped()) { _wipeStop(); return; }
       const remote = snapshot.val();
       if (!remote) return;
       if (_checkAppBuild(remote, dbRef) && document.getElementById('build-banner') == null) return;
@@ -44746,8 +44872,20 @@ function initFirebaseSync() {
   }).catch(() => { setSyncStatus('error'); _firebaseReady = true; });
 }
 
+/* ★ 版0479：開いている間に、この端末の保存（localStorage）がまるごと消されることがある（ブラウザの掃除・サイトデータの削除など）。
+   そのまま保存すると「全部消した」と見えて、クラウドの記録まで消していた（2026/12/26 の牛31頭・分娩記録88件）。
+   開いたときに印を置き、印が無くなっていたら、何も書かずに開き直してクラウドから読み直す */
+const _ALIVE_KEY = '_storeAlive';
+function _storeWiped() { if (!window._aliveSet) return false; try { return localStorage.getItem(_ALIVE_KEY) !== '1'; } catch (e) { return false; } }
+function _wipeStop() {
+  if (window._wipeDone) return; window._wipeDone = true;
+  clearTimeout(syncTimer); _tabStop('tab');
+  let last = 0; try { last = +sessionStorage.getItem('_wipeAt') || 0; sessionStorage.setItem('_wipeAt', String(Date.now())); } catch (e) {}
+  if (Date.now() - last > 60000) location.reload();
+}
 function saveToFirebase() {
   if (!dbRef || !currentUser) return;
+  if (_storeWiped()) { _wipeStop(); return; }
   if (window._tabStopped) { _tabShowStop(); return; }
   isSyncing = true;
   _lastSaveTime = Date.now();
@@ -44756,6 +44894,7 @@ function saveToFirebase() {
   // デバウンス200ms：連続保存時は最後の1回だけ送信
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => {
+    if (_storeWiped()) { _wipeStop(); return; }
     const changedKeys = SYNC_KEYS.filter(k => { const v = _store.getItem(k); return v !== null && v !== _syncedStr[k]; });
     if (!changedKeys.length) { setSyncStatus('synced'); isSyncing = false; return; }
     // ★ 2026/11/21b：どの端末（どの版）が書いたかの印。印なしで中身が変わったら「古い版の画面が書いた」とわかる
@@ -44774,7 +44913,8 @@ function saveToFirebase() {
       dbRef.child(k).transaction(cur => {
         if (cur == null) return lv;
         const rv = typeof cur === 'string' ? cur : JSON.stringify(cur);
-        if (rv === _syncedStr[k] || rv === lv) return lv;
+        if (rv === lv) return lv;
+        if (rv === _syncedStr[k]) return _syncBulkGuard(k, rv, lv, lv);   // ★ 版0479：前はここだけ確かめずにそのまま書いていた
         return _syncReconcile(k, rv, lv);
       }, (err, committed, snap) => {
         if (err || !committed || !snap) { if (err) { console.error('Firebase update error:', k, err); failed = true; } done(); return; }
@@ -44802,6 +44942,7 @@ if (typeof save === 'function') {
   const _localSave = save;
   window.save = function() {
     if (window._tabStopped) { _tabShowStop(); return; }   // 止めた画面からは保存しない（端末の中身も変えない）
+    if (_storeWiped()) { _wipeStop(); return; }
     _localSave();
     saveToFirebase();
   };
