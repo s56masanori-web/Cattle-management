@@ -5122,6 +5122,8 @@ function initApp() {
   try { if (autoRestoreIbRows()) save(); } catch (e) { console.error('autoRestoreIb', e); }   // ★ 12/12
   try { if (syncCalfAutoTasks()) save(); } catch (e) { console.error('calfAutoInit', e); }
   try { if (fixEtCalfMaternal()) save(); } catch (e) { console.error('etMaternal', e); }   // ★ 12/19：ETの子の母の父をドナーの系統に直す   // ★ 12/18：開いたときに子牛の予定（ワクチン・イーエスイーなど）を作る
+  try { if (addMissingBookRowsOnce()) save(); } catch (e) { console.error('bookRows', e); }
+  try { if (cleanZeroDates()) save(); } catch (e) { console.error('zeroDates', e); }   // ★ 版0487
   try { if (healInsemEvents()) save(); } catch (e) { console.error('healInsem', e); }   // ★ 版0486
   try { reconcileCows(null); } catch (e) { console.error('reconcile', e); }
   try { initCalfCertIssuedOnce(); } catch (e) {}
@@ -8185,7 +8187,9 @@ function pregOfInsem(cow, ins) { const nx = _nextInsemDate(cow, ins); return ((c
 function pregRisk(cowId, asOf) {
   const r = _pregRisk0(cowId, asOf); if (r) return r;
   // 画面で「妊鑑待ち」になる牛は、必ず心配ありにする（採卵のあとPGを打たなかったドナー：b96・b74 など）
-  const c = cows.find(x => x.id === cowId), T = asOf || today(); if (!c || cowDisplayStatus(c).key !== 'wait') return null;
+  const c = cows.find(x => x.id === cowId), T = asOf || today(); if (!c) return null;
+  { const sn = c.importSnap; if (sn && sn.daysAI > 0 && (!(sn.dim > 0) || sn.daysAI < sn.dim) && !(c.events || []).some(e => e && e.type !== 'move' && e.type !== 'note')) return { kind: 'snap', days: sn.daysAI }; }   // ★ 版0487：取り込んだ一覧では授精済みなのに、授精日が入っていない牛
+  if (cowDisplayStatus(c).key !== 'wait') return null;
   const x = (c.events || []).filter(e => e && e.date && e.date <= T && ['ai_done', 'et_done', 'estrus_ai'].includes(e.type)).sort((a, b) => a.date.localeCompare(b.date)).pop();
   return x ? { kind: 'wait', date: x.date, et: x.type === 'et_done', days: diffDays(T, x.date), pos: false } : null;
 }
@@ -8212,9 +8216,31 @@ function pgTaskRisk(t) {   // その予定がPGで、打つ牛が妊娠してい
   if (t.role === 'recipient' && /^【受卵牛】/.test(t.action || '') && (c.role || '') !== 'recipient') return null;   // ドナーについている受卵牛用の枠
   return pregRisk(t.cowId);
 }
-function pgRiskText(r) { return r.kind === 'preg' || r.pos ? '妊娠中の牛です' : `${+r.date.slice(5, 7)}/${+r.date.slice(8)}に${r.et ? '移植' : '授精'}（${r.days}日前）。妊鑑の結果がまだです`; }
+function pgRiskText(r) { return r.kind === 'snap' ? `取り込んだ一覧では授精済み（授精後${r.days}日）なのに、授精日が入っていません` : r.kind === 'preg' || r.pos ? '妊娠中の牛です' : `${+r.date.slice(5, 7)}/${+r.date.slice(8)}に${r.et ? '移植' : '授精'}（${r.days}日前）。妊鑑の結果がまだです`; }
 /* ★ 版0486：授精簿にあるのに牛の記録に無い授精・移植を、牛の記録に足す（授精簿はさわらない）。
    直近40日（消した印が残っている45日の内側）・結果が陰性でない・そのあと分娩や流産がない牛だけ。自分で消した記録（消した印がある）は戻さない */
+/* 取り込みで入った「0000-00-00」の授精と、その授精から作った日付のない妊鑑の予定を片づける（本物の記録ではない。在籍牛一覧から入れた分だけ） */
+/* ★ 版0487：太田牧場：ストーリーにはあるのに授精簿に無いAI 4件を、ストーリーの中身のまま授精簿に戻す（1回だけ。あとで消したら戻さない）。精液の在庫は変えない */
+function addMissingBookRowsOnce() {
+  if (!(window.FARM_CFG && FARM_CFG.farmId === 'ota')) return 0; let n = 0;
+  [['1374266658', '2026-11-07'], ['1368936185', '2026-11-08'], ['1393937805', '2026-11-08'], ['1361034550', '2026-12-09']].forEach(([nid, d]) => {
+    const c = cows.find(x => String(x.nationalId || '').replace(/\D/g, '') === nid); if (!c || c['_bk487_' + d]) return;
+    const e = (c.events || []).find(x => x && x.type === 'ai_done' && x.date === d); if (!e) return;
+    c['_bk487_' + d] = 1; c._mt = Date.now(); n++;
+    if (insemBookRecords.some(r => r && r.t === c.id && r.d === d)) return;
+    const P = String(e.memo || '').split(' ／ '), sm = (P.find(x => x.startsWith('精液:')) || '').slice(3).trim();
+    insemBookRecords.push({ d, t: c.id, c: `${nid}[${c.name || ''}]`, s: sm, n: '', q: '', m: P.filter(x => !x.startsWith('精液:')).join(' ／ '), op: '', y: 'R' + (+d.slice(0, 4) - 2018), _new: true, donorAI: false, insemType: 'ai', pregResult: null, id: 'ib487' + nid.slice(5) + d.slice(5).replace('-', ''), _mt: Date.now() });
+  });
+  return n;
+}
+function cleanZeroDates() {
+  const z = d => /^0000/.test(String(d || '')), imp = x => /在籍牛一覧から/.test(String(x || '')); let n = 0;
+  cows.concat(retiredCows || []).forEach(c => { const a = (c.events || []).length; if (!a && !z(c.aiDate)) return;
+    c.events = (c.events || []).filter(e => !(e && z(e.date) && imp(e.memo))); let ch = c.events.length !== a; if (z(c.aiDate)) { delete c.aiDate; ch = true; } if (ch) { c._mt = Date.now(); n++; } });
+  const b = insemBookRecords.length; insemBookRecords = insemBookRecords.filter(r => !(r && z(r.d) && imp(r.m))); n += b - insemBookRecords.length;
+  const t = tasks.length; tasks = tasks.filter(x => !(x && !x.done && z(x.insemDate) && /NaN/.test(String(x.date)))); n += t - tasks.length;
+  return n;
+}
 function healInsemEvents() {
   let n = 0; const T = today(); let M = {}; try { M = JSON.parse(_store.getItem('delMarks') || '{}') || {}; } catch (e) {}
   (insemBookRecords || []).forEach(r => {
@@ -22613,7 +22639,8 @@ async function submitQuickReg() {
         /* ★ 版0486：牛の記録から抜けていても、授精簿に新しい授精・移植があればそれで警告する */
         if (!isRecentDonorRelated) { const b = (insemBookRecords || []).filter(r => r && r.t === cowId && r.d && r.d < date && !r.donorAI && r.pregResult !== 'negative' && r.m !== '-').sort((x, y) => y.d.localeCompare(x.d))[0];
           if (b && (!lastInsem || b.d > lastInsem.date)) lastInsem = { type: b.insemType === 'et' ? 'et_done' : 'ai_done', date: b.d }; }
-        else { const pr = pregRisk(cowId, date); if (pr && pr.kind === 'wait') lastInsem = { type: pr.et ? 'et_done' : 'ai_done', date: pr.date }; }   // 採卵のあとPGを打たなかったドナー
+        { const pr = pregRisk(cowId, date); if (pr && pr.kind === 'snap' && !(await appConfirm(`⚠ 妊娠しているかもしれません\n\n${cowDisplayName(cowId)}（${cowId}）\n${pgRiskText(pr)}。\n\n受胎していると、PGで流産します。先に妊娠鑑定をしてください。\n\nそれでもこのまま登録しますか？`))) return; }
+        if (isRecentDonorRelated) { const pr = pregRisk(cowId, date); if (pr && pr.kind === 'wait') lastInsem = { type: pr.et ? 'et_done' : 'ai_done', date: pr.date }; }   // 採卵のあとPGを打たなかったドナー
         if (lastInsem && lastInsem.date < date) {
           // 前回授精のあとに妊娠鑑定の結果が記録されているか
           /* ★ 版0454：前は「授精日より後の結果」なら何でも済んだことにしていたので、前の授精に付けた陰性で警告が出なくなっていた
@@ -35282,8 +35309,14 @@ function _zsMatch(L) {
   return { have, fix };
 }
 function _zsN(s) { return String(s == null ? '' : s).normalize('NFKC').trim(); }
-function _zsDate(v) {
+/* ★ 版0487：ありえない日付（0000/00/00・13月・32日など）は日付にしない。
+   （宮前さん：一覧の空欄「0000/00/00」を授精日として読み、授精していない33頭が「妊鑑待ち」になっていた） */
+function _zsRealDate(d) { const m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); if (!m || +m[1] < 1980 || +m[1] > 2100) return ''; const t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); return t.getUTCMonth() + 1 === +m[2] && t.getUTCDate() === +m[3] ? d : ''; }
+function _zsBlankDate(v) { const s = _zsN(v).replace(/\s/g, ''); return !s || /^[0\/.\-年月日:]+$/.test(s) || /^[-ー―—－]+$/.test(s); }   // 空欄の書き方（空・0000/00/00・－）
+function _zsDate(v) { return _zsRealDate(_zsDate0(v)); }
+function _zsDate0(v) {
   let s = _zsN(v); if (!s) return '';
+  { const y = s.match(/^(\d{4})(\d{2})(\d{2})$/); if (y) return `${y[1]}-${y[2]}-${y[3]}`; }
   const p2 = n => String(n).padStart(2, '0');
   let m = s.match(/^(令和|平成|昭和|R|H|S)\s*(\d+|元)\s*[.\/年\-]\s*(\d+)\s*[.\/月\-]\s*(\d+)/i);
   if (m) { const e = m[1].toUpperCase(); const base = (e === '令和' || e === 'R') ? 2018 : (e === '平成' || e === 'H') ? 1988 : 1925; return `${base + (m[2] === '元' ? 1 : +m[2])}-${p2(m[3])}-${p2(m[4])}`; }
@@ -35589,6 +35622,7 @@ function _zsParse(rows) {
     const _pz = (v, n) => /^\d{1,5}$/.test(v) ? v.padStart(n, '0') : v;   // ★ 2026/11/30：Excelで数字になって前の0が消えた耳標（484→0484）
     L.push({ nid: n10, t5: _pz(g(r, 't5'), 5) || n10.slice(5, 10), t4: _pz(g(r, 't4'), 4) || n10.slice(5, 9), reg: g(r, 'reg'), dob: _zsDate(g(r, 'dob')), name: g(r, 'name'), sex: g(r, 'sex'), breedRaw: g(r, 'breed'),
       par: num(g(r, 'par')) || 0, kids: num(g(r, 'kids')), calv: _zsDate(g(r, 'calv')), dim: num(g(r, 'dim')), fca: num(g(r, 'fca')), ai: _zsDate(g(r, 'ai')), code: g(r, 'code').toUpperCase(),
+      badD: ['dob', 'calv', 'ai', 'due'].filter(k => !_zsBlankDate(g(r, k)) && !_zsDate(g(r, k))).map(k => [k, g(r, k)]),
       sire: g(r, 'sire'), ms: g(r, 'ms'), gs: g(r, 'gs'), dai: num(g(r, 'dai')), aic: num(g(r, 'aic')), open: num(g(r, 'open')), ci: num(g(r, 'ci')), cia: num(g(r, 'cia')), due: _zsDate(g(r, 'due')), fai: num(g(r, 'fai')), intro: _zsDate(g(r, 'intro')), dep: g(r, 'dep'), depTo: g(r, 'depTo') });
   });
   return L;
@@ -35616,6 +35650,7 @@ function _zsAuto(a) {
   const T = today();
   if (a.due && a.due < addDays(T, -30) && a.ai && (!a.calv || a.ai > a.calv)) return 'open';   // ★ 版0442：予定日を1か月以上すぎても分娩の記録がない牛は、妊娠中にしない
   if (a.due && a.due >= addDays(T, -30) && (!a.calv || a.due > a.calv)) return 'pregnant';   // ★ 分娩予定日が入っていれば妊娠中
+  if (!a.due && a.ai && (!a.calv || a.ai > a.calv) && diffDays(T, a.ai) > 315) return 'open';   // ★ 版0487：予定日の欄が無い表でも、授精から315日（予定日を1か月）すぎて分娩が無い牛は妊娠中にしない
   if (a.ai && (!a.calv || a.ai > a.calv)) return diffDays(T, a.ai) >= ZS.opt.pregDays ? 'pregnant' : 'waiting';
   if (a.par > 0 || a.calv) return 'open';
   return ZS.opt.heifer === 'calf' ? 'calf' : 'heifer';
@@ -35641,11 +35676,20 @@ function _zsStep1(err) {
     ${err ? `<div style="color:#f87171;font-size:12.5px;margin-top:8px;">${err}</div>` : ''}
     <div style="font-size:11px;color:#64748b;margin-top:10px;">データはこの牧場のツールにだけ入ります。ほかには送りません。</div>`;
 }
+/* ★ 版0488：日付のセルは、見た目の文字ではなく中の日付を読む。
+   （宮前さんの表は和暦の表示 [$-411]ge.m.d。読む部品がこの書式を文字にできず、生年月日・分娩日・授精日が全部空になっていた） */
+function _zsFixDates(X, sh) {
+  Object.keys(sh).forEach(k => { const c = sh[k]; if (k[0] === '!' || !c) return;
+    if (c.t === 'd' && c.v instanceof Date) { const d = c.v; c.t = 's'; c.v = c.w = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; return; }
+    if (c.t !== 'n' || !c.z || !X.SSF.is_date(String(c.z).replace(/\[\$[^\]]*\]/g, '')) || !(c.v >= 1)) return;
+    const p = X.SSF.parse_date_code(c.v, { date1904: false }); if (!p || !p.y) return;
+    c.t = 's'; c.v = c.w = `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`; });
+}
 async function _zsFile(f) {
   if (!f) return;
   try {
     let rows;
-    if (/\.xlsx?$/i.test(f.name)) { const X = await _zsLoadXLSX(); const wb = X.read(await f.arrayBuffer(), { type: 'array' }); const sh = wb.Sheets[wb.SheetNames[0]]; rows = X.utils.sheet_to_json(sh, { header: 1, raw: false, defval: '' }); }
+    if (/\.xlsx?$/i.test(f.name)) { const X = await _zsLoadXLSX(); const wb = X.read(await f.arrayBuffer(), { type: 'array', cellNF: true }); const sh = wb.Sheets[wb.SheetNames[0]]; _zsFixDates(X, sh); rows = X.utils.sheet_to_json(sh, { header: 1, raw: false, defval: '' }); }
     else { const buf = await f.arrayBuffer(); let t = new TextDecoder('utf-8').decode(buf); if (/�/.test(t)) { try { t = new TextDecoder('shift_jis').decode(buf); } catch (e) {} } rows = _zsCsv(t); }
     _zsGo(rows);
   } catch (e) { _zsStep1('読めませんでした：' + e.message); }
@@ -35696,6 +35740,12 @@ function _zsStep2() {
       <select onchange="_zsSet('${a.nid}',this.value)" style="background:#0b1220;border:1px solid ${col};color:${col};border-radius:6px;padding:2px 4px;font-size:11.5px;">${Object.entries(_ZS_ST).map(([k, [l]]) => `<option value="${k}" ${k === s ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div style="font-size:11px;color:#94a3b8;margin-top:2px;">${sub}</div>${s === 'fix' && ZS.m.fix[a.nid] ? (() => { const f = ZS.m.fix[a.nid]; return `<div style="font-size:12px;color:#f9a8d4;margin-top:2px;">${E(f.c.earTagId || f.c.id)} の番号を直します：${E(f.old)} → ${E(a.nid)}${f.dob ? `<br>生年月日も直します：${E(fmtDate(f.c.dob))} → ${E(fmtDate(f.dob))}（母の分娩の記録と一覧に合わせる）` : ''}</div>`; })() : ''}</div>`; };
   const hv = L.filter(a => st(a) === 'have'), nw = L.filter(a => !['have', 'skip', 'fix'].includes(st(a))), fx = L.filter(a => st(a) === 'fix'), sk = L.filter(a => st(a) === 'skip');
+  /* ★ 版0487：日付が入っているのに読めない／授精後日数があるのに授精日が無い表は、入れさせない（入れると、受胎している牛が空胎になる） */
+  const bD = L.filter(a => (a.badD || []).length), noAi = L.filter(a => !(a.badD || []).length && ((a.dai > 0 && !a.ai) || (a.dim > 0 && !a.calv))), ngN = bD.length + noAi.length;
+  const JD = { dob: '生年月日', calv: '分娩日', ai: '授精日', due: '分娩予定日' };
+  const ngBox = ngN ? `<div style="background:#2a0f14;border:2px solid #ef4444;border-radius:10px;padding:10px;font-size:13px;line-height:1.7;margin-top:8px;color:#fecaca;"><b>🚫 日付が読めない牛が ${ngN}頭います。このままでは取り込めません</b><br>
+    このまま入れると、授精している牛が「空胎」になり、まちがってPGを打つおそれがあります。<br>${bD.slice(0, 5).map(a => `<b class="nui-mono">${E(a[ZS.opt.tag])}</b> ${a.badD.map(([k, v]) => `${JD[k]}「${E(v)}」`).join('・')}`).join('<br>')}${noAi.length ? `${bD.length ? '<br>' : ''}日数はあるのに日付が空：${noAi.slice(0, 5).map(a => `<b class="nui-mono">${E(a[ZS.opt.tag])}</b>`).join('、')}` : ''}<br>
+    <span style="color:#fca5a5;">「####」になっているときは、エクセルで日付の列の幅を広げてからコピーするか、ファイルをそのまま選んでください</span></div>` : '';
   const newN = nw.filter(a => !have.has(a.nid) && !haveC.has(a.nid)).length;
   const nm = _zsNames(L), tg = x => E(x.k === 'calf' ? (x.c.earTagId || '耳標なし') : x.c.id), nmBox = (nm.bad.length ? `<div style="background:#1a1508;border:1px solid #b45309;border-radius:10px;padding:9px 10px;font-size:12.5px;line-height:1.7;margin-top:8px;color:#fde68a;">⚠ 番号は同じなのに、生年月日か性別がちがう牛 ${nm.bad.length}頭（番号をもう一度見てください。名号は入れません）${nm.bad.map(x => `<div><b class="nui-mono">${tg(x)}</b> ${E(x.c.name || '')}　ツール ${E(fmtDate(x.c.dob))}${x.k === 'calf' ? E(x.c.sex || '') : ''}／一覧 ${E(fmtDate(x.a.dob))}${E(x.a.sex)}${x.a.name ? '（' + E(x.a.name) + '）' : ''}</div>`).join('')}</div>` : '')
     + (nm.fill.length ? `<details open style="background:#121c2b;border:1px solid #2a3a4a;border-radius:10px;padding:9px 10px;font-size:12.5px;line-height:1.8;margin-top:8px;"><summary style="cursor:pointer;font-weight:700;">📝 名前が空欄の牛に、名号を入れる ${nm.fill.length}頭</summary>${nm.fill.map(x => `<span style="display:inline-block;margin-right:12px;"><b class="nui-mono">${tg(x)}</b> → ${E(x.a.name)}</span>`).join('')}</details>` : '')
@@ -35708,16 +35758,17 @@ function _zsStep2() {
       <span style="font-size:11px;color:#94a3b8;">それより短い牛は「妊鑑待ち」にして、妊鑑のタスクを作ります</span><br>` : ''}
       産次0の雌 ${sel('heifer', [['cow', '親牛（未経産）にする'], ['calf', '子牛・育成にする']])}　雄 ${sel('male', [['calf', '子牛・肥育に入れる'], ['skip', '取り込まない']])}<br>
       子牛・育成・肥育の耳標 ${sel('ctag', [['blank', '空欄にしておく'], ['same', '上の番号を入れる']])}<br>
-      ${ex ? `もういる牛 ${ex}頭 ${sel('exist', [['skip', '何もしない'], ['add', '新しい分娩・授精の記録だけ足す']])}` : ''}</div>${warnBox}${nmBox}${sireBox}
+      ${ex ? `もういる牛 ${ex}頭 ${sel('exist', [['skip', '何もしない'], ['add', '新しい分娩・授精の記録だけ足す']])}` : ''}</div>${ngBox}${warnBox}${nmBox}${sireBox}
     <div style="font-size:11px;color:#94a3b8;margin:8px 0 2px;">状態は1頭ずつ直せます</div>
     ${fx.length ? `<div style="font-weight:700;margin-top:10px;color:#f9a8d4;">🔁 もういる牛の番号を直す ${fx.length}頭</div>${fx.map(row).join('')}` : ''}
     ${nw.length ? `<div style="font-weight:700;margin-top:12px;">${hv.length || ZS.opt.exist === 'skip' ? '＋ 新しく入れる' : '入れる・足す'} ${nw.length}頭</div>${nw.map(row).join('')}` : ''}
     ${sk.length ? `<div style="font-weight:700;margin-top:12px;color:#94a3b8;">取り込まない ${sk.length}頭</div>${sk.map(row).join('')}` : ''}
     ${hv.length ? `<details style="margin-top:12px;"><summary style="cursor:pointer;color:#94a3b8;">もう入っている牛 ${hv.length}頭（何もしません）</summary>${hv.map(row).join('')}</details>` : ''}
-    <button class="btn btn-primary" style="width:100%;margin-top:12px;" onclick="_zsApply()">✓ ${[newN ? `${newN}頭を新しく入れる` : '', nw.length - newN ? `${nw.length - newN}頭に記録を足す` : '', fx.length ? `${fx.length}頭の番号を直す` : '', nm.fill.length ? `${nm.fill.length}頭に名号を入れる` : ''].filter(Boolean).join('・') || '入れる牛はいません'}</button>
+    <button class="btn btn-primary" style="width:100%;margin-top:12px;${ngN ? 'display:none;' : ''}" onclick="_zsApply()">✓ ${[newN ? `${newN}頭を新しく入れる` : '', nw.length - newN ? `${nw.length - newN}頭に記録を足す` : '', fx.length ? `${fx.length}頭の番号を直す` : '', nm.fill.length ? `${nm.fill.length}頭に名号を入れる` : ''].filter(Boolean).join('・') || '入れる牛はいません'}</button>
     <div style="text-align:center;font-size:12px;color:#94a3b8;margin-top:8px;cursor:pointer;" onclick="_zsStep1()">‹ もどる</div>`;
 }
 async function _zsApply() {
+  if (ZS.list.some(a => (a.badD || []).length || (a.dai > 0 && !a.ai) || (a.dim > 0 && !a.calv))) return;   // ★ 版0487：日付が読めない表は入れない
   if (ZS.busy) return; ZS.busy = true; ZS.m = _zsMatch(ZS.list); try { armUndo('在籍の一覧を取り込みました'); } catch (e) {}   // 開いている間にほかの端末で入った分も見てから入れる。連打しても1回
   const T = today(), st = a => ZS.st[a.nid] || _zsAuto(a);
   const nidOfX = c => String(c.nationalId || '').replace(/\D/g, '');
@@ -35741,7 +35792,7 @@ async function _zsApply() {
     }
     if (s !== 'calf' && calves.some(c => nidOfX(c) === a.nid) && !cows.some(c => nidOfX(c) === a.nid)) return;   // もう子牛のほうにいる牛（振り分けた子）は、親牛にしない
     if (s === 'calf') {
-      if (calves.some(c => nidOfX(c) === a.nid)) return;
+      { const k = calves.find(c => nidOfX(c) === a.nid); if (k) { if (!k.dob && a.dob && /在籍牛一覧から/.test(k.memo || '')) { k.dob = a.dob; if (k.status === 'moved' && !(k.moves || []).length && _ageMonths(a.dob, T) < _rearMonths()) k.status = 'active'; k._mt = Date.now(); nAdd++; } return; } }   // ★ 版0487：空いている生年月日だけ埋める
       if (cows.some(c => nidOfX(c) === a.nid)) return;
       calves.push({ id: 'zs' + a.nid, _mt: Date.now(), earTagId: ZS.opt.ctag === 'blank' ? '' : tag, nationalId: a.nid, name: a.name, dob: a.dob, sex: _zsMale(a.sex) ? '雄' : '雌', breed, damId: '', sire: a.sire, maternalSire: a.ms, maternalGrandSire: a.gs,
         insemType: 'ai', embryoNo: '', donor: '', weight: '', castrated: _zsCastr(a.sex), memo: '在籍牛一覧から', status: _ageMonths(a.dob, T) < _rearMonths() ? 'active' : 'moved', moves: [], calvingRecordId: '' });
@@ -35753,6 +35804,20 @@ async function _zsApply() {
       if (a.calv && !old.events.some(e => e.type === 'calving' && e.date === a.calv)) { old.events.push({ type: 'calving', date: a.calv, memo: '在籍牛一覧から' }); nAdd++; }
       if (withAI && !old.events.some(e => ['ai_done', 'et_done'].includes(e.type) && e.date === a.ai)) { old.events.push({ type: 'ai_done', date: a.ai, donorAI: false, memo: `精液:${sireName} ／ 在籍牛一覧から` }); nAdd++; }
       if (withAI && !insemBookRecords.some(r => r.t === old.id && r.d === a.ai)) { insemBookRecords.push(ibRow(old.id)); nIb++; }
+      /* ★ 版0487：前の取り込みで日付が読めず空のままの牛（在籍牛一覧から入れた牛）は、空いているところだけ埋める。自分で入れた記録は変えない */
+      if (/在籍牛一覧から/.test(old.memo || '')) {
+        if (!old.dob && a.dob) { old.dob = a.dob; old.ageYears = Math.floor(diffDays(T, a.dob) / 365.25); }
+        if (!old.calvingDate && a.calv) old.calvingDate = a.calv;
+        if (!old.introDate && a.intro) old.introDate = a.intro;
+        const own = old.events.some(e => !/在籍牛一覧から/.test(e.memo || '') && ['ai_done', 'et_done', 'estrus_ai', 'preg_positive', 'preg_negative', 'calving', 'abortion', 'miscarriage', ...PROG_START_TYPES].includes(e.type));
+        if (withAI && !old.aiDate) old.aiDate = a.ai;
+        if (!own && preg && old.status === 'open' && (withAI || a.due)) {
+          if (withAI) old.events.push({ type: 'preg_positive', date: addDays(a.ai, 45) < T ? addDays(a.ai, 45) : T, insemDate: a.ai, memo: '在籍牛一覧から（妊娠中として入れた）' });
+          old.status = 'pregnant'; old.dueDate = a.due || addDays(a.ai, 285); tasks = tasks.filter(t => !(t.cowId === old.id && !t.done && t.insemDate === a.ai && /妊娠鑑定/.test(t.action || '')));
+          if (!tasks.some(t => t.cowId === old.id && !t.done && t.action === '分娩予定')) tasks.push({ id: 'zsd_' + old.id, cowId: old.id, date: old.dueDate, action: '分娩予定', detail: '分娩予定日', color: '#a78bfa', priority: 'high', done: false }); nAdd++;
+        }
+        old.importSnap = snap;
+      }
       if (!old.importSnap) old.importSnap = snap;
       old.events.sort((x, y) => x.date.localeCompare(y.date)); old._mt = Date.now();
       return;
@@ -40189,8 +40254,9 @@ async function applyCowSorter() {
   const T = today(), R = _rearMonths();
   L.forEach(x => { const c = x.c, keep = _sortSel[c.id] === 'keep';
     const cid = 'zs' + (String(c.nationalId || '').replace(/\D/g, '') || c.id);
-    if (!calves.some(k => k.id === cid || (k.earTagId === c.id && k.dob === c.dob))) calves.push({ id: cid, earTagId: c.id, nationalId: c.nationalId || '', name: c.name || '', dob: c.dob || '', sex: '雌', breed: c.breed || '', damId: '', sire: c.sire || '', maternalSire: c.maternalSire || '', maternalGrandSire: '',
-      insemType: 'ai', embryoNo: '', donor: '', weight: '', castrated: false, memo: '在籍牛一覧から（親牛から移した）', status: keep ? 'kept' : (x.m != null && x.m < R ? 'active' : 'moved'), moves: [], calvingRecordId: '', regOrg: c.regOrg || '', regNo: c.regNo || '', _mt: Date.now() });
+    if (!calves.some(k => k.id === cid || (k.earTagId === c.id && k.dob === c.dob))) calves.push({ id: cid, earTagId: c.id, nationalId: c.nationalId || '', name: c.name || '', dob: c.dob || '', sex: '雌', breed: c.breed || '', damId: '', sire: c.sire || '', maternalSire: c.maternalSire || '', maternalGrandSire: (c.importSnap && c.importSnap.gs) || (String(c.memo || '').match(/母の母の父:([^／]+)/) || ['', ''])[1].trim(),   // ★ 版0489：母の母の父・導入日・場所の移動・メモを引き継ぐ（前は移すと消えていた）
+      ...(c.introDate ? { introDate: c.introDate } : {}), ...(c.dam ? { damName: c.dam } : {}), ...(c.importSnap ? { importSnap: c.importSnap } : {}),
+      insemType: 'ai', embryoNo: '', donor: '', weight: '', castrated: false, memo: ['在籍牛一覧から（親牛から移した）', ...String(c.memo || '').split(' ／ ').filter(x => x && !/在籍牛一覧から|^母の母の父:/.test(x))].join(' ／ '), status: keep ? 'kept' : (x.m != null && x.m < R ? 'active' : 'moved'), moves: (c.events || []).filter(e => e && e.type === 'move').map(e => ({ date: e.date, to: e.to, ...(e.memo ? { memo: e.memo } : {}) })), calvingRecordId: '', regOrg: c.regOrg || '', regNo: c.regNo || '', _mt: Date.now() });
     if ((c.tags || []).length) { const k = calves.find(k => k.id === cid || (k.earTagId === c.id && k.dob === c.dob)); if (k) { k.tags = [...new Set([...(k.tags || []), ...c.tags])]; k._mt = Date.now(); } }
     const i = cows.findIndex(k => k.id === c.id); if (i >= 0) cows.splice(i, 1);
     tasks = tasks.filter(t => t.cowId !== c.id); });
@@ -44908,7 +44974,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120486';
+const APP_BUILD = '2026120489';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
