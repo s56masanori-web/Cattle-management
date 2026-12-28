@@ -13919,7 +13919,7 @@ function vtOpenDetail(id) {
     <div style="font-size:13px;color:var(--muted);margin-bottom:6px;">${fmtDate(t.date)}　${E(t.kubun || (t.hanshoku ? '繁殖処置' : '治療'))}${t.worker ? '　作業者 ' + E(t.worker) : ''}</div>
     ${kv('病名', t.diseaseCode ? `${E(t.diseaseCode)}：${E(t.diseaseName || '')}` : t.hanshoku ? `繁殖処置${t.hanshokuType ? '（' + E(t.hanshokuType) + '）' : ''}` : '')}
     ${kv('稟告', E(t.complaint || ''))}${kv('バイタル', vit)}${kv('現症', E(t.findings || ''))}
-    ${kv('薬', drugs)}${kv('休薬', end ? `食肉 ${fmtDate(end)} まで${end >= td ? '（休薬中）' : ''}` : '')}
+    ${kv('薬', drugs)}${(() => { if (!_vfClinic() || t.extFarm || t.vetVisit || !(t.drugs || []).length) return ''; const r = _txYen(t, id); return r.y || r.no.length ? kv('薬代', `${r.L.map(([n, v]) => `${E(n)} ${v.toLocaleString()}円`).join('<br>')}${r.L.length ? '<br>' : ''}${r.y ? `<b>合計 ${r.y.toLocaleString()}円</b>` : ''}${r.no.length ? `${r.y ? '<br>' : ''}<span style="color:var(--muted);">${E(r.no.join('・'))} は値段がないので入っていません</span>` : ''}`) : ''; })()}${kv('休薬', end ? `食肉 ${fmtDate(end)} まで${end >= td ? '（休薬中）' : ''}` : '')}
     ${kv('メモ', E(t.memo || ''))}
     ${t.preventive ? '' : `<div style="font-size:12px;color:var(--muted);margin:12px 0 4px;">転帰${t.outcomeAuto ? '（30日たったので自動で治癒にしています）' : ''}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;"><select id="vt-dout" style="flex:1 1 140px;font-size:15px;">${outSel}</select><input id="vt-doutd" type="date" value="${E(t.outcomeDate || td)}" style="flex:1 1 140px;font-size:15px;"><button class="btn btn-primary" style="flex:1 1 100%;" onclick="vtSaveOutcome('${E(id)}')">転帰を保存</button></div>`}
@@ -15260,6 +15260,34 @@ function _vfBlank(keep) {
   let worker = _rbMe(); try { if (!worker) worker = localStorage.getItem('_vfWorker') || ''; } catch (e) {}
   return Object.assign({ date: today(), worker, cow: '', move: '', kubun: '治療', status: '', temp: '', items: [], what: '', memo: '' }, keep || {});
 }
+/* ★ 版0535：治療にかかった薬代（12/28 本人の依頼）。小原家畜診療所の画面で、うちの牛を記録するときだけ出す（往診の外の牛・農家さんの画面には出さない）。
+   在庫を引くときと同じ数え方（_vtUseQty）で、薬品リストの仕入れ値から計算する。記録には金額を保存しないので、薬や量を直せばここも変わる。値段の入っていない薬は足さずに、名前を出す */
+function _txDrugYen(d, inq, date) { const p = d ? _drugPriceAt(d, date) : 0; return p > 0 ? _dcBig(d, inq) * p / _drugPer(d) : 0; }
+function _txYen(t, tid) {   // 前の記録1件の薬代。在庫を引いた記録があればその数（＝じっさいに打った分）、なければ量×日数
+  const V = _vfData(), D = V.drugs || {}, M = tid ? Object.values(V.movements || {}).filter(m => m && m.treatId === tid && m.type === 'use') : [], L = [], no = []; let y = 0;
+  (t.drugs || []).forEach(g => { const d = D[g.drugId], n = d ? _vfDisp0(d) : '（削除された薬品）'; if (g.reused) { L.push([n, 0]); return; }
+    const mv = M.filter(m => m.drugId === g.drugId); let dn = +g.days || 1; if (t.stop && dn > 1) dn = Math.max(1, Math.min(dn, diffDays(t.stop, t.date)));
+    const q = mv.length ? mv.reduce((a, m) => a - (+m.qty || 0), 0) : _vtUseQty(d, g.qty, g.unit) * dn; if (!(q > 0)) return;
+    const v = Math.round(_txDrugYen(d, q, _normYMD(t.date))); if (!v) { no.push(n); return; } y += v; L.push([n, v]); });
+  return { y, L, no: [...new Set(no)] };
+}
+function _vfDisp0(d) { return (d && d.name) || ''; }
+function _vfCostHTML(live) {   // live＝量を打っている途中（画面の欄の数字で計算する）
+  const F = _vfF; if (!F || !_vfClinic() || F.scope === 'ext' || F.vet) return ''; const V = _vfData(), D = V.drugs || {}, E = _stEsc, b = live ? document.getElementById('farm-vet') : null; let y = 0; const no = [];
+  const its = (F.items || []).map((o, i) => { const q = b && b.querySelector(`.vf-qty[data-i="${i}"]`); return { id: o.drugId, q: parseFloat(q ? q.value : o.qty) || 0, n: +o.days || 1 }; }).filter(x => x.id && D[x.id] && x.q > 0); if (!its.length) return '';
+  const row = (n, q, v, st) => `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(64px,auto);gap:8px;align-items:baseline;${st || ''}"><span style="overflow-wrap:anywhere;">${n}</span><span style="color:var(--muted);white-space:nowrap;">${q}</span><span style="text-align:right;white-space:nowrap;">${v}</span></div>`;
+  const R = its.map(x => { const d = D[x.id], un = _vtBag(d) ? _vfUnit(d) : '', v = Math.round(_txDrugYen(d, _vtUseQty(d, x.q, un) * x.n, F.date || today())), qt = E(`${x.q}${_vtUn(d).replace(/（.*/, '')}${x.n > 1 ? '×' + x.n + '日' : ''}`);
+    if (!v) { no.push(d.name); return row(E(d.name), qt, `<button type="button" class="st-act" onclick="vfCostPrice('${E(x.id)}')">値段を入れる</button>`); } y += v; return row(E(d.name), qt, v.toLocaleString() + '円'); }).join('');
+  const heads = F.multi && F.multi.length > 1 ? new Set(F.multi.map(x => String(x).split(/\s/)[0])).size : 1, id = String(F.cow || '').split(/\s/)[0]; let past = '';
+  if (heads === 1 && id) { const P = Object.entries(V.treatments || {}).filter(([k, t]) => t && k !== F.editId && String(t.cowId) === id && !t.hanshoku && !t.preventive && !t.vetVisit && (t.drugs || []).length).map(([k, t]) => ({ d: _normYMD(t.date), r: _txYen(t, k) }));
+    if (P.length) { const py = P.reduce((a, x) => a + x.r.y, 0), pn = [...new Set(P.flatMap(x => x.r.no))], d0 = P.map(x => x.d).sort()[0]; past = `<div style="border-top:1px solid var(--border);margin-top:6px;padding-top:6px;">${row(`この牛の治療ぜんぶ<span style="font-size:12px;color:var(--muted);">（${fmtDateShort(d0)}から・今回を入れて${P.length + 1}回）</span>`, '', (py + y).toLocaleString() + '円')}${pn.length ? `<div style="font-size:12px;color:var(--muted);">前の治療の薬のうち${pn.length}品は、値段がまだないので入っていません</div>` : ''}</div>`; } }
+  return `<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-top:10px;background:var(--bg3);font-size:13.5px;line-height:1.7;"><div style="font-size:12px;color:var(--muted);">💴 この治療の薬代${heads > 1 ? '（1頭分）' : ''}</div>${R}
+    ${row('合計', '', y || !no.length ? y.toLocaleString() + '円' : '—', 'border-top:1px solid var(--border);margin-top:4px;padding-top:4px;font-weight:800;font-size:15px;')}${heads > 1 ? row(`${heads}頭分`, '', (y * heads).toLocaleString() + '円', 'font-weight:800;') : ''}
+    ${no.length ? `<div style="font-size:12px;color:var(--warn);">⚠ ${E(no.join('・'))} の分は入っていません（値段がまだありません）</div>` : ''}${past}</div>`;
+}
+function _vfCostUpd() { const e = document.getElementById('vf-cost'); if (e) try { e.innerHTML = _vfCostHTML(true); } catch (x) { console.error('cost', x); } }
+document.addEventListener('input', ev => { if (ev.target && ev.target.classList && ev.target.classList.contains('vf-qty')) _vfCostUpd(); });
+function vfCostPrice(id) { _vfSnap(); window._vsdAfter = { kind: 'price' }; vsEditDrug(id); setTimeout(() => { const e = document.getElementById('vsd-price'); if (e) { e.scrollIntoView({ block: 'center' }); e.focus(); } }, 80); }
 function _vfSnap() {
   const b = document.getElementById('farm-vet'); if (!b || !document.getElementById('vf-date')) return;
   const P = _vfF || _vfBlank();
@@ -17216,6 +17244,7 @@ function renderFarmVet(cowId) {
         ${_vtOn() ? '' : F.vet ? `${lab('病名（記録に残る名前）')}<div style="font-size:12px;color:var(--muted);margin-bottom:8px;">獣医さんの欄で入れます（上の「🩺 獣医さんを呼んで治療してもらった」の中）</div>` : `${lab('病名（記録に残る名前）')}<input id="vf-what" placeholder="例：下痢、肺炎" value="${E(F.what)}" style="width:100%;font-size:16px;margin-bottom:8px;">`}
         ${lab('メモ')}<textarea id="vf-memo" rows="2" style="width:100%;font-size:16px;margin-bottom:4px;">${E(F.memo)}</textarea>
       </details>
+      <div id="vf-cost">${(() => { try { return _vfCostHTML(); } catch (e) { console.error('cost', e); return ''; } })()}</div>
       </div>
       ${_vfPg() ? `<div class="vf-foot pgf" style="position:sticky;z-index:5;flex-direction:column;align-items:stretch;gap:6px;margin:12px -12px -12px;padding:10px 12px;background:var(--bg2);border-top:1px solid var(--border);border-radius:0 0 12px 12px;"><div style="display:flex;gap:8px;align-items:stretch;">${_vfPg() !== '1' ? `<button type="button" class="btn" style="flex:1;border:1px solid var(--border);background:var(--bg3);color:var(--text);" onclick="vfPgGo(-1)">◀ もどる</button>` : ''}<button type="button" class="btn btn-primary" style="flex:${_vfPg() === '1' ? '1.5' : '2'};min-width:0;font-weight:900;font-size:16px;" onclick="vfPgGo(1)">次へ ▶</button></div>${_vfPg() === '1' ? `<button type="button" class="btn" style="width:100%;border:1px solid var(--border);background:var(--bg3);color:var(--text);font-size:13px;font-weight:800;line-height:1.35;white-space:normal;word-break:keep-all;padding:8px 10px;" onclick="vfSkipToMeds()">細かい記録はスキップして「使う薬」へ ▶▶</button>` : ''}</div>` : ''}
       <div class="vf-foot" ${_vfPg() ? 'data-pg="3"' : ''} style="position:sticky;z-index:5;display:flex;gap:8px;margin:12px -12px -12px;padding:10px 12px;background:var(--bg2);border-top:1px solid var(--border);border-radius:0 0 12px 12px;">
@@ -17606,10 +17635,23 @@ function renderVetStock() {
     <button type="button" class="vs-chip" onclick="vsEditDrug('')">＋ 薬を登録</button>
     <button type="button" class="vs-chip" style="border-color:var(--accent);color:var(--accent);font-weight:700;" onclick="vsSlipOpen()">📷 納品書から入荷</button></div>
   ${cats.length ? cats.map(c => `<div class="vs-cat">${E(c)}（${grp[c].length}）</div>${grp[c].map(row).join('')}`).join('') : `<div style="padding:24px;text-align:center;color:var(--muted);font-size:13px;">${_vsLowOnly ? '要発注・在庫切れの薬はありません' : '該当する薬がありません'}</div>`}
-  <div style="font-size:11px;color:var(--muted);margin-top:10px;line-height:1.6;">薬を押すと、入荷・数え直し・置き薬・廃棄・最近の出入り・薬の情報の直しができます。</div>
+  <div style="font-size:11px;color:var(--muted);margin-top:10px;line-height:1.6;">薬を押すと、値段・メーカーなどの情報と、入荷・数え直し・置き薬・廃棄・最近の出入りが見られます。</div>
   <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:12px;"><button type="button" class="st-act" style="padding:10px 4px;" onclick="vtOpenLedger()">📒 出納帳</button><button type="button" class="st-act" style="padding:10px 4px;" onclick="vtOpenNenpo()">📊 診療年報</button><button type="button" class="st-act" style="padding:10px 4px;" onclick="_vtPrintInvSheet()">🖨 棚卸し表</button></div>`;
 }
 const VS_MV_LABEL = { in: '入荷', use: '使用', dispense: '置き薬', dispose: '廃棄', adjust: '数え直し', drug: '登録' };
+/* ★ 版0535：値段・メーカーなど、前の薬品管理ツールで見られた項目を、薬を押した画面で見られるようにした（前は「直す」画面を開かないと見えなかった） */
+function _vsOneU(d) { const f = _vsForm(d); return f === 'powder' ? '包' : f === 'ampoule' ? 'A' : f === 'vial' || f === 'drip' ? '本' : (d.unit && !/^(m?l|ℓ)$/i.test(d.unit) ? d.unit : '本'); }
+function _vsPriceTx(d) { if (!(+d.price > 0)) return ''; const p = _drugPriceAt(d, today()), u = _vsOneU(d); return _drugBoxPrice(d) ? `1箱（${d.perBox}${u}） ${p.toLocaleString()}円・1${u}あたり 約${Math.round(p / d.perBox).toLocaleString()}円` : `1${u} ${p.toLocaleString()}円`; }
+function _vsSpecHTML(d) {
+  const E = _stEsc, f = _vsForm(d), H = (Array.isArray(d.priceHist) ? d.priceHist : []).filter(h => h && +h.price > 0), rg = d.regulation || {};
+  const mlY = +d.price > 0 && (f === 'vial' || f === 'drip') && +d.volume > 0 ? _drugPriceAt(d, today()) / _drugPer(d) / d.volume : 0;
+  const L = [['値段', _vsPriceTx(d) ? E(_vsPriceTx(d)) + (mlY ? `<br><span style="color:var(--muted);">1mLあたり 約${(mlY >= 10 ? Math.round(mlY) : Math.round(mlY * 10) / 10).toLocaleString()}円</span>` : '') : '<span style="color:var(--muted);">まだ入っていません</span>'],
+    ['値段の変化', H.length > 1 ? H.map(h => `${h.date === '0000-00-00' ? 'はじめ' : E(String(h.date).replace(/-/g, '/'))}　${(+h.price).toLocaleString()}円${h.supplier ? '（' + E(h.supplier) + '）' : ''}`).join('<br>') : ''],
+    ['メーカー', E(d.maker || '')], ['成分', E(d.ingredient || '')], ['種類', E([d.category, d.abxSystem, d.antiinfSystem].filter(Boolean).join('・'))], ['打ち方', E(d.route || '')],
+    ['容量', +d.volume > 0 ? `1${_vsOneU(d)} ${d.volume}mL${+d.perBox > 1 ? `・1箱 ${d.perBox}${_vsOneU(d)}` : ''}` : +d.perBox > 1 ? `1箱 ${d.perBox}${_vsOneU(d)}` : ''],
+    ['規制区分', E(VS_REG.filter(([k]) => rg[k]).map(([, l]) => l).join('・'))], ['有効期間', E(d.expiry || '')], ['保管', E(d.storage || '')]].filter(x => x[1]);
+  return `<div style="border:1px solid var(--border);border-radius:10px;padding:4px 12px;margin-top:14px;"><div style="font-size:14px;font-weight:700;padding:7px 0 5px;">💴 値段・メーカーなど</div>${L.map(([k, v]) => `<div style="display:grid;grid-template-columns:72px minmax(0,1fr);gap:8px;font-size:13.5px;line-height:1.6;padding:6px 0;border-top:1px solid var(--border);"><span style="color:var(--muted);font-size:12.5px;">${k}</span><span style="overflow-wrap:anywhere;">${v}</span></div>`).join('')}</div>`;
+}
 function vsOpenDrug(id) {
   const d = (_vfData().drugs || {})[id]; if (!d) return;
   const E = _stEsc, st = _vsStock(id), u = _vsUnits(d), f = _vsForm(d), lv = _vsLevel(d, st);
@@ -17634,7 +17676,8 @@ function vsOpenDrug(id) {
       <label id="vs-datew" style="flex:1;min-width:140px;font-size:12px;color:var(--muted);text-transform:none;letter-spacing:0;">入荷した日<input id="vs-date" type="date" value="${today()}" style="margin:4px 0 0;font-size:15px;"></label></div>
     <input id="vs-memo" placeholder="メモ（仕入れ先・ロットなど）" style="margin:8px 0 0;font-size:14px;">
     <button class="btn btn-primary" style="width:100%;margin-top:10px;" onclick="vsSave('${E(id)}')">保存する</button>
-    <button type="button" class="btn btn-secondary" style="width:100%;margin-top:8px;" onclick="vsEditDrug('${E(id)}')">✏️ 薬の情報を直す（休薬・容量・要発注のめやす など）</button>
+    <button type="button" class="btn btn-secondary" style="width:100%;margin-top:8px;" onclick="vsEditDrug('${E(id)}')">✏️ 薬の情報を直す（値段・メーカー・休薬・容量 など）</button>
+    ${_vsSpecHTML(d)}
     ${d.usage || d.indication ? `<details ${mv.length ? '' : 'open'} style="margin-top:14px;border:1px solid var(--border);border-radius:10px;padding:0 12px;"><summary style="cursor:pointer;font-size:14px;font-weight:700;padding:11px 0;">📖 この薬の説明</summary>
       <div id="vs-info" style="font-size:13.5px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere;padding-bottom:12px;">${[d.indication ? '【適応】' + d.indication : '', d.usage || '', d.bacteria ? '【効く菌】' + d.bacteria : '', d.wdMeat > 0 || d.wdMilkH > 0 ? '【休薬】' + [d.wdMeat > 0 ? `食肉${d.wdMeat}日` : '', d.wdMilkH > 0 ? `搾乳${d.wdMilkH}時間` : ''].filter(Boolean).join('・') : '', d.storage ? '【保管】' + d.storage : ''].filter(Boolean).map(t => E(t).replace(/(【[^】]{1,8}】)/g, '<b style="color:var(--accent);">$1</b>')).join('\n')}</div></details>` : ''}
     <div style="font-size:12px;font-weight:700;color:var(--muted);margin:16px 0 4px;">最近の出入り</div>
@@ -18032,6 +18075,7 @@ async function vsSaveDrug(id) {
     renderFarmVet(); appAlert(`${x.name} を登録して入れました。在庫の数は「📦 在庫」で入荷を入れてください`); return;
   }
   if (_vfMode === 'stock') renderVetStock(); else { try { renderFarmVet(); } catch (e) {} }
+  if (id && after && after.kind === 'price') return;   // ★ 版0535：治療の画面から値段を入れたときは、そのまま治療の画面に戻る
   if (id) { vsOpenDrug(key); appAlert(`${x.name}：薬の情報を直しました`); return; }
   vsOpenDrug(key); vsMode('in'); appAlert(`${x.name} を登録しました。続けて、今ある数（入荷した数）を入れてください`);   // ★ 版0370：登録したら、そのまま入荷を入れられるように
 }
@@ -23273,13 +23317,18 @@ function _qrUnitYen(k) {   // 1mL（CIDRは1本、ゲストロンは1IU）の仕
   if (k === 'CIDR') return one; if (k === 'ゲストロン') return one / +(String(d.name).match(/ゲストロン(\d+)/) || [])[1] || 0; return +d.volume > 0 ? one / +d.volume : 0;
 }
 function _qrCmpYen(op) {
-  if (!_vfClinic() || /^donor_/.test(op)) return null; const S = _qrCmpSum(op)[0], no = []; let y = 0, cl = 0, pg = 0;
-  Object.keys(S).forEach(k => { const u = _qrUnitYen(k), v = S[k].q * u; if (!u) { no.push(k.replace(/（.*/, '')); return; } y += v; if (k === 'PG') { cl = v; pg = S[k].n; } });
-  const di = pg ? _qrUnitYen('dino') : 0; return y > 0 ? { y, lo: di ? y - cl + PG_DINO[0] * pg * di : 0, hi: di ? y - cl + PG_DINO[1] * pg * di : 0, no } : null;
+  if (!_vfClinic() || /^donor_/.test(op)) return null; const S = _qrCmpSum(op)[0], no = [], L = []; let y = 0, cl = 0, pg = 0;
+  Object.keys(S).forEach(k => { const u = _qrUnitYen(k), v = Math.round(S[k].q * u);   /* ★ 版0534：内訳を足した数と合計が必ず合うように、薬ごとに1円に丸めてから足す */
+    L.push([k === 'PG' ? 'PG（レジプロン）' : k, `${Math.round(S[k].q * 100) / 100}${S[k].u}`, u ? v : 0]); if (!u) { no.push(k.replace(/（.*/, '')); return; } y += v; if (k === 'PG') { cl = v; pg = S[k].n; } });
+  const di = pg ? _qrUnitYen('dino') : 0; return y > 0 ? { y, lo: di ? y - cl + PG_DINO[0] * pg * di : 0, hi: di ? y - cl + PG_DINO[1] * pg * di : 0, no, L } : null;
 }
-function _yen10(v) { return (Math.round(v / 10) * 10).toLocaleString(); }
-function _qrCmpYenHTML(op) { const r = _qrCmpYen(op); if (!r) return ''; const p = r.no.map(n => '＋' + n + '（値段なし）').join('');
-  return `<div style="display:grid;grid-template-columns:64px 1fr;gap:8px;font-size:13px;line-height:1.7;margin-top:3px;"><span style="color:var(--muted);">ホルモン代</span><div style="min-width:0;"><b>約${_yen10(r.y)}円</b>${_stEsc(p)}${r.lo ? `<div style="font-size:12px;color:var(--muted);">PGがジノプロストなら 約${_yen10(r.lo)}〜${_yen10(r.hi)}円</div>` : ''}</div></div>`; }
+function _yen10(v) { return Math.round(v).toLocaleString(); }
+function _qrCmpYenHTML(op) { const r = _qrCmpYen(op); if (!r) return ''; const E = _stEsc;
+  const row = (n, q, y, st) => `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto 72px;gap:8px;${st || ''}"><span style="overflow-wrap:anywhere;">${n}</span><span style="color:var(--muted);white-space:nowrap;">${q}</span><span style="text-align:right;white-space:nowrap;">${y}</span></div>`;
+  return `<div style="display:grid;grid-template-columns:64px 1fr;gap:8px;font-size:13px;line-height:1.7;margin-top:6px;"><span style="color:var(--muted);">費用の<br>内訳</span><div style="min-width:0;max-width:340px;">${r.L.map(([n, q, y]) => row(E(n), E(q), y ? y.toLocaleString() + '円' : '値段なし')).join('')}
+    ${row('合計', '', _yen10(r.y) + '円', 'border-top:1px solid var(--border);margin-top:3px;padding-top:3px;font-weight:800;')}
+    ${r.no.length ? `<div style="font-size:12px;color:var(--muted);">${E(r.no.join('・'))}の分は入っていません</div>` : ''}
+    ${r.lo ? `<div style="font-size:12px;color:var(--muted);">PGがジノプロストなら 合計${_yen10(r.lo)}〜${_yen10(r.hi)}円</div>` : ''}</div></div>`; }
 function _qrCmpTab(k) { window._qrCmpK = k; _qrCmpRender(true); }
 function _qrCmpRender(open) {
   const box = document.getElementById('qr-cmp'), sel = document.getElementById('qr-event'); if (!box || !sel) return;
@@ -46363,7 +46412,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120533';
+const APP_BUILD = '2026120535';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
