@@ -1143,9 +1143,10 @@ input[type=date]{color-scheme:dark;}   /* ★ 版0427：カレンダーのマー
     <input type="text" id="calf-search" placeholder="🔍 耳標・個体識別番号の下4桁で検索（例: 3228）" style="width:100%;margin-bottom:0;" oninput="renderCalves()">
   </div>
   <div id="calf-mode-seg" style="display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-bottom:10px;">
-    <button id="calf-mode-now" onclick="setCalfMode(false)" style="border:none;padding:9px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;">🐮 いま飼っている子</button>
-    <button id="calf-mode-year" onclick="setCalfMode(true)" style="border:none;padding:9px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;">📅 生まれ年度ごと（全頭）</button>
+    <button id="calf-mode-now" onclick="setCalfMode(false)" style="border:none;padding:2px 2px 2px 9px;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:4px;line-height:1.35;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;"><span style="flex:1;min-width:0;">🐮 いま飼っている子</span><span id="calf-def-now" role="button" onclick="event.stopPropagation();setCalfDef(false)" style="flex:0 0 auto;min-width:40px;min-height:40px;display:inline-flex;align-items:center;justify-content:center;font-size:19px;">☆</span></button>
+    <button id="calf-mode-year" onclick="setCalfMode(true)" style="border:none;padding:2px 2px 2px 9px;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:4px;line-height:1.35;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;"><span style="flex:1;min-width:0;">📅 生まれ年度ごと（全頭）</span><span id="calf-def-year" role="button" onclick="event.stopPropagation();setCalfDef(true)" style="flex:0 0 auto;min-width:40px;min-height:40px;display:inline-flex;align-items:center;justify-content:center;font-size:19px;">☆</span></button>
   </div>
+  <div class="calf-def-note" style="font-size:11.5px;color:var(--muted);text-align:right;margin:-6px 0 8px;">★＝最初に開く方（☆を押すと変わります）</div>
   <div id="calf-year-area" style="display:none;margin-bottom:10px;">
     <div id="calf-year-pills" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;"></div>
     <div id="calf-year-sum" style="background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:8px;"></div>
@@ -5176,7 +5177,7 @@ const PROTOCOLS = {
   ],
   estrus_et: s => [
     {day:0, action:'発情確認（ET予定）', detail:'発情確認 — 発情日を0日目として6日目にゲストロン、7日目に移植予定', color:'#a78bfa', priority:'high'},
-    {day:6, action:'ゲストロン投与', detail:'ゲストロン1500IU 筋注（移植前日）', color:'#60a5fa', priority:'high'},
+    {day:6, action:'ゲストロン投与', detail:'hCG（ゴナトロピン）1500IU 筋注（移植前日）', color:'#60a5fa', priority:'high'},
     {day:7, action:'胚移植（ET）★目安', detail:'発情後7日目 移植実施 ★日付は実施日に変更 → チェックすると妊鑑予定が自動追加されます', color:'#4ade80', priority:'high'},
     {day:21, action:'再発情確認', detail:'発情後21日目 発情が来ないか確認', color:'#60a5fa', priority:'mid'},
     // 妊娠鑑定はET実施チェック時に自動追加（ET後45日）
@@ -5184,7 +5185,7 @@ const PROTOCOLS = {
   et_cidr: s => [
     {day:0, action:'CIDR挿入', detail:'CIDR挿入（受卵牛の同期化開始）', color:'#a78bfa', priority:'high'},
     {day:11, action:'CIDR除去 + PG投与', detail:'CIDR抜去・PGF2α 3ml 筋注（夕方）', color:'#f59e0b', priority:'high'},
-    {day:20, action:'ゲストロン投与', detail:'ゲストロン1500IU 筋注', color:'#60a5fa', priority:'high'},
+    {day:20, action:'ゲストロン投与', detail:'hCG（ゴナトロピン）1500IU 筋注', color:'#60a5fa', priority:'high'},
     {day:21, action:'胚移植（ET）', detail:'移植実施 ★胚番号・ドナー情報をメモに記入 → チェックすると妊鑑予定が自動追加されます', color:'#4ade80', priority:'high'},
     // 妊娠鑑定はET実施チェック時に自動追加（D66）
   ],
@@ -5246,7 +5247,7 @@ const PROTOCOLS = {
     {day:9,  action:'CIDR除去 + PG投与', detail:'CIDR抜去・PGF2α 2ml 筋注（夕方）【高橋式】', color:'#f59e0b', priority:'high', role:'recipient', timeOfDay:'夕'},
     {day:11, action:'発情予定 ①夕方', detail:'受卵牛 発情が来る予定（この夕方〜翌朝）。スタンディングを見る', color:'#4ade80', priority:'mid', role:'recipient', timeOfDay:'夕'},
     {day:12, action:'発情予定 ②翌朝', detail:'受卵牛 発情が来る予定（前の日の夕方〜この朝）。スタンディングを見る ※移植するかは、移植日に黄体を見て決める', color:'#4ade80', priority:'high', role:'recipient', timeOfDay:'朝'},
-    {day:18, action:'ゲストロン投与', detail:'ゲストロン1500IU 筋注', color:'#60a5fa', priority:'high'},
+    {day:18, action:'ゲストロン投与', detail:'hCG（ゴナトロピン）1500IU 筋注', color:'#60a5fa', priority:'high'},
     {day:19, action:'胚移植（ET）', detail:'移植実施 ★胚番号・ドナー情報をメモに記入 → チェックすると妊鑑予定が自動追加されます', color:'#4ade80', priority:'high'},
   ],
   calving: s => { const V = (window.FARM_CFG && +FARM_CFG.vwp > 0) ? +FARM_CFG.vwp : 45;   // ★ 2026/11/24：授精を始める日（牧場の設定）
@@ -7465,7 +7466,7 @@ function cowCalvingIntervalText(cow) {
 }
 // タグの札の色（同じタグはいつも同じ色）。個体カードを描くときに使うので、ここで先に決めておく
 // ★ 2026/11/22：タグの色を選べる（黄・赤・水・緑・紫・白）。選んでいないタグは今までどおり名前から自動で決まる色
-const TAG_COLORS = { y: ['黄', '#fbbf24', '#1f1600'], r: ['赤', '#f87171', '#2a0f0f'], b: ['水', '#22d3ee', '#06232a'], g: ['緑', '#4ade80', '#0d2a1a'], p: ['紫', '#c4a5f5', '#1c1230'], k: ['桃', '#f472b6', '#2a0f1f'], o: ['橙', '#fb923c', '#1a0f00'], w: ['白', '#e2e8f0', '#1e2333'] };   // ★ 版0380：ピンク（桃）・オレンジ（橙）も選べる（自動で付く色と同じ）   // ★ 12/07：緑も   // ★ 12/07：紫（自動で付く色と同じ）を足した
+const TAG_COLORS = { y: ['黄', '#fbbf24', '#1f1600'], r: ['赤', '#f87171', '#2a0f0f'], b: ['水', '#22d3ee', '#06232a'], l: ['黄緑', '#a3e635', '#16210a'], g: ['緑', '#4ade80', '#0d2a1a'], p: ['紫', '#c4a5f5', '#1c1230'], k: ['桃', '#f472b6', '#2a0f1f'], o: ['橙', '#fb923c', '#1a0f00'], w: ['白', '#e2e8f0', '#1e2333'] };   // ★ 版0380：ピンク（桃）・オレンジ（橙）も選べる（自動で付く色と同じ）   // ★ 12/07：緑も   // ★ 12/07：紫（自動で付く色と同じ）を足した
 // 色ごとにまとめて並べる順（黄→赤→水→白→色を選んでいないもの）
 /* ★ 版0506：見えている色ごとにまとめる。前は、桃と橙が順番の表に無く、色を選んでいないタグは全部「最後にまとめて五十音順」だったので、色がばらばらに並んだ */
 function tagColorRank(t) { const m = nuiTagStyle(t).match(/color:(#[0-9a-f]{6})/i), i = ['#f87171', '#fb923c', '#fbbf24', '#a3e635', '#4ade80', '#22d3ee', '#c4a5f5', '#f472b6', '#e2e8f0'].indexOf(m ? m[1].toLowerCase() : ''); return i < 0 ? 9 : i; }
@@ -10323,7 +10324,7 @@ function _startEstrusProgram(cow, kind, date, memo) {
 function _esShiftPm(cow, date) {
   tasks.forEach(t => {
     if (t.cowId !== cow.id || t.done) return;
-    if (t.action === 'ゲストロン投与' && t.date === addDays(date, 6)) { t.date = addDays(date, 7); t.detail = 'ゲストロン1500IU 筋注（移植前日）'; }
+    if (t.action === 'ゲストロン投与' && t.date === addDays(date, 6)) { t.date = addDays(date, 7); t.detail = 'hCG（ゴナトロピン）1500IU 筋注（移植前日）'; }
     if (t.action === '胚移植（ET）★目安' && t.date === addDays(date, 7)) { t.date = addDays(date, 8); t.detail = '夕方に見た発情から8日目 移植実施 ★日付は実施日に変更 → チェックすると妊鑑予定が自動追加されます'; }
   });
 }
@@ -12848,7 +12849,7 @@ function renderHerdList() {
 // ===== 💊 薬品管理ツールとの連携（読み取り専用：vet/〈UID〉 を読むだけで書き込まない） =====
 // ===== 予定（タスク）を済みにしたら、薬品管理の処置記録にも入れる =====
 // ルール：{ id, kw:'CIDR挿入|CIDR交換', not:'PGレスキュー', items:[{drugId, qty}], auto:false, off:false }
-let _vetRules = null;
+let _vetRules = null, _vetRulesCloud = false;   // _vetRulesCloud：クラウドの決まりを読み終えたか（読む前に古い決まりで上書きしない）
 function _vetRulesLoad() {
   if (_vetRules !== null) return _vetRules;
   try { _vetRules = JSON.parse(localStorage.getItem('vetAutoRules') || '[]'); } catch (e) { _vetRules = []; }
@@ -12858,12 +12859,20 @@ function _vetRulesLoad() {
     if (db && U) db.ref(window._DATA_PATH + '/vetAutoRules').once('value').then(snap => {
       const v = snap.val(); if (!v) return;
       _vetRules = typeof v === 'string' ? JSON.parse(v) : v; if (!Array.isArray(_vetRules)) _vetRules = [];
+      _vetRulesCloud = true; if (Object.keys(_vfData().drugs || {}).length && !window._tabStopped && _vetEse2() + _vetHcgRule()) _vetRulesSave();
       try { localStorage.setItem('vetAutoRules', JSON.stringify(_vetRules)); } catch (e) {}
       if (document.getElementById('modal-vetrules')?.classList.contains('open')) renderVetRules();
     }).catch(() => {});
   } catch (e) {}
   return _vetRules;
 }
+/* ★ 版0557：イーエスイーのはじめの量を2mLにする（12/29 本人の依頼）。前に作った決まりには1が入っているので、クラウドの決まりを読んだときに1回だけ2に直す。
+   印（ese2）を付けるので、あとで自分で1に変えたらそのまま。イーエスイーの行だけで、ほかの薬・もう入れた治療の記録には触らない */
+function _vetEse2() { let n = 0; (_vetRules || []).forEach(r => { if (!r || r.ese2 || !/イーエスイー/.test(r.kw || '')) return; r.ese2 = true; n++; (r.items || []).forEach(it => { if (+it.qty === 1 && /イーエスイー/.test(((_vfData().drugs || {})[it.drugId] || {}).name || '')) it.qty = 2; }); }); return n; }
+/* ★ 版0558：「ゲストロン投与」を済みにしても、ゴナトロピンの決まりが無くて使用記録・在庫に入っていなかった。決まりが無ければ1回だけ足す（消したあとは足し直さない） */
+function _vetHcgRule() { if (!_vfClinic() || !window._vetLoaded || window._tabStopped || !(_vetRules || []).length || (((_vfData().meta || {}).addDrug) || {}).hcgRule) return 0; const h = _hcgTube(); if (!h.id) return 0; let n = 0, r = _vetRules.find(x => x && /ゲストロン/.test(x.kw || ''));
+  if (!r) { _vetRules.push({ id: 'r_hcg', kw: 'ゲストロン', not: '', items: [{ drugId: h.id, qty: 1 }], auto: false }); n = 1; }
+  _vfWrite({ 'meta/addDrug/hcgRule': today() }); return n; }
 function _vetRulesSave() {
   try { localStorage.setItem('vetAutoRules', JSON.stringify(_vetRules)); } catch (e) {}
   try { const db = window._fbDb, U = (window._DATA_PATH && window._VET_PATH); if (db && U) db.ref(window._DATA_PATH + '/vetAutoRules').set(JSON.stringify(_vetRules)).catch(() => {}); } catch (e) {}
@@ -12873,11 +12882,11 @@ const VET_RULE_SUGGEST = [
   { kw: 'CIDR挿入|CIDR交換|シダー挿入', drug: /CIDR|シダー|サイダー/i, qty: 1 },
   { kw: 'E2|オバホルモン|エストラジオール', drug: /オバホルモン|エストラジオール|E2/i, qty: 1 },
   { kw: 'PG|ジノプロスト|プロナルゴン', not: 'PGレスキュー', drug: /プロナルゴン|ジノプロスト|レジプロン|エストラメイト|ダルマジン|プロスタ|PG/i, qty: 2 },
-  { kw: 'ゲストロン', drug: /ゲストロン/, qty: 1 },
+  { kw: 'ゲストロン', drug: /ゴナトロピン/, qty: 1 },
   { kw: 'コンセラール|GnRH', drug: /コンサルタン|コンセラール|イトレリン|スポルネン|GnRH/i, qty: 2 },
   { kw: 'アントリン', drug: /アントリン/, qty: 1 },
   { kw: 'ルテウム', drug: /ルテウム/, qty: 1 },
-  { kw: 'イーエスイー|ESE', drug: /イーエスイー|E\.?S\.?E/i, qty: 1 },
+  { kw: 'イーエスイー|ESE', drug: /イーエスイー|E\.?S\.?E/i, qty: 2 },
   { kw: '胚移植|採卵|受精卵回収', drug: /塩プロ|塩酸プロカイン|プロカイン/, qty: 5 },   // 移植・採卵のときの麻酔（量はその場で直せる）
 ];
 function vetSuggestRules() {
@@ -12889,7 +12898,7 @@ function vetSuggestRules() {
     if (_vetRules.some(r => r.kw === sg.kw)) return;
     const hit = dr.find(([, d]) => sg.drug.test(d.name || '') && !_vsRef(d));   // ★ 版0527：説明だけ登録してある薬は選ばない
     if (!hit) { miss.push(sg.kw.split('|')[0]); return; }
-    _vetRules.push({ id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), kw: sg.kw, not: sg.not || '', items: [{ drugId: hit[0], qty: sg.qty }], auto: false });
+    _vetRules.push({ id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), kw: sg.kw, ...(/イーエスイー/.test(sg.kw) ? { ese2: true } : {}), not: sg.not || '', items: [{ drugId: hit[0], qty: sg.qty }], auto: false });
     added++;
   });
   _vetRulesSave(); renderVetRules();
@@ -12995,7 +13004,9 @@ function _vetDrugOpts(sel) {
   const dr = Object.entries((_vetData && _vetData.drugs) || {}).sort((a, b) => String(a[1].name || '').localeCompare(String(b[1].name || ''), 'ja'));
   return `<option value="">（薬を選ぶ）</option>` + dr.map(([id, d]) => `<option value="${_stEsc(id)}" ${id === sel ? 'selected' : ''}>${_stEsc(d.name || id)}</option>`).join('');
 }
-function _vetUnit(id) { const d = _vetData && _vetData.drugs && _vetData.drugs[id]; return (d && d.unit) || 'ml'; }
+/* ★ 版0558：管（アンプル）で数える薬は、予定からの記録でも「管」で入れる。前は欄に ml と出ているのに在庫は管で引いていた（2.5ml と入れると2.5管減る） */
+function _vetAmp(id) { const d = _vetData && _vetData.drugs && _vetData.drugs[id]; return !!d && _vsForm(d) === 'ampoule' && +d.volume > 0 && /^m?l$/i.test(String(d.unit || 'mL').trim()); }
+function _vetUnit(id) { if (_vetAmp(id)) return '管'; const d = _vetData && _vetData.drugs && _vetData.drugs[id]; return (d && d.unit) || 'ml'; }
 function renderVetRules() {
   const box = document.getElementById('vetrules-body'); if (!box) return;
   _vetRulesLoad();
@@ -13050,16 +13061,22 @@ function _vetRulesFor(t) {
   return out;
 }
 // その予定に当てはまる薬の一覧
+/* ★ 版0558：同じ日にhCGを打つ牛の数で、1頭の量を決める。2頭ずつ半管、余った1頭は1管（非投与にした牛は数えない） */
+function _hcgDay(t) { return tasks.filter(x => x && x.action === t.action && x.date === t.date && !x.skipped && !x.vetSkip && !x.autoClosed).map(x => x.cowId).filter((c, i, a) => a.indexOf(c) === i).sort((a, b) => String(a).localeCompare(String(b), 'ja', { numeric: true })); }
+function _hcgShare(t) { const L = _hcgDay(t), i = L.indexOf(t.cowId); return L.length % 2 && i === L.length - 1 || i < 0 ? 1 : 0.5; }
 function vetItemsForTask(t) {
   _vetRulesLoad();
   if (!_vetRules.length || !t || !t.action) return [];
+  if (window._vetLoaded && !window._tabStopped && _vetRulesCloud && _vetEse2() + _vetHcgRule()) _vetRulesSave();   // 決まりを読んだときに薬のリストがまだ届いていなかった場合
   const out = [];
   _vetRulesFor(t).forEach(({ r, a, kws }) => {
     (r.items || []).forEach(it => {
       if (!it.drugId || out.some(o => o.drugId === it.drugId)) return;
       const dino = /プロナルゴン|ジノプロスト/.test(((_vfData().drugs || {})[it.drugId] || {}).name || '') && kws.includes('PG');   // ★ 版0531：予定の文字の量はクロプロステノールの量なので、ジノプロストの薬には使わない
       const fromText = (it === r.items[0]) && !dino ? (_vetQtyFromText(a, kws) ?? _vetQtyFromText(String(t.detail || ''), kws)) : null;
-      out.push({ drugId: it.drugId, qty: fromText ?? (+it.qty || 0), auto: !!r.auto });
+      let qy = fromText ?? (+it.qty || 0);
+      if (_vetAmp(it.drugId)) { const dd = _vetData.drugs[it.drugId], f = /アントリン/.test(dd.name || '') && String(t.detail || '').match(/アントリン(\d+)A（.*?(\d+)A（/); if (f) qy = (+f[1] + +f[2]) / 10; else if (fromText != null) qy = Math.round(fromText / dd.volume * 100) / 100; else if (/ゴナトロピン/.test(dd.name || '') && qy === 1) qy = _hcgShare(t); }   // 予定の文字の ml は、管の数に直す
+      out.push({ drugId: it.drugId, qty: qy, auto: !!r.auto });
     });
   });
   return out.filter(x => x.qty > 0);
@@ -13068,7 +13085,7 @@ function _vetKindFor(t) {
   const a = (t.action || '') + ' ' + (t.detail || '');
   if (/イーエスイー|子牛に/.test(t.action || '')) return null;   // 子牛の予防注射は繁殖処置ではない
   if (/ドナー|採卵|FSH|アントリン/.test(a)) return '採卵';
-  if (/受卵牛|胚移植|ET|移植/.test(a)) return '移植';
+  if (/受卵牛|胚移植|ET|移植|ゲストロン/.test(a)) return '移植';
   return 'AI';
 }
 // 薬品管理に入れる牛のID（子牛向けの予定は、その分娩で生まれた子牛）
@@ -13178,6 +13195,7 @@ function showVetAutoSheet() {
       <span style="flex:1;font-size:14px;">${_stEsc(dn(it.drugId))}</span>
       <input type="number" class="va-qty" data-j="${j}" step="0.1" min="0" value="${it.qty}" style="width:76px;font-size:14px;">
       <span style="font-size:12px;color:var(--muted);min-width:24px;">${_stEsc(_vetUnit(it.drugId))}</span></div>
+      ${/ゴナトロピン/.test(dn(it.drugId)) && /ゲストロン/.test(group[0].task.action) ? (n => `<div style="font-size:12px;color:var(--muted);line-height:1.6;margin:-2px 0 8px;">この日にhCGを打つ牛は${n}頭です。${it.qty === 0.5 ? '1管を2頭で半分ずつ（1頭1500IU）' : '1管を1頭に打ち切り（3000IU）'}にしてあります。ちがうときは直してください</div>`)(_hcgDay(group[0].task).length) : ''}
       ${_isCidr(it.drugId) ? `<div style="display:flex;justify-content:flex-end;margin:-2px 0 8px;"><select class="va-reuse" data-j="${j}" style="width:auto;font-size:12px;padding:4px 8px;"><option value="new">🆕 新品（在庫を減らす）</option><option value="reuse" ${_cidrReuseDefault(group[0].task) ? 'selected' : ''}>♻ 滅菌して再利用（在庫は減らさない）</option></select></div>` : ''}`).join('')}
     ${(() => {
       const dis = group.map((q, i) => ({ q, i, why: _vetDisorderFor(q) })).filter(x => x.why);
@@ -13264,7 +13282,7 @@ function vetWriteTreats(list, quiet) {
       const treatId = 'auto_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6) + k;
       const memo = '繁殖管理の予定から：' + t.action + (q.items.some(i => i.reuse) ? '（CIDRは滅菌再利用品）' : '');
       updates['treatments/' + treatId] = {
-        cowId: tg.cowId, date, drugs: q.items.map(i => ({ drugId: i.drugId, qty: i.qty, ...(i.reuse ? { noStock: true, reused: true } : {}) })), memo,
+        cowId: tg.cowId, date, drugs: q.items.map(i => ({ drugId: i.drugId, qty: _vetAmp(i.drugId) ? Math.round(i.qty * _vetData.drugs[i.drugId].volume * 100) / 100 : i.qty, ...(i.reuse ? { noStock: true, reused: true } : {}) })), memo,
         ...(dis ? { complaint: /後産停滞/.test(why) ? why : '繁殖障害（' + why + '）', diseaseCode: dis[0], diseaseName: dis[1], diseaseLarge: large, hanshokuType: kind, outcome: '', outcomeDate: '' }
           : kind ? { hanshoku: true, hanshokuType: kind, kofuFarm: '' } : { complaint: '予防投与', preventive: true, outcome: '', outcomeDate: '' }),
         wdMeatEnd: maxMeat > 0 ? addDays(date, maxMeat) : null, wdMilkEnd: maxMilk > 0 ? addDays(date, maxMilk) : null,
@@ -14932,7 +14950,7 @@ const VT_NEW_DRUGS = (() => { const base = { form: 'vial', stockType: 'ml', unit
     m_iver: [/イベルメクチン注/i, Object.assign({}, base, {"refOnly": true, "name": "イベルメクチン注「リケン」", "category": "駆虫剤", "abxSystem": "", "volume": 0, "route": "皮下", "wdMeat": 40, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "リケンベッツファーマ", "ingredient": "イベルメクチン 10mg/mL", "regulation": {"geki": false, "doku": false, "shitei": true, "yoshiji": false, "kijun": true}, "indication": "牛（搾乳牛と分娩前28日の乳用牛を除く）：胃や腸の線虫、肺虫、疥癬ダニ", "usage": "【用量】0.02mL/kg（100kgで2mL）を皮下に1回\n【危険】犬では死亡することがある。犬が触れないようにする\n【在庫】買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "dosePerKg": 0.02})],
     m_ivpo: [/イベルメックPO/i, Object.assign({}, base, {"refOnly": true, "name": "イベルメックPO", "category": "駆虫剤", "abxSystem": "", "volume": 0, "route": "塗布", "wdMeat": 37, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "日本ビルバック（旧 フジタ製薬）", "ingredient": "イベルメクチン（背中に垂らす薬）", "regulation": {"geki": false, "doku": false, "shitei": false, "yoshiji": false, "kijun": true}, "indication": "牛（搾乳牛と分娩前28日の乳用牛を除く）：線虫・ダニなどの駆除", "usage": "【用量】0.1mL/kg（100kgで10mL）を、背すじに沿ってき甲から尾の付け根まで1回垂らす\n【在庫】買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "dosePerKg": 0.1})],
     m_epri: [/エプリノメクチン/i, Object.assign({}, base, {"refOnly": true, "name": "エプリノメクチン・ドロップオン「KS」", "category": "駆虫剤", "abxSystem": "", "volume": 0, "route": "塗布", "wdMeat": 20, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "共立製薬", "ingredient": "エプリノメクチン 5mg/mL（背中に垂らす薬）", "regulation": {"geki": false, "doku": false, "shitei": false, "yoshiji": false, "kijun": true}, "indication": "牛：胃や腸の線虫、肺虫、ダニ、シラミなどの駆除", "usage": "【利点】休薬が20日で、イベルメクチンの注射（40日）・垂らす薬（37日）より短い\n【用量】0.1mL/kg（100kgで10mL）を、背すじに沿ってき甲から尾の付け根まで1回垂らす。350kg未満は注射筒などで正確に量る\n【搾乳】搾乳の日数は説明書で確かめる\n【在庫】買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "dosePerKg": 0.1})],
-    m_gest: [/ゲストロン/i, Object.assign({}, base, {"refOnly": true, "name": "ゲストロン1500", "category": "ホルモン剤", "abxSystem": "", "volume": 0, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "共立製薬", "ingredient": "hCG 1500単位/管", "regulation": {"geki": false, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "牛（雌）：卵胞のう腫、排卵障害、卵胞発育障害", "usage": "【用量】付属の生理食塩液で溶かし、1500〜10000単位を1日1回、静脈・筋肉・皮下。のう腫の中や卵巣の中に打つときは1500〜3000単位\n【くらべる】ゴナトロピン3000と同じ成分。1本の単位が半分", "form": "ampoule", "stockType": "count", "unit": "A", "perBox": 0})],
+    m_gest: [/ゲストロン/i, Object.assign({}, base, {"refOnly": true, "hidden": true, "archived": true, "name": "ゲストロン1500", "category": "ホルモン剤", "abxSystem": "", "volume": 0, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "共立製薬", "ingredient": "hCG 1500単位/管", "regulation": {"geki": false, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "牛（雌）：卵胞のう腫、排卵障害、卵胞発育障害", "usage": "【用量】付属の生理食塩液で溶かし、1500〜10000単位を1日1回、静脈・筋肉・皮下。のう腫の中や卵巣の中に打つときは1500〜3000単位\n【くらべる】ゴナトロピン3000と同じ成分。1本の単位が半分", "form": "ampoule", "stockType": "count", "unit": "A", "perBox": 0})],
     m_buse: [/イトレリン/i, Object.assign({}, base, {"refOnly": true, "name": "動物用イトレリン注射液", "category": "ホルモン剤", "abxSystem": "", "volume": 10, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "ILS", "ingredient": "ブセレリン（GnRH）4μg/mL", "regulation": {"geki": false, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "牛：卵胞のう腫、卵胞発育障害（卵巣静止）、排卵障害", "usage": "【用量】1頭に2.5〜5mL（ブセレリンとして10〜20μg）を筋肉内\n【くらべる】コンサルタン（フェルチレリン）と同じGnRHの仲間。成分がちがうので、mLの量はちがう"})],
     m_terp: [/テルペラン/i, Object.assign({}, base, {"refOnly": true, "name": "動物用テルペラン注", "category": "その他", "abxSystem": "", "volume": 10, "route": "静脈", "wdMeat": 1, "wdMilk": 0, "wdMilkH": 48, "expiry": "", "storage": "", "maker": "あすかアニマルヘルス", "ingredient": "メトクロプラミド塩酸塩 5mg/mL", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": false, "kijun": true}, "indication": "牛：単純性消化不良、第一胃食滞、鼓脹症、急性第一胃拡張、胃炎・腸炎などによる食欲不振", "usage": "【用量】0.1〜0.4mg/kg（100kgで2〜8mL）を1日1〜2回、静脈・筋肉・皮下\n【効く】前胃弛緩・第一胃食滞・鼓脹症・胃腸炎などの食欲不振\n【注意】重い急性鼓脹症・創傷性胃炎・腸捻転が疑われるときは、先に適切な処置をする。静脈はゆっくり。まれに流涎・ふるえ（数時間でもどる）", "doseMinKg": 0.02, "doseMaxKg": 0.08})],
     m_meto: [/メトクロ注10/i, Object.assign({}, base, {"refOnly": true, "name": "動物用メトクロ注10「KS」", "category": "その他", "abxSystem": "", "volume": 100, "route": "静脈", "wdMeat": 1, "wdMilk": 0, "wdMilkH": 48, "expiry": "", "storage": "", "maker": "共立製薬", "ingredient": "メトクロプラミド塩酸塩 10mg/mL", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": false, "kijun": true}, "indication": "牛：前胃弛緩症、第一胃食滞、鼓脹症、急性第一胃拡張症、胃炎・腸炎などによる食欲不振", "usage": "【用量】0.1〜0.4mg/kg（100kgで1〜4mL）を1日1〜2回、静脈・筋肉・皮下\n【くらべる】テルペランの2倍の濃さ。mLは半分\n【効く】前胃弛緩・第一胃食滞・鼓脹症・胃腸炎などの食欲不振\n【注意】重い急性鼓脹症・創傷性胃炎・腸捻転が疑われるときは、先に適切な処置をする。静脈はゆっくり。まれに流涎・ふるえ（数時間でもどる）", "doseMinKg": 0.01, "doseMaxKg": 0.04})],
@@ -15001,6 +15019,8 @@ function _vtAddNew() {
   /* ★ 版0541：先に登録したワクチン（ボベラ・ティーエスブイ3・リスポバル）も、出荷前にあける日数を確かめきれていないので「休薬なし」にしない */
   /* ★ 版0543：こちらで足した薬のうち、メーカーが空・古い社名のものを1回だけ入れる（京都微研とフジタ製薬は令和8年7月1日に日本ビルバックになった）。手で直してあるメーカーには触らない */
   if (!done.fixMaker1) { up['meta/addDrug/fixMaker1'] = today(); Object.entries(VT_NEW_DRUGS).forEach(([k, [re, x]]) => { const c = D['drug_' + k]; if (c && c.name && x.maker && c.maker !== x.maker && ['', '微生物化学研究所（京都微研）', '日本ビルバック', '日本ビルバック（旧フジタ製薬）', 'フジタ製薬'].includes(c.maker || '')) up['drugs/drug_' + k + '/maker'] = x.maker; }); }
+  /* ★ 版0554：ゲストロンは製造終了（12/29 本人から）。一度も入荷・使用していなければ、リストから外す */
+  if (!done.fixGest1) { up['meta/addDrug/fixGest1'] = today(); Object.entries(D).forEach(([k, x]) => { if (x && x.refOnly && /ゲストロン/.test(_vtNmN(x.name)) && !Object.values(d.movements || {}).some(m => m && m.drugId === k)) { up['drugs/' + k + '/hidden'] = true; up['drugs/' + k + '/archived'] = true; } }); }
   if (!done.fixVac1) { up['meta/addDrug/fixVac1'] = today(); Object.entries(D).forEach(([k, x]) => { if (x && x.category === 'ワクチン' && /^(ボベラ|ティーエスブイ3|リスポバル)/.test(_vtNmN(x.name)) && !(+x.wdMeat > 0) && x.wdUnknown == null) up['drugs/' + k + '/wdUnknown'] = true; }); }
   if (Object.keys(up).length) _vfWrite(up);
 }
@@ -17899,7 +17919,7 @@ const VS_ING = [
   ['クロプロステノール（PG）', [[/^レジプロン/, ''], [/^ダルマジン/, 'd体・打つ量がちがう']]], ['ジノプロスト（PG）', [[/プロナルゴンF/, '濃さ5mg/mL'], [/プロナルゴンEZ/, '濃さ12.5mg/mL']]], ['プロゲステロン（腟に入れる）', [[/^シダー/, ''], [/^プリットデルタ/, 'エストラジオール入り']]],
   ['ビタミンE', [[/^ビタミンイー/, ''], [/^イーエスイー/, 'セレン入り']]], ['ウルソデオキシコール酸', [[/^UDCA/, '注射'], [/^ウルソ/, '飲ませる']]], ['ボログルコン酸カルシウム', [[/^カルマデックス/, ''], [/^ニューグロン/, '']]], ['生理食塩液', [[/生食V/, ''], [/^生理食塩液/, '']]], ['キシラジン（鎮静薬）', [[/^セラクタール/, ''], [/^キシラジン/, '']]], ['アチパメゾール（キシラジンをさます薬）', [[/^アンチセダン/, ''], [/^アチパメゾール/, ''], [/^アチパメ注/, '']]], ['プロカイン（局所麻酔）', [[/塩プロ注/, 'アドレナリンなし'], [/^プロカイン注/, 'アドレナリン入り']]], ['リドカイン（局所麻酔・人の薬）', [[/^キシロカイン注射液/, ''], [/^キシロカイン注ポリアンプ/, 'ビアブロック用']]],
   ['ギプス（材料）', [[/^キャストライト.*号\(ギプス/, ''], [/^スコッチキャスト/, ''], [/^ニールキャスト/, ''], [/シーネ/, '補強・副木']]], ['ギプスの下に巻くもの（材料）', [[/ストッキネット/, 'いちばん内側'], [/^オルテックス/, ''], [/^ブルーラップ/, '']]], ['伸びる包帯（材料）', [[/^テンソプラスト/, 'のりで貼りつく'], [/^シルキーテックス/, 'のりで貼りつく・強め'], [/^ベトラップ/, '毛につかない']]], ['ギプスを切る道具（材料）', [[/^電動ギプスカッター/, '厚いギプスも'], [/^ギプスカッターR/, '薄い所だけ']]],
-  ['BVD生ワクチン', [[/^ボベラ/, '']]], ['hCG', [[/^ゴナトロピン/, '3000単位'], [/^ゲストロン/, '1500単位']]], ['メトクロプラミド', [[/テルペラン/, '5mg/mL'], [/メトクロ注10/, '10mg/mL・2倍の濃さ']]], ['イベルメクチン', [[/^イベルメクチン注/, '皮下注射'], [/^イベルメックPO/, '背中に垂らす']]],
+  ['BVD生ワクチン', [[/^ボベラ/, '']]], ['hCG', [[/^ゴナトロピン/, '3000単位'], [/^ゲストロン/, '1500単位・製造終了']]], ['メトクロプラミド', [[/テルペラン/, '5mg/mL'], [/メトクロ注10/, '10mg/mL・2倍の濃さ']]], ['イベルメクチン', [[/^イベルメクチン注/, '皮下注射'], [/^イベルメックPO/, '背中に垂らす']]],
   ['IBR・BVD・PI3・RS（生が入る）', [[/牛5種混合生/, '生'], [/カーフウィン6/, '生'], [/キャトルウィン-?6/, '生＋BVDは不活化']]], ['IBR・BVD・PI3・RS（不活化・2回）', [[/キャトルウィン-?5K/, ''], [/^ボビバックB5/, ''], [/^ストックガード5/, '']]],
   ['異常産のワクチン（アカバネなど）', [[/牛異常産4種/, 'アカバネ・チュウザン・アイノ・ピートン'], [/^ボビバックACA/, 'アカバネ・チュウザン・アイノ'], [/^アカバネ病生/, 'アカバネだけ・生']]], ['細菌の肺炎などのワクチン', [[/^リスポバル/, 'マンヘミアだけ・1回'], [/キャトルバクト3/, 'ヒストフィルス・パスツレラ・マンヘミア'], [/牛ヘモフィルス/, 'ヒストフィルスだけ']]], ['子牛の下痢のワクチン（母牛に打つ）', [[/牛下痢5種/, 'ロタ・コロナ・大腸菌'], [/imocolibov/i, '大腸菌だけ']]],
 ];
@@ -18855,6 +18875,7 @@ function goCalfCard(id) {
   const q = document.getElementById('calf-search');
   const nid = String(c.nationalId || '').replace(/\D/g, '');
   if (q) q.value = c.earTagId || (nid.length >= 5 ? nid.slice(-5, -1) : '');
+  if (window._cym) _cym.on = false;   // 牛のカードへ飛ぶときは「いま飼っている子」
   try { setCalfFilter('all'); } catch (e) {}
   switchTab('calves');
   setTimeout(() => { const el = document.querySelector(`[data-calfcard="${c.id}"]`); if (el) { el.scrollIntoView({ block: 'center' }); el.style.outline = '2px solid var(--accent)'; setTimeout(() => { el.style.outline = ''; }, 2500); } }, 120);
@@ -19521,11 +19542,6 @@ async function _shareGet(url) {
   return r.json();
 }
 const _HERD_BREED = b => /褐/.test(b || '') ? '褐毛和種' : /黒/.test(b || '') ? '黒毛和種' : /F1|交雑|乳/.test(b || '') ? '乳×肉' : '';
-/* ★ 版0549：ホルモン代を、つないでいる農家さんの画面にも同じ金額で出す（12/29 本人の依頼）。値段はこのファイルには書かず、移植の知らせと一緒に届ける。
-   送るのはプログラムごとの合計だけ（★ 版0551：合計だけでよいとのことなので、薬ごとの仕入れ値は送らない・出さない）。受け取った値段はその端末だけに置き、農家さんの薬品リストは変えない。前の版の端末が値段なしで置き直しても、前に届いた値段を使い続ける */
-function _hormShare() { try { if (!_vfClinic()) return {}; const p = {}; Object.keys(QR_CMP_T).forEach(o => { const r = _qrCmpYen(o); if (r) p[o] = { y: r.y, lo: r.lo, hi: r.hi, no: r.no.join('・') }; }); return Object.keys(p).length ? { horm: { d: today(), p } } : {}; } catch (e) { return {}; } }
-function _hormTake(d) { try { if (d && d.horm && d.horm.p && typeof d.horm.p === 'object') localStorage.setItem('_vetHorm', JSON.stringify(d.horm)); } catch (e) {} }
-function _hormGot() { try { if (_vfClinic() || !farmTargets._vetShareUrl) return null; const h = JSON.parse(localStorage.getItem('_vetHorm') || 'null'); return h && h.p ? h : null; } catch (e) { return null; } }
 async function _shareTick() {
   if (!window._fbDb || window._tabStopped) return;
   window._shareState = window._shareState || {};
@@ -19538,7 +19554,7 @@ async function _shareTick() {
     } else {
       // 獣医さん側：つないだ農家ごとに移植の記録を置く
       try { _mergeOtherFarms(); } catch (e) {}
-      for (const f of (otherFarms || [])) { const ks = [f.shareKey, ...(f.altKeys || [])].filter(Boolean); for (const k of ks) await _sharePut('et/' + k, { ...JSON.parse(_etShareText(f.name)), ..._hormShare() }); }   // ★ 12/14：合いことばが2つあれば両方に置く
+      for (const f of (otherFarms || [])) { const ks = [f.shareKey, ...(f.altKeys || [])].filter(Boolean); for (const k of ks) await _sharePut('et/' + k, JSON.parse(_etShareText(f.name))); }   // ★ 12/14：合いことばが2つあれば両方に置く
       S.etAt = Date.now(); S.etErr = '';
     }
   } catch (e) { if (_isVetFarm()) S.etErr = e.message || String(e); else S.herdErr = e.message || String(e); }
@@ -19546,7 +19562,7 @@ async function _shareTick() {
   if (!_isVetFarm() && farmTargets._vetShareUrl) {
     try {
       const d = await _shareGet(farmTargets._vetShareUrl);
-      S.inAt = Date.now(); S.inErr = ''; _hormTake(d);
+      S.inAt = Date.now(); S.inErr = '';
       if (d && d.kind === 'et-share' && Array.isArray(d.ship)) {
         const ss = _syncHashLite(JSON.stringify(d.ship));
         // ★ 12/19：前は「前に読んだ印（_shipSig）」と比べていたが、この印はほかの端末と同期されるので、印だけ新しく中身が古いままになり、読み直さないことがあった。いま持っている中身と比べる
@@ -23859,11 +23875,11 @@ function _qrCmpSum(op) {
       if (m = p.match(/(?:コンサルタン|コンセラール等?)）?\s*(?:\d+μg（)?([\d.]+)\s*ml/i)) add(r, 'GnRH', +m[1], 'mL');
       if (m = p.match(/アントリンR\s*([\d.]+)\s*ml/i)) add(r, 'FSH（アントリンR）', +m[1], 'mL');
       if (m = p.match(/アントリン(\d+)A（[\d.]+ml）.*?(\d+)A（[\d.]+ml）/i)) add(r, 'FSH（アントリン）', +m[1] + +m[2], 'A');
-      if (m = p.match(/ゲストロン\s*(\d+)\s*IU/i)) add(r, 'ゲストロン', +m[1], 'IU'); }); });
+      if (m = p.match(/(?:ゲストロン|ゴナトロピン）?)\s*(\d+)\s*IU/i)) add(r, 'hCG（ゴナトロピン）', +m[1], 'IU'); }); });
   return S;
 }
 function _qrCmpDrugs(op) {
-  if (!_qrPlanGoal(op)) return []; return _qrCmpSum(op).map(o => Object.keys(o).flatMap(k => k === 'PG' ? [['PG（どちらか1つ）', '', ''], ['・クロプロステノールなら', `${Math.round(o[k].q * 100) / 100}mL`, `${o[k].n}回分`], ['・ジノプロストなら', `${PG_DINO[0] * o[k].n}〜${PG_DINO[1] * o[k].n}mL`, `${o[k].n}回分`]] : [[k, `${Math.round(o[k].q * 100) / 100}${o[k].u}`, o[k].u === '本' ? '' : `${o[k].n}回分`]]));
+  if (!_qrPlanGoal(op)) return []; return _qrCmpSum(op).map(o => Object.keys(o).flatMap(k => k === 'PG' ? [['PG（どちらか1つ）', '', ''], ['・クロプロステノールなら', `${Math.round(o[k].q * 100) / 100}mL`, `${o[k].n}回分`], ['・プロナルゴンFなら', `${PG_DINO[0] * o[k].n}〜${PG_DINO[1] * o[k].n}mL`, `${o[k].n}回分`]] : [[k, `${Math.round(o[k].q * 100) / 100}${o[k].u}`, o[k].u === '本' ? '' : `${o[k].n}回分`]]));
 }
 function _qrCmpDrugHTML(op) {
   const [a, b] = _qrCmpDrugs(op), E = _stEsc, row = L => L.map(([k, q, n]) => `<div style="display:flex;justify-content:space-between;gap:8px;${/^・/.test(k) ? 'padding-left:6px;' : ''}"><span style="min-width:0;overflow-wrap:anywhere;">${E(k)}</span><span style="white-space:nowrap;"><b>${E(q)}</b>${n ? `<span style="color:var(--muted);font-size:12px;">（${n}）</span>` : ''}</span></div>`).join('');
@@ -23871,26 +23887,34 @@ function _qrCmpDrugHTML(op) {
   return `<div style="display:grid;grid-template-columns:64px 1fr;gap:8px;font-size:13px;line-height:1.7;margin-top:3px;"><span style="color:var(--muted);">使う薬<br>の合計</span><div style="min-width:0;max-width:340px;">${b.length ? '<div style="font-size:12px;color:var(--muted);">採卵する牛1頭</div>' : ''}${row(a)}${b.length ? `<div style="font-size:12px;color:var(--muted);margin-top:4px;">受卵牛1頭</div>${row(b)}` : ''}</div></div>`;
 }
 /* ★ 版0533：1回の授精・移植にかかるホルモン代。先生の薬品リストの値段（仕入れ値）で計算する（12/28 本人の依頼）。
-   値段の入っていない薬は足さずに、その名前を「＋◯◯（値段なし）」と出す。採卵は、FSHを何本使うかが予定表の量から出せないので出さない */
-const QR_YEN_RE = { CIDR: /シダー|CIDR/i, PG: /レジプロン/, dino: /プロナルゴンF|ジノプロスト/, GnRH: /コンサルタン/, 'E2（オバホルモン）': /オバホルモン/, 'ゲストロン': /^(動物用)?ゲストロン\d+/ };
+   値段の入っていない薬は足さずに、その名前を「＋◯◯（値段なし）」と出す。 */
+const QR_YEN_RE = { CIDR: /シダー|CIDR/i, PG: /レジプロン/, dino: /プロナルゴンF/,   /* ★ 版0552：3〜5mLは5mg/mLのプロナルゴンFの量。EZ（12.5mg/mL）・1%（10mg/mL）は量がちがうので混ぜない */ GnRH: /コンサルタン/, 'E2（オバホルモン）': /オバホルモン/, 'hCG（ゴナトロピン）': /^(動物用)?ゴナトロピン\d+/, 'FSH（アントリンR）': /^アントリンR\s*・?10(?!.*Al)/i, 'FSH（アントリン）': /^アントリンR\s*・?10(?!.*Al)/i };   // ★ 版0553：hCGは、診療所で使っているゴナトロピンの値段で計算する（12/29 本人の依頼）
 function _qrUnitYen(k) {   // 1mL（CIDRは1本、ゲストロンは1IU）の仕入れ値
   const d = Object.values(_vfData().drugs || {}).find(x => x && !x.hidden && +x.price > 0 && QR_YEN_RE[k] && QR_YEN_RE[k].test(x.name || '')); if (!d) return 0; const one = _drugPriceAt(d, today()) / _drugPer(d);
-  if (k === 'CIDR') return one; if (k === 'ゲストロン') return one / +(String(d.name).match(/ゲストロン(\d+)/) || [])[1] || 0; return +d.volume > 0 ? one / +d.volume : 0;
+  if (k === 'CIDR') return one; if (/アントリン）/.test(k)) return one / 10;   /* 1管＝10A */ if (/^hCG/.test(k)) return one / +(String(d.name).match(/ゴナトロピン(\d+)/) || [])[1] || 0; return +d.volume > 0 ? one / +d.volume : 0;
 }
-function _qrCmpYen(op) {
-  if (/^donor_/.test(op)) return null; if (!_vfClinic()) { const h = _hormGot(), r = h && h.p[op]; return r && +r.y > 0 ? { y: +r.y, lo: +r.lo || 0, hi: +r.hi || 0, no: r.no ? String(r.no).split('・') : [], L: [] } : null; }   // 農家さんの画面は、獣医さんから届いた合計
-  const S = _qrCmpSum(op)[0], no = [], L = []; let y = 0, cl = 0, pg = 0;
+/* ★ 版0554：採卵のホルモン代も出す（12/29 本人の依頼）。FSHはアントリンR10の管の数で計算する。高橋式は予定表の30A＝3管（採卵の使用記録も1頭3管）。朝夕の漸減は合計10mLで、1管を5mLで溶かすと2管（20A。説明書の総量20〜48Aの中）。
+   受卵牛に使う分は、頭数が決まっていないので1頭分を別に出す */
+function _fshTube(k, q) { const d = Object.values(_vfData().drugs || {}).find(x => x && !x.hidden && QR_YEN_RE[k].test(x.name || '')), n = /アントリン）/.test(k) ? q / 10 : d && +d.volume > 0 ? q / d.volume : 0; return n ? `・${Math.round(n * 10) / 10}管` : ''; }
+/* ★ 版0558：ゴナトロピンは1管3000IU。2頭の日は1管を半分ずつ、1頭だけの日は残りを余らせず1管打ち切る（12/29 本人の説明）。1500IUの金額と、1管打ち切りのときの金額を両方出す */
+function _hcgTube() { const x = Object.entries(_vfData().drugs || {}).find(([, d]) => d && !d.hidden && /^(動物用)?ゴナトロピン\d+/.test(d.name || '')); return x ? { id: x[0], iu: +(x[1].name.match(/ゴナトロピン(\d+)/) || [])[1] || 0 } : { id: '', iu: 0 }; }
+function _qrCmpYen(op, r0) {
+  if (!_vfClinic()) return null;   // ★ 版0555：ホルモン代は、小原家畜診療所の画面だけに出す。農家さんには出さない・送らない（12/29 本人の決定）
+  const S = _qrCmpSum(op)[r0 ? 1 : 0], no = [], L = []; let y = 0, cl = 0, pg = 0, hcg = 0, solo = 0;
   Object.keys(S).forEach(k => { const u = _qrUnitYen(k), v = Math.round(S[k].q * u);   /* ★ 版0534：内訳を足した数と合計が必ず合うように、薬ごとに1円に丸めてから足す */
-    L.push([k === 'PG' ? 'PG（レジプロン）' : k, `${Math.round(S[k].q * 100) / 100}${S[k].u}`, u ? v : 0]); if (!u) { no.push(k.replace(/（.*/, '')); return; } y += v; if (k === 'PG') { cl = v; pg = S[k].n; } });
-  const di = pg ? _qrUnitYen('dino') : 0; return y > 0 ? { y, lo: di ? y - cl + PG_DINO[0] * pg * di : 0, hi: di ? y - cl + PG_DINO[1] * pg * di : 0, no, L } : null;
+    if (/^hCG/.test(k) && u) { hcg = v; solo = Math.max(0, Math.round(_hcgTube().iu * u) - v); } L.push([k === 'PG' ? 'PG（レジプロン）' : /^FSH/.test(k) ? 'FSH（アントリンR10）' : k, `${Math.round(S[k].q * 100) / 100}${S[k].u}${/^FSH/.test(k) ? _fshTube(k, S[k].q) : ''}`, u ? v : 0]); if (!u) { no.push(k.replace(/（.*/, '')); return; } y += v; if (k === 'PG') { cl = v; pg = S[k].n; } });
+  const di = pg ? _qrUnitYen('dino') : 0; return y > 0 ? { y, lo: di ? y - cl + PG_DINO[0] * pg * di : 0, hi: di ? y - cl + PG_DINO[1] * pg * di : 0, no, L, hcg, solo } : null;   // ★ 版0556：hCGは打たないこともあるので、その分の差額も出す（12/29 本人の依頼）
 }
 function _yen10(v) { return Math.round(v).toLocaleString(); }
-function _qrCmpYenHTML(op) { const r = _qrCmpYen(op); if (!r) return ''; const E = _stEsc;
+function _qrCmpYenHTML(op) { const r = _qrCmpYen(op); if (!r) return ''; const w = /^donor_/.test(op) ? _qrCmpYen(op, 1) : null; return _qrCmpYenBox(r, /^donor_/.test(op) ? '採卵する牛1頭' : '') + (w ? _qrCmpYenBox(w, '受卵牛1頭につき') : ''); }
+function _qrCmpYenBox(r, who) { const E = _stEsc;
   const row = (n, q, y, st) => `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto 72px;gap:8px;${st || ''}"><span style="overflow-wrap:anywhere;">${n}</span><span style="color:var(--muted);white-space:nowrap;">${q}</span><span style="text-align:right;white-space:nowrap;">${y}</span></div>`;
-  return `<div style="display:grid;grid-template-columns:64px 1fr;gap:8px;font-size:13px;line-height:1.7;margin-top:6px;"><span style="color:var(--muted);">${r.L.length ? '費用の<br>内訳' : 'ホルモン<br>代'}</span><div style="min-width:0;max-width:340px;">${r.L.map(([n, q, y]) => row(E(n), E(q), y ? y.toLocaleString() + '円' : '値段なし')).join('')}
+  return `<div style="display:grid;grid-template-columns:64px 1fr;gap:8px;font-size:13px;line-height:1.7;margin-top:6px;"><span style="color:var(--muted);">${r.L.length ? '費用の<br>内訳' : 'ホルモン<br>代'}</span><div style="min-width:0;max-width:340px;">${who ? `<div style="font-size:12px;color:var(--muted);">${who}</div>` : ''}${r.L.map(([n, q, y]) => row(E(n), E(q), y ? y.toLocaleString() + '円' : '値段なし')).join('')}
     ${row('合計', '', _yen10(r.y) + '円', (r.L.length ? 'border-top:1px solid var(--border);margin-top:3px;padding-top:3px;' : '') + 'font-weight:800;')}
+    ${r.solo ? row('1頭だけの日（hCGを1管打ち切る）', '＋' + r.solo.toLocaleString() + '円', _yen10(r.y + r.solo) + '円', 'color:var(--text);') : ''}
+    ${r.hcg ? row('hCGを打たないとき', '−' + r.hcg.toLocaleString() + '円', _yen10(r.y - r.hcg) + '円', 'color:var(--text);') : ''}
     ${r.no.length ? `<div style="font-size:12px;color:var(--muted);">${E(r.no.join('・'))}の分は入っていません</div>` : ''}
-    ${r.lo ? `<div style="font-size:12px;color:var(--muted);">PGがジノプロストなら 合計${_yen10(r.lo)}〜${_yen10(r.hi)}円</div>` : ''}</div></div>`; }
+    ${r.lo ? `<div style="font-size:12px;color:var(--muted);">PGがプロナルゴンFなら 合計${_yen10(r.lo)}〜${_yen10(r.hi)}円</div>` : ''}</div></div>`; }
 function _qrCmpTab(k) { window._qrCmpK = k; _qrCmpRender(true); }
 function _qrCmpRender(open) {
   const box = document.getElementById('qr-cmp'), sel = document.getElementById('qr-event'); if (!box || !sel) return;
@@ -23899,16 +23923,16 @@ function _qrCmpRender(open) {
   let k = window._qrCmpK || _qrCmpKind(ev0) || kinds[0]; if (!kinds.includes(k)) k = kinds[0];
   const E = _stEsc, ops = QR_CMP[k][1].filter(has), w = QR_CMP[k][0], T = ops.map(o => [o, QR_CMP_T[o], _qrCmpRow(o)]).filter(x => x[1] && x[2]);
   const was = open === true || !!(box.querySelector('details') || {}).open;
-  const yn = (_vfClinic() || !!_hormGot()) && k !== 'dn' && T.some(x => _qrCmpYen(x[0]));
+  const yn = _vfClinic() && T.some(x => _qrCmpYen(x[0]));
   const cell = 'padding:7px 3px;border-top:1px solid var(--border);text-align:center;font-size:13px;white-space:nowrap;';
   const ln = (a, b) => b ? `<div style="display:grid;grid-template-columns:64px 1fr;gap:8px;font-size:13px;line-height:1.6;margin-top:3px;"><span style="color:var(--muted);">${a}</span><span style="min-width:0;overflow-wrap:anywhere;">${E(b)}</span></div>` : '';
   box.innerHTML = `<details${was ? ' open' : ''} style="margin-top:8px;border:1px solid var(--border);border-radius:10px;background:var(--bg2);text-transform:none;letter-spacing:0;"><summary style="padding:11px 12px;font-size:14px;font-weight:700;cursor:pointer;color:var(--text);">📖 プログラムのちがいを比べる</summary>
     <div style="padding:0 12px 12px;">
     ${kinds.length > 1 ? `<div style="display:flex;gap:6px;margin-bottom:10px;">${kinds.map(x => `<button type="button" onclick="_qrCmpTab('${x}')" style="flex:1;min-width:0;min-height:40px;border-radius:9px;cursor:pointer;font-family:inherit;font-size:13.5px;border:1.5px solid ${x === k ? 'var(--text)' : 'var(--border)'};background:var(--bg3);color:${x === k ? 'var(--text)' : 'var(--muted)'};font-weight:${x === k ? 800 : 400};">${QR_CMP[x][0]}</button>`).join('')}</div>` : ''}
     <table style="width:100%;border-collapse:collapse;table-layout:auto;"><thead><tr style="font-size:11.5px;color:var(--muted);"><th style="text-align:left;font-weight:400;padding:4px 3px;"></th><th style="font-weight:400;padding:4px 3px;">${w}の日</th><th style="font-weight:400;padding:4px 3px;">作業の日</th><th style="font-weight:400;padding:4px 3px;">夕方の<br>作業</th>${yn ? '<th style="font-weight:400;padding:4px 3px;">ホルモン<br>代</th>' : ''}</tr></thead><tbody>
-    ${T.map(([o, t, r]) => `<tr${o === ev0 ? ' style="font-weight:800;"' : ''}><td style="padding:7px 3px;border-top:1px solid var(--border);font-size:13px;line-height:1.4;overflow-wrap:anywhere;">${o === ev0 ? '▶ ' : ''}${E(t.n)}</td><td style="${cell}">${r.day}日目</td><td style="${cell}">${r.n}日</td><td style="${cell}">${r.eve ? 'あり' : 'なし'}</td>${yn ? `<td style="${cell}">${(y => y ? _yen10(y.y) + '円' + y.no.map(n => `<br><span style="font-size:11px;color:var(--muted);">＋${_stEsc(n)}</span>`).join('') : '—')(_qrCmpYen(o))}</td>` : ''}</tr>`).join('')}</tbody></table>
+    ${T.map(([o, t, r]) => `<tr${o === ev0 ? ' style="font-weight:800;"' : ''}><td style="padding:7px 3px;border-top:1px solid var(--border);font-size:13px;line-height:1.4;overflow-wrap:anywhere;">${o === ev0 ? '▶ ' : ''}${E(t.n)}</td><td style="${cell}">${r.day}日目</td><td style="${cell}">${r.n}日</td><td style="${cell}">${r.eve ? 'あり' : 'なし'}</td>${yn ? `<td style="${cell}">${(y => y ? _yen10(y.y) + '円' + (y.solo ? `<br><span style="font-size:11px;color:var(--muted);">1頭だけ<br>${_yen10(y.y + y.solo)}円</span>` : '') + (y.hcg ? `<br><span style="font-size:11px;color:var(--muted);">hCGなし<br>${_yen10(y.y - y.hcg)}円</span>` : '') + y.no.map(n => `<br><span style="font-size:11px;color:var(--muted);">＋${_stEsc(n)}</span>`).join('') : '—')(_qrCmpYen(o))}</td>` : ''}</tr>`).join('')}</tbody></table>
     ${T.map(([o, t]) => `<div style="border-top:2px solid var(--border);margin-top:12px;padding-top:10px;"><div style="font-size:14.5px;font-weight:800;line-height:1.4;">${E(t.n)}${o === ev0 ? '<span style="font-size:12px;font-weight:700;margin-left:6px;">（えらび中）</span>' : ''}</div><div style="font-size:13px;line-height:1.6;margin-top:3px;">${E(t.p)}</div>${ln('向く牛', t.f)}${ln('注意', t.c)}${_qrCmpDrugHTML(o)}${_qrCmpYenHTML(o)}${ln('試験', t.r)}</div>`).join('')}
-    <div style="border-top:1px solid var(--border);margin-top:12px;padding-top:8px;font-size:12px;color:var(--muted);line-height:1.6;">${yn ? (_vfClinic() ? 'ホルモン代は、薬品リストの値段（仕入れ値）で計算した1頭1回分です。つないでいる農家さんの画面には、合計だけが出ます。' : `ホルモン代は、獣医さんの薬の仕入れ値（${fmtDate(_hormGot().d)}の時点）で計算した1頭1回分の目安です。`) + '精液代・受精卵代・技術料・診療費は入っていません。<br>' : ''}始める日を0日目として数えています。「作業の日」は、注射や授精、発情を見る日を合わせた日数です。PGは、レジプロンがクロプロステノール、プロナルゴンFがジノプロストです。両方は要りません。どちらか1つだけ使います。妊娠している牛に打つと流産します。どれも、受胎していないことを確かめてから始めてください。${T.some(x => x[1].r) ? '試験の受胎率は頭数が少ないので、目安にしてください。' : ''}</div>
+    <div style="border-top:1px solid var(--border);margin-top:12px;padding-top:8px;font-size:12px;color:var(--muted);line-height:1.6;">${yn ? 'ホルモン代は、薬品リストの値段（仕入れ値）で計算した1頭1回分です。農家さんの画面には出ません。' + (k === 'dn' ? '表の金額は採卵する牛1頭の分で、受卵牛の分は別に出しています。FSHは、アントリンR10の1管を5mLで溶かしたときの管の数で計算しています。' : '') + (k === 'et' ? 'hCGは、受卵牛2頭で1管を半分ずつ使ったときの金額です。' : '') + '精液代・受精卵代・技術料・診療費は入っていません。<br>' : ''}始める日を0日目として数えています。「作業の日」は、注射や授精、発情を見る日を合わせた日数です。PGは、レジプロンがクロプロステノール、プロナルゴンFがジノプロストです。ジノプロストは製品で濃さがちがい、3〜5mLはプロナルゴンF（5mg/mL）の量です。プロナルゴンEZや1%の製品は、その説明書の量にしてください。両方は要りません。どちらか1つだけ使います。妊娠している牛に打つと流産します。どれも、受胎していないことを確かめてから始めてください。${T.some(x => x[1].r) ? '試験の受胎率は頭数が少ないので、目安にしてください。' : ''}</div>
     </div></details>`;
 }
 function _qrPlanMode(b) { const S = window._qrPlan; if (!S) return; S.back = !!b; _qrPlanRender(); }
@@ -37764,7 +37788,10 @@ async function retFatDead(id) {
 }
 // ===== ★ 2026/11/29：子牛の一覧「今いる子牛／🐮 年度で見る」（年度別出生をここに統合） =====
 //   年度は1月〜12月（R8＝2026年）。年度で見るときは、出荷・死亡した子も残す。札（鼻紋・除角・去勢・提出）と絞り込みは同じ
-window._cym = { on: false, y: +new Date().getFullYear(), f: 'all' };
+/* ★ 版0557：「いま飼っている子」「生まれ年度ごと」の ☆ を押すと、最初に開く方を決められる（12/29 本人の依頼）。見え方の好みなので、その端末だけに覚える */
+function _calfDef() { try { return localStorage.getItem('calfModeDef') === 'year'; } catch (e) { return false; } }
+function setCalfDef(y) { try { localStorage.setItem('calfModeDef', y ? 'year' : 'now'); } catch (e) {} setCalfMode(y); }
+window._cym = { on: _calfDef(), y: +new Date().getFullYear(), f: 'all' };
 function _calfYearMode() { return !!(window._cym && _cym.on); }
 function setCalfMode(on) { _cym.on = !!on; try { renderCalves(); } catch (e) {} }
 function setCalfYear(y) { _cym.y = +y; try { renderCalves(); } catch (e) {} }
@@ -37791,6 +37818,7 @@ function _calfYearUI() {
   const on = _calfYearMode(), sh = (id, v) => { const e = document.getElementById(id); if (e) e.style.display = v ? '' : 'none'; };
   const bt = (id, act) => { const e = document.getElementById(id); if (!e) return; e.style.background = act ? 'var(--accent2)' : 'var(--bg3)'; e.style.color = act ? '#000' : 'var(--muted)'; };
   bt('calf-mode-now', !on); bt('calf-mode-year', on);
+  { const y = _calfDef(); [['calf-def-now', !y], ['calf-def-year', y]].forEach(([id, v]) => { const e = document.getElementById(id); if (e) { e.textContent = v ? '★' : '☆'; e.setAttribute('aria-label', v ? '最初に開く方です' : '最初に開く方にする'); } }); }
   sh('calf-year-area', on); sh('calf-filter-bar', !on); sh('calf-cand-year-row', !on);
   ['birth-report-alert', 'calf-move-alert', 'calf-kept-summary'].forEach(id => { const e = document.getElementById(id); if (e) e.classList.toggle('cy-hide', on); });   // 生まれ年度ごとでは、らくちく出生報告・離乳の知らせは出さない
   if (!on) return;
@@ -37823,8 +37851,9 @@ function _cyRowHTML(c) {
         <div style="font-size:12px;color:var(--muted);">${E([c.sire && dam ? c.sire + '×' + dam : c.sire || (dam ? '母 ' + dam : ''), et ? 'ET' : 'AI'].filter(Boolean).join('　'))}${st ? `　<span style="color:${st === '死亡' ? '#f87171' : st === '出荷' ? '#93c5fd' : 'var(--muted)'};">${E(st)}</span>` : ''}</div>
         ${flags ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">${flags}</div>` : ''}</div>
       <span style="color:var(--muted);font-size:12px;padding-top:2px;">▾</span></div>
-    <div style="display:none;gap:8px;padding:0 4px 10px 54px;">
+    <div style="display:none;gap:8px;flex-wrap:wrap;padding:0 4px 10px 54px;">
       <button class="btn btn-secondary" style="margin:0;font-size:12px;padding:6px 12px;" onclick="showCalfStory('${E(c.id)}')">📖 ストーリー</button>
+      ${(() => { const d = _damCow(c.damId, c); return d ? `<button class="btn btn-secondary" style="margin:0;font-size:12px;padding:6px 12px;" data-cow="${E(d.id)}" data-calf="${E(c.id)}" onclick="_parGo(this.dataset.cow,this.dataset.calf)">🐄 母牛</button>` : ''; })()}
       ${alive ? `<button class="btn btn-secondary" style="margin:0;font-size:12px;padding:6px 12px;" onclick="if(typeof nuiRecCalf==='function')nuiRecCalf('${E(c.id)}')">＋ 記録</button>` : ''}
       <button class="btn btn-secondary" style="margin:0;font-size:12px;padding:6px 12px;" onclick="openEditCalf('${E(c.id)}')">✏ 直す</button></div>
   </div>`;
@@ -37844,6 +37873,13 @@ function calfYearCsv() {
 }
 // ★ 2026/11/29：まだ農協に出していない証明書の件数（ホームのボタンの右上の数字）
 function _certTodoN() { try { return _certSubOnG() ? (calves || []).filter(_calfSubTodo).length : (calves || []).filter(c => (c.dob || '') >= '2026-10-01' && _cyAlive(c) && _cyCert(c)).length; } catch (e) { return 0; } }   // 証明書を使い始めた 2026/10/1 から後に生まれた子だけ数える
+/* ★ 版0556：子牛・育成・肥育のカードの「母」「ドナー」を押すと、その牛の情報を開く（12/29 本人の依頼）。廃用した牛も開ける。
+   耳標を使い回した別の牛に飛ばないよう、子牛より後に生まれた牛は親とみなさない。いない牛は、ただの文字のまま */
+function _damCow(id, calf) { if (!id) return null; const k = String(id).toLowerCase(), ok = c => String(c.id).toLowerCase() === k && !(c.dob && calf && calf.dob && String(c.dob) >= String(calf.dob)); return cows.find(ok) || (typeof retiredCows !== 'undefined' ? retiredCows.find(ok) : null) || null; }
+function _donorCow(nm, calf) { const n = String(nm || '').trim(); if (!n) return null; const L = [...cows, ...(typeof retiredCows !== 'undefined' ? retiredCows : [])].filter(c => (c.name === n || cowDisplayName(c.id) === n || c.id === n) && !(c.dob && calf && calf.dob && String(c.dob) >= String(calf.dob))), S = [...new Set(L.map(c => c.id))]; return S.length === 1 ? L[0] : null; }
+function _parLink(c, calf, html, st) { if (!c) return html; return `<button type="button" class="par-go" data-cow="${_stEsc(c.id)}" data-calf="${_stEsc(calf.id)}" onclick="event.stopPropagation();event.preventDefault();_parGo(this.dataset.cow,this.dataset.calf)" style="display:inline;max-width:100%;padding:3px 0;margin:0;border:none;background:none;font:inherit;text-align:left;color:var(--text);text-decoration:underline;text-decoration-color:var(--muted);text-underline-offset:3px;cursor:pointer;white-space:normal;overflow-wrap:anywhere;${st || ''}">${html} ›</button>`; }
+function _parGo(cowId, calfId) { const mc = document.getElementById('modal-cow'), from = mc && mc.classList.contains('open') && window._openCalfStoryId === calfId; showCowDetail(cowId); const b = document.getElementById('modal-cow-content'), k = calves.find(c => c.id === calfId); if (!from || !b || !k || window._openCalfStoryId) return;
+  const x = document.createElement('button'); x.type = 'button'; x.className = 'st-act'; x.style.cssText = 'margin:0 0 8px;font-size:13px;padding:8px 12px;'; x.textContent = `‹ 子牛 ${k.earTagId || k.name || ''} にもどる`; x.onclick = () => showCalfStory(calfId); b.prepend(x); }
 function _calfCardHTML(calf) {   /* ★ 12/05：子牛のカード。🌱 育成・🥩 肥育のタブでも同じカードを使う */
   const todayStr = today();
   const breedColor = {黒毛:{bg:'#111827',border:'#374151',color:'#d1d5db'},褐毛:{bg:'#3b0000',border:'#7f1d1d',color:'#fca5a5'},F1:{bg:'#0c1a2e',border:'#1e3a5f',color:'#60a5fa'}};
@@ -37941,7 +37977,7 @@ function _calfCardHTML(calf) {   /* ★ 12/05：子牛のカード。🌱 育成
               ${calf.name ? `<span style="font-size:14px;font-weight:700;color:var(--text);">${calf.name}</span>` : ''}
               ${calf.earTagId ? `<span style="font-family:'JetBrains Mono',monospace;color:var(--accent);font-weight:700;">${calf.earTagId}</span>` : ''}
               ${calf.nationalId ? `<span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted);">${String(calf.nationalId).slice(-5).replace(/(\d{4})(\d)$/, '$1-$2')}</span>` : ''}
-              <span style="font-size:12px;color:var(--muted);">母: <strong style="color:var(--text);">${calf.damId||''}${damName?' '+damName:''}</strong>${(()=>{
+              <span style="font-size:12px;color:var(--muted);">母: ${_parLink(_damCow(calf.damId, calf), calf, `<strong style="color:var(--text);">${calf.damId||''}${damName?' '+damName:''}</strong>`)}${(()=>{
                 const dm = cows.find(c=>c.id===calf.damId);
                 if(!dm || (window.FARM_FEAT && FARM_FEAT.calfFlags)) return '';   // 長島さん：母の状態は子牛カードに出さない（母のカードで見る）
                 const lastAiEt = [...(dm.events||[])].sort((a,b)=>b.date.localeCompare(a.date)).find(e=>['ai_done','et_done'].includes(e.type)&&!e.donorAI);
@@ -37964,7 +38000,7 @@ function _calfCardHTML(calf) {   /* ★ 12/05：子牛のカード。🌱 育成
                 if(openDays!==null && openDays>=45) return ' <span style="color:var(--warn);font-size:10px;">●未受精'+openDays+'日</span>';
                 return '';
               })()}</span>
-              ${isEtCalf && calf.donor ? `<span style="font-size:11px;color:var(--purple);font-weight:700;">ドナー: ${calf.donor}${calf.sire?' × '+calf.sire:''}</span>` : ''}
+              ${isEtCalf && calf.donor ? `<span style="font-size:11px;color:var(--purple);font-weight:700;">ドナー: ${_parLink(_donorCow(calf.donor, calf), calf, calf.donor, 'color:var(--purple);')}${calf.sire?' × '+calf.sire:''}</span>` : ''}
               ${statusBadge}${etBadge}
               ${(() => { const v = calf.genomic ? calfGenomicVerdict(calf) : null; return v ? `<span title="ゲノミック：${v.label}" style="font-size:10px;font-weight:700;color:${v.keep ? '#4ade80' : '#f59e0b'};border:1px solid ${v.keep ? '#4ade80' : '#f59e0b'};padding:0 5px;border-radius:4px;">🧬${v.keep ? '保留向き' : '肥育向き'}</span>` : ''; })()}
               ${_certSubOnG() && calf.status !== 'dead' && (calf.dob || '') >= '2026-10-01' ? (calf.certSubmitted ? `<span title="農協に証明書を提出済み" style="font-size:10px;color:#4ade80;border:1px solid rgba(74,222,128,.5);padding:0 5px;border-radius:4px;">🏛 提出済（${_stEsc(fmtDate(calf.certSubmitted).replace(/^\d{4}\//, ''))}）</span>` : `<span title="農協に証明書をまだ提出していない" style="font-size:10px;color:#fbbf24;border:1px dashed rgba(251,191,36,.6);padding:0 5px;border-radius:4px;">🏛 未提出</span>`) : ''}
@@ -38849,7 +38885,7 @@ function showCalfStory(calfId) {
       <button onclick="openMoveDialog('calf','${esc(calf.id)}')">🏠<span>移動</span></button>
       <button onclick="openVetTab('${esc(calf.earTagId || calf.nationalId || calf.id)}')">💊<span>治療</span></button>
       <button onclick="closeModal('modal-cow');openEditCalfModal('${esc(calf.id)}')">✏<span>情報を直す</span></button>
-      ${calf.damId && cows.some(c => c.id === calf.damId) ? `<button onclick="showCowDetail('${esc(calf.damId)}')">🐄<span>母牛</span></button>` : ''}
+      ${(() => { const d = _damCow(calf.damId, calf), g = isEt ? _donorCow(calf.donor, calf) : null, b = (c, l) => c ? `<button data-cow="${esc(c.id)}" data-calf="${esc(calf.id)}" onclick="_parGo(this.dataset.cow,this.dataset.calf)">🐄<span>${l}</span></button>` : ''; return b(d, '母牛') + b(g, 'ドナー'); })()}
       ${asCow ? `<button onclick="showCowDetail('${esc(asCow.id)}')">➡<span>親牛へ</span></button>` : ''}
     </div>
     ${(() => { try { return calf.earTagId ? _vfTxBannerHTML(calf.earTagId) : ''; } catch (e) { return ''; } })()}
@@ -46974,7 +47010,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120551';
+const APP_BUILD = '2026120558';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
