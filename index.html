@@ -864,7 +864,7 @@ input[type=date]{color-scheme:dark;}   /* ★ 版0427：カレンダーのマー
     <button id="drugexp-btn" class="btn btn-secondary" style="width:100%;margin-bottom:14px;font-size:13px;display:none;" onclick="closeModal('modal-settings');openDrugExport()">💊 薬の一覧を書き出す（農家さん用の薬を決めるため）</button>
     <button class="btn btn-secondary" style="width:100%;margin-bottom:14px;font-size:13px;" onclick="closeModal('modal-settings');openFnStoryImport()">📋 ファームノートのストーリーを貼り付けて取り込む</button>
     <button class="btn btn-secondary only-noetcert" style="width:100%;margin-bottom:14px;font-size:13px;" onclick="closeModal('modal-settings');openEtShareIn()">🧬 獣医さんから渡された移植の記録を取り込む</button>
-    <button class="btn btn-secondary" style="width:100%;margin-bottom:14px;font-size:13px;" onclick="closeModal('modal-settings');openVetRules()">💊 予定をチェックしたら治療の記録にも入れる（設定）</button>
+    <button class="btn btn-secondary" style="width:100%;margin-bottom:14px;font-size:13px;" onclick="closeModal('modal-settings');openVetRules()">💊 使う薬の設定（予定をチェックしたとき・自動の記録）</button>
     <button class="btn btn-secondary" style="width:100%;margin-bottom:14px;font-size:13px;" onclick="closeModal('modal-settings');openCullSettings()">🔻 廃用検討・繁殖障害の基準</button>
     <button class="btn btn-secondary" style="width:100%;margin-bottom:14px;font-size:12px;" onclick="closeModal('modal-settings');pushInsemBookAsTruth()">🔁 授精簿が端末ごとに違うとき：この端末の内容を正しいものにする</button>
 
@@ -1188,10 +1188,10 @@ input[type=date]{color-scheme:dark;}   /* ★ 版0427：カレンダーのマー
 <div class="modal-overlay" id="modal-vetrules">
   <div class="modal">
     <div class="modal-title">
-      <span>💊 予定チェック → 治療の記録に入れる</span>
+      <span>💊 使う薬の設定</span>
       <button class="modal-close" onclick="closeModal('modal-vetrules')">✕</button>
     </div>
-    <div style="font-size:12px;color:var(--muted);line-height:1.7;margin-bottom:10px;">予定（タスク）を済みにしたとき、予定の名前に下の言葉が入っていれば、その薬を治療の記録に入れて在庫も減らします。量は予定の文字に「2ml」などがあればそれを使い、無ければここの量を使います。</div>
+    <div class="vr-lead" style="font-size:12px;color:var(--muted);line-height:1.7;margin-bottom:10px;">予定（タスク）を済みにしたとき、予定の名前に下の言葉が入っていれば、その薬を治療の記録に入れて在庫も減らします。量は予定の文字に「2ml」などがあればそれを使い、無ければここの量を使います。</div>
     <div id="vetrules-body"></div>
   </div>
 </div>
@@ -4961,6 +4961,7 @@ function save() {
   try { closeEndedPregTasks(); } catch (e) { console.error('closeEndedPregTasks', e); }
   try { syncRpInsemTasks(); } catch (e) { console.error('syncRpInsemTasks', e); }
   try { if (typeof stampDoneTasks === 'function') stampDoneTasks(); } catch (e) { console.error('stampDoneTasks', e); }
+  try { if (typeof _arxSoon === 'function') _arxSoon(); } catch (e) { console.error('autoRx', e); }
   try { cows.forEach(normalizePregEvents); } catch (e) { console.error('normalizePregEvents', e); }
   try { syncPregStages(); } catch (e) { console.error('syncPregStages', e); }
   try { if (syncCalfFlagTasks()) save(); } catch (e) { console.error('syncCalfFlagTasks', e); }
@@ -6872,13 +6873,13 @@ function renderPregList() {
         const typeStr2 = isEt2?'🧬ET':'💉AI';
         return `<div style="padding:7px 0;border-bottom:1px solid rgba(255,255,255,.05);">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-size:13px;font-weight:700;">${cow.id} <span style="color:var(--accent);">${name}</span>${twin}${abortionRiskBadge(cow.id, true)}</span>
+            <span style="font-size:13px;font-weight:700;">${cow.id} <span style="color:var(--accent);">${name}</span>${_dueMarksHTML(cow) ? '' : twin}${abortionRiskBadge(cow.id, true)}</span>
             <span style="font-size:12px;color:${daysColor};font-weight:700;">${daysLabel}</span>
           </div>
           <div style="display:flex;justify-content:space-between;align-items:center;margin-top:2px;">
             ${lastAiEt2?`<span style="font-size:11px;color:var(--info);">${typeStr2}${sireStr2?' — '+etDisplayLabel(sireStr2,isEt2):''}</span>`:'<span></span>'}
             <span style="font-size:11px;color:var(--muted);">${fmtDate(cow.dueDate)}</span>
-          </div>
+          </div>${_dueMarksHTML(cow)}
         </div>`;
       }).join('')}
     </div>`;
@@ -12876,10 +12877,101 @@ function vetSuggestRules() {
   _vetRulesSave(); renderVetRules();
   alert(`${added}件のルールを作りました。` + (miss.length ? `\n薬品リストに見つからなかった薬：${miss.join('、')}（必要なら手で追加してください）` : '') + '\n薬と量が合っているか確認してください');
 }
+/* ★ 版0545：お産の欄に出す札（12/29 本人の依頼・小原農場）。
+   ・初産：産次が 0 で、分娩の記録も子牛も無い牛だけ。産次が空の牛は分からないので出さない
+   ・2卵移植：いまの妊娠の授精（陽性になった移植）で入れた胚の数。前の周期の移植は数えない。妊鑑で双子と入れてある牛は「双子」 */
+function _dueMarks(c, ins) {
+  if (!(window.FARM_CFG && FARM_CFG.farmId === 'obara') || !c) return []; const out = [];
+  try { if (c.lactation != null && c.lactation !== '' && +c.lactation === 0 && !c.calvingDate && !(c.events || []).some(e => e && e.type === 'calving') && !calves.some(k => k && k.damId === c.id) && !calvingRecords.some(r => r && r.cowId === c.id)) out.push('初産'); } catch (e) {}
+  try { if (c.twin) out.push('👯 双子'); else if (ins && /^(et_done|estrus_et)$/.test(ins.type)) { const m = insemBookRecords.filter(r => r && r.t === c.id && r.d === ins.date).map(r => r.m || '').join(' '), n = _etEmbryosOf(c.id, ins.date, m).list.length; if (n >= 2) out.push(`👯 双子かも（${n}卵移植）`); } } catch (e) {}
+  return out;
+}
+function _dueInsOf(c) { const I = ['ai_done', 'et_done', 'estrus_ai', 'estrus_et'], ev = (c.events || []).filter(e => e && e.date), pp = ev.filter(x => x.type === 'preg_positive' && x.insemDate).sort((a, b) => b.date.localeCompare(a.date))[0]; return (pp && ev.find(x => I.includes(x.type) && x.date === pp.insemDate)) || ev.filter(x => I.includes(x.type) && (!c.dueDate || x.date <= c.dueDate)).sort((a, b) => b.date.localeCompare(a.date))[0] || null; }
+function _dueMarksHTML(c) { const L = _dueMarks(c, _dueInsOf(c)); return L.map(t => `<span class="due-mk" style="display:inline-block;font-size:12px;font-weight:700;line-height:1.5;color:#e2e8f0;border:1px solid #a78bfa;border-radius:6px;padding:1px 7px;margin:3px 5px 0 0;">${_stEsc(t)}</span>`).join(''); }
+
+/* ★ 版0545：いつもやっている投薬を、押さなくても記録に残す（12/29 本人の依頼・小原農場の診療所だけ）
+   ・cox ：子牛が産室から繁殖舎へ移ったら、コクシックス 15ml（1頭に1回）
+   ・gnrh：AI の授精簿・授精の記録のメモに「GnRH投与」「AI時GnRH」があれば、コンサルタン 2ml（「非投与」は入れない。「2回」は2回分）
+   ・二重にならない仕組み：記録の番号を「牛＋日付」で決めているので、4台で同時に動いても1件にしかならない。
+     手で入れた記録・予定から入れた記録が同じ日にあれば足さない。消した記録は meta/autoRx の印で覚えていて、入れ直さない
+   ・移動の取り消しやメモの書き直しで根拠がなくなったら、その場で動かしている端末だけが記録を外す。量や薬を手で直した記録には触らない
+   ・ARX_FROM より前の移動・授精には入れない */
+const ARX_FROM = '2026-12-29';
+const ARX_DEF = { cox: { t: '子牛を産室から繁殖舎へ戻したとき', re: /コクシックス/, qty: 15 }, gnrh: { t: 'AIのメモに「GnRH」と書いたとき', re: /コンサルタン/, qty: 2 } };
+function _arxOn() { return !!(window.FARM_CFG && FARM_CFG.farmId === 'obara') && _vfClinic(); }
+function _arxSet(k) { const D = _vfData().drugs || {}, m = (((_vfData().meta || {}).autoRxSet) || {})[k] || {}, id = m.drugId && D[m.drugId] ? m.drugId : Object.keys(D).find(i => D[i] && !D[i].archived && ARX_DEF[k].re.test(D[i].name || '')) || ''; return { drugId: id, qty: +m.qty > 0 ? +m.qty : ARX_DEF[k].qty, off: !!m.off }; }
+function _arxKey(x) { return String(x).replace(/[.#$\[\]\/\s]/g, '_'); }
+// メモから GnRH を打ったかどうか。null＝打っていない
+function _arxGn(memo) {
+  const t = String(memo || '').normalize('NFKC').toLowerCase(); let r = null;
+  for (const m of t.matchAll(/gnrh|コンサルタン|コンセラール/g)) {
+    const af = t.slice(m.index + m[0].length), be = t.slice(0, m.index);
+    if (/^[\s:：]*(?:投与|注射|注)?[はをも]?\s*(?:非|未|無|なし|ナシ|せず|しな|打た[ずな]|やめ|中止|不要|予定|×|✕|x(?!\d))/.test(af) || /(?:非|前日|昨日|翌日|翌朝|明日|次の日)[のに]?\s*$/.test(be)) continue;
+    const sg = af.split(/[\/、,。]/)[0], q = sg.match(/^[^0-9]{0,6}(\d+(?:\.\d+)?)\s*(?:ml|cc)/), n = sg.match(/(\d)\s*回/);
+    r = q ? { q: +q[1], sig: q[1] + 'ml' } : { x: n ? Math.max(1, Math.min(3, +n[1])) : 1, sig: n ? n[1] + '回' : '' }; break;
+  }
+  return r;
+}
+// 子牛が産室から繁殖舎へ移った日（最初の1回）。同じ日か次の日に産室へ戻っている移動は、入れまちがいとみなす
+function _arxCalfBack(k) {
+  const dam = cows.find(c => c.id === k.damId) || (typeof retiredCows !== 'undefined' ? retiredCows : []).find(c => c && c.id === k.damId), br = b => /繁殖/.test(b || '') && !_isMaternity(b);
+  const dm = dam ? cowMoves(dam) : [], own = calfMoves(k), L = [];
+  dm.forEach(m => { if (!own.length || m.date < own[0].date) L.push(m); });   // 子牛の記録が始まるまでは、母牛と同じ所にいる
+  const seq = L.filter(m => m.date <= k.dob).slice(-1).concat(L.filter(m => m.date > k.dob), own);
+  for (let i = 1; i < seq.length; i++) { const m = seq[i], nx = seq[i + 1]; if (m.date < k.dob || m.init || !br(m.to) || !_isMaternity(seq[i - 1].to)) continue; if (nx && _isMaternity(nx.to) && diffDays(nx.date, m.date) <= 1) continue; return m.date; }
+  return '';
+}
+function _arxWant() {
+  const W = {}, td = today();
+  calves.forEach(k => { if (!k || !k.id || !k.dob || !k.damId || diffDays(td, k.dob) > 120) return; const d = _arxCalfBack(k); if (!d || d < ARX_FROM || d > td || (k.deathDate && k.deathDate < d)) return; W['cox_' + _arxKey(k.id)] = { k: 'cox', cid: k.earTagId || k.id, ids: [k.id, k.earTagId, k.nationalId].filter(Boolean).map(String), date: d, sig: '' }; });
+  const A = {}, put = (cid, d, memo, don, bk) => { if (!cid || !d || d < ARX_FROM || d > td) return; const o = A[cid + '|' + d] = A[cid + '|' + d] || { cid, d, bk: [], ev: [], don: false }; (bk ? o.bk : o.ev).push(memo || ''); if (don) o.don = true; };
+  (insemBookRecords || []).forEach(r => { if (r && r.t && r.insemType !== 'et') put(r.t, r.d, r.m, r.donorAI, true); });
+  cows.forEach(c => (c.events || []).forEach(e => { if (e && /^(ai_done|estrus_ai)$/.test(e.type)) put(c.id, e.date, e.memo, e.donorAI, false); }));
+  const O = Object.values(A); O.forEach(o => { const M = o.bk.some(x => x.trim()) ? o.bk : o.ev; o.g = M.map(_arxGn).find(Boolean) || null; o.n = o.g && o.g.x > 1 ? o.g.x : 0; });
+  // 連注で、どの日のメモにも「GnRH2回投与」とあるときは、合わせて2回とみなして日で分ける（2日とも2回分にしない）
+  O.forEach(o => { if (!o.n) return; const k = O.filter(p => p.cid === o.cid && p.n === o.n && Math.abs(diffDays(p.d, o.d)) <= 2).length; if (k > 1) o.g = { x: Math.max(1, Math.round(o.n / k)), sig: `${k}日で${o.n}回` }; });
+  O.forEach(o => { if (!cows.some(c => c.id === o.cid)) return; const g = o.g; if (g) W['aig_' + _arxKey(o.cid) + '_' + o.d] = { k: 'gnrh', cid: o.cid, ids: [o.cid], date: o.d, sig: g.sig, g, don: o.don }; });
+  return W;
+}
+let _arxT = null; const _arxSeen = {}, _arxGone = {};
+function _arxSoon(ms) { if (!_arxOn()) return; clearTimeout(_arxT); _arxT = setTimeout(() => { try { _arxRun(); } catch (e) { console.error('autoRx', e); } }, ms || 1200); }
+function _arxRun() {
+  if (!_arxOn() || !window._vetLoaded || !window._fbDb || window._tabStopped || window._fbOnline === false || typeof _firebaseReady === 'undefined' || !_firebaseReady) return 0;
+  if (_vetQueue.length || document.getElementById('modal-vetauto')?.classList.contains('open')) { _arxSoon(3000); return 0; }   // 予定から入れる画面が出ているときは、終わるのを待つ（二重にしない）
+  const V = _vfData(), T = V.treatments || {}, D = V.drugs || {}, MK = (V.meta || {}).autoRx || {}, W = _arxWant(), up = {}, msg = {}; let again = false;
+  const mk = id => { const w = W[id], st = _arxSet(w.k), d = D[st.drugId], q = w.g ? (w.g.q || st.qty * w.g.x) : st.qty, wd = +d.wdMeat || 0, wm = +d.wdMilkH > 0 ? Math.ceil(d.wdMilkH / 24) : +d.wdMilk || 0;
+    const r = { cowId: w.cid, date: w.date, drugs: [{ drugId: st.drugId, qty: q }], wdMeatEnd: wd > 0 ? addDays(w.date, wd) : null, wdMilkEnd: wm > 0 ? addDays(w.date, wm) : null, autoFromTask: true, autoRx: { d: w.date, q, id: st.drugId, sig: w.sig } };
+    if (w.k === 'cox') Object.assign(r, { kubun: '予防的投与', complaint: '産室から戻すときのコクシジウム予防', preventive: true, farmEntry: true, memo: '自動の記録：産室から繁殖舎へ' });
+    else { const q0 = { task: { cowId: w.cid, action: 'AI時GnRH投与', detail: '' }, items: r.drugs }, why = w.don ? null : _vetDisorderFor(q0), code = (farmTargets && farmTargets.vetReproDisease != null) ? farmTargets.vetReproDisease : '062400', dis = why && code ? REPRO_DISEASES.find(x => x[0] === code) : null, kind = w.don ? '採卵' : 'AI';
+      Object.assign(r, { memo: '自動の記録：AI時GnRH投与' + (w.sig ? '（' + w.sig + '）' : ''), autoFromBreeding: true }, dis ? { complaint: '繁殖障害（' + why + '）', diseaseCode: dis[0], diseaseName: dis[1], diseaseLarge: '06', hanshokuType: kind, outcome: '', outcomeDate: '' } : { hanshoku: true, hanshokuType: kind, kofuFarm: '' }); }
+    up['treatments/' + id] = r; up['movements/mov_' + id] = { drugId: st.drugId, type: 'use', qty: -_vtUseQty(d, q), date: w.date, cowId: w.cid, treatId: id, memo: r.memo }; up['meta/autoRx/' + id] = w.date;
+    (msg[d.name + ' ' + q + (d.unit || 'ml')] = msg[d.name + ' ' + q + (d.unit || 'ml')] || []).push(w.cid); };
+  const same = r => { const a = r.autoRx || {}, g = r.drugs || []; return g.length === 1 && g[0].drugId === a.id && +g[0].qty === +a.q; };   // 手で直していない
+  Object.keys(W).forEach(id => { const w = W[id], st = _arxSet(w.k); _arxSeen[id] = w.k; delete _arxGone[id]; if (st.off || !st.drugId) return; const r = T[id];
+    if (r) { if (r.autoRx && same(r) && (r.autoRx.d !== w.date || (w.k === 'gnrh' && (r.autoRx.sig || '') !== w.sig))) mk(id); else if (w.k === 'cox' && r.cowId !== w.cid && w.ids.includes(String(r.cowId))) { up['treatments/' + id + '/cowId'] = w.cid; if ((V.movements || {})['mov_' + id]) up['movements/mov_' + id + '/cowId'] = w.cid; } return; }
+    if (MK[id]) return;   // 1回入れて、本人が消したもの
+    const re = w.k === 'cox' ? /コクシックス|トルトラズリル|バイコックス/ : /コンサルタン|コンセラール|イトレリン|スポルネン|エストマール/;
+    const dup = Object.values(T).some(t => t && t.date && w.ids.includes(String(t.cowId)) && Math.abs(diffDays(t.date, w.date)) <= (w.k === 'cox' ? 7 : 0) && (t.drugs || []).some(g => g && (g.drugId === st.drugId || re.test((D[g.drugId] || {}).name || ''))));
+    if (dup) up['meta/autoRx/' + id] = w.date; else mk(id); });
+  // 根拠がなくなった記録（この画面で、いままであったのに消えたものだけ。2回つづけて確かめてから）
+  Object.keys(_arxSeen).forEach(id => { if (W[id]) return; const r = T[id]; if (_arxSet(_arxSeen[id]).off || (r && !(r.autoRx && same(r)))) { delete _arxSeen[id]; return; } if (!_arxGone[id]) { _arxGone[id] = 1; again = true; return; }
+    if (r) { up['treatments/' + id] = null; Object.entries(V.movements || {}).forEach(([m, x]) => { if (x && x.treatId === id) up['movements/' + m] = null; }); const n = (D[(r.drugs[0] || {}).drugId] || {}).name || ''; try { showToast(`${r.cowId} の ${n} の自動の記録を外しました`); } catch (e) {} }
+    if (MK[id]) up['meta/autoRx/' + id] = null; delete _arxSeen[id]; delete _arxGone[id]; });
+  if (Object.keys(up).length && _vfWrite(up)) { const L = Object.entries(msg).map(([n, c]) => `💊 ${n} を記録しました：${c.join('・')}`); if (L.length) try { showToast(L.join('\n')); } catch (e) {} }
+  if (again) _arxSoon(2500);
+  return Object.keys(up).length;
+}
+function _arxSave(k, f, v) { const c = _arxSet(k); c[f] = v; if (f === 'qty' && !(+v > 0)) { appAlert('量は0より大きい数を入れてください'); renderVetRules(); return; } _vfWrite({ ['meta/autoRxSet/' + k]: { drugId: c.drugId, qty: +c.qty, off: !!c.off } }); renderVetRules(); }
+function _arxHTML() { if (!_arxOn()) return ''; return `<div style="font-size:14px;font-weight:800;margin:2px 0 8px;">自動で残す記録</div>${Object.keys(ARX_DEF).map(k => { const c = _arxSet(k); return `<div data-arx="${k}" style="background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px;${c.off ? 'opacity:.6;' : ''}">
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;"><b style="flex:1;font-size:13.5px;line-height:1.5;">${_stEsc(ARX_DEF[k].t)}</b><button type="button" class="st-act" onclick="_arxSave('${k}','off',${!c.off})">${c.off ? '使う' : '止める'}</button></div>
+    <div style="display:flex;gap:6px;align-items:center;"><select aria-label="使う薬" style="flex:1;min-width:0;font-size:16px;margin:0;" onchange="_arxSave('${k}','drugId',this.value)">${_vetDrugOpts(c.drugId)}</select><input type="number" inputmode="decimal" aria-label="量" step="0.5" min="0" value="${c.qty}" style="width:74px;font-size:16px;margin:0;" onchange="_arxSave('${k}','qty',this.value)"><span style="font-size:13px;color:var(--muted);">${_stEsc(_vetUnit(c.drugId))}</span></div></div>`; }).join('')}
+    <div style="font-size:12px;color:var(--muted);line-height:1.7;margin-bottom:14px;">2026/12/29 からの移動と授精に入ります。「GnRH非投与」と書いたときは入りません。打たなかったときは、その記録を消せば入れ直しません。</div>
+    <div style="font-size:14px;font-weight:800;margin:0 0 4px;">予定をチェックしたときの薬</div><div style="font-size:12px;color:var(--muted);line-height:1.7;margin-bottom:8px;">予定を済みにしたとき、予定の名前に下の言葉が入っていれば、その薬を治療の記録に入れます。量は予定の文字に「2ml」などがあればそれを使い、無ければここの量を使います。</div>`; }
+
 function openVetRules() {
   _vetRulesLoad();
   if (!_vetData) { try { startVetSync(); } catch (e) {} }
-  document.body.appendChild(document.getElementById('modal-vetrules')); openModal('modal-vetrules'); renderVetRules();
+  document.body.appendChild(document.getElementById('modal-vetrules')); openModal('modal-vetrules'); try { document.querySelector('#modal-vetrules .vr-lead').style.display = _arxOn() ? 'none' : ''; } catch (e) {} renderVetRules();
 }
 function _vetDrugOpts(sel) {
   const dr = Object.entries((_vetData && _vetData.drugs) || {}).sort((a, b) => String(a[1].name || '').localeCompare(String(b[1].name || ''), 'ja'));
@@ -12909,7 +13001,7 @@ function renderVetRules() {
         <span style="color:var(--muted);">含まない言葉：</span><input type="text" value="${_stEsc(r.not || '')}" placeholder="任意" onchange="_vetRules[${i}].not=this.value.trim();_vetRulesSave()" style="width:110px;font-size:12px;">
       </div>
     </div>`).join('');
-  box.innerHTML = (rows || '<div style="color:var(--muted);font-size:13px;margin-bottom:8px;">まだルールがありません</div>') + `
+  box.innerHTML = _arxHTML() + (rows || '<div style="color:var(--muted);font-size:13px;margin-bottom:8px;">まだルールがありません</div>') + `
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
       <button type="button" class="btn btn-primary" style="flex:1;" onclick="vetSuggestRules()">✨ よく使うホルモン剤で作る</button>
       <button type="button" class="btn btn-secondary" style="flex:1;" onclick="_vetRules.push({id:'r'+Date.now().toString(36),kw:'',not:'',items:[{drugId:'',qty:1}],auto:false});_vetRulesSave();renderVetRules()">＋ ルールを足す</button>
@@ -12988,7 +13080,8 @@ function stampDoneTasks() {
     }
     if (!t.done || prev.has(t.id) || t.vetTreatIds || t.vetSkip || t.autoClosed || t.pregResult) return;
     if (_vetQueue.some(q => q.task.id === t.id)) return;
-    const items = vetItemsForTask(t);
+    let items = vetItemsForTask(t);
+    try { const ax = _arxOn() && (_vfData().treatments || {})['aig_' + _arxKey(t.cowId) + '_' + _vetDateFor(t)]; if (ax) items = items.filter(i => !(ax.drugs || []).some(g => g.drugId === i.drugId)); } catch (e) {}   // ★ 版0545：AI時のGnRHがもう自動で入っている日は、同じ薬を2回入れない
     if (items.length) _vetQueue.push({ task: t, items });
     else if (!t.vfTxIds && !t.vfSkip && _vfTaskDrugName(t) && !_vfTqQueue.some(q => q.id === t.id)) _vfTqQueue.push(t);
   });
@@ -13186,7 +13279,7 @@ function vetDeleteTreats(ids) {
 // ★ 版0413：画面の下に短い知らせを出す（呼び出しだけあって本体が無く、「○日にまた聞きます」などが出ていなかった）
 function showToast(msg) {
   let el = document.getElementById('app-toast');
-  if (!el) { el = document.createElement('div'); el.id = 'app-toast'; el.setAttribute('role', 'status'); el.style.cssText = 'position:fixed;left:16px;right:16px;margin:0 auto;width:fit-content;max-width:520px;bottom:calc(160px + env(safe-area-inset-bottom));z-index:9500;box-sizing:border-box;background:#1a1f2e;border:1px solid var(--accent);color:#e2e8f0;border-radius:10px;padding:10px 14px;font-size:14px;font-weight:700;line-height:1.5;overflow-wrap:anywhere;pointer-events:none;'; document.body.appendChild(el); }
+  if (!el) { el = document.createElement('div'); el.id = 'app-toast'; el.setAttribute('role', 'status'); el.style.cssText = 'position:fixed;left:16px;right:16px;margin:0 auto;width:fit-content;max-width:520px;bottom:calc(160px + env(safe-area-inset-bottom));z-index:9500;box-sizing:border-box;background:#1a1f2e;border:1px solid var(--accent);color:#e2e8f0;border-radius:10px;padding:10px 14px;font-size:14px;font-weight:700;line-height:1.5;overflow-wrap:anywhere;pointer-events:none;white-space:pre-line;'; document.body.appendChild(el); }
   el.textContent = msg; el.style.display = ''; clearTimeout(el._t); el._t = setTimeout(() => { el.style.display = 'none'; }, 3500);
 }
 function _vetToast(msg, list) {
@@ -13217,6 +13310,7 @@ function startVetSync() {
       const d = snap.val() || {};
       _vetData = { ...d, drugs: d.drugs || {}, treatments: d.treatments || {}, movements: d.movements || {}, meta: d.meta || {}, adhoc: d.adhoc || {} };   // ★ 版0503：往診先の牛（adhoc）を読み落としていて、登録した牛が開き直すと出なくなっていた
       window._vetLoaded = true;
+      try { if (!window._arxFirst) { window._arxFirst = true; _arxSoon(8000); } } catch (e) {}
       try { if (_vfOn()) { _vfApplyFP(); _vfSeedDrugs(); } } catch (e) {}
       // 開いている画面だけ描き直す（データは書き換えない）
       try { if (!window._vtAutoDone) { window._vtAutoDone = true; _vtFixNames(); _vtFixLiter(); _vtAddNew(); _vtAutoOutcome(); } } catch (e) {}
@@ -13910,7 +14004,7 @@ function vtOpenDetail(id) {
   const end = vetMeatEnd(t);
   const kv = (k, v) => v ? `<div style="display:flex;gap:8px;padding:5px 0;border-bottom:1px solid var(--border);font-size:13px;"><span style="flex:0 0 64px;color:var(--muted);">${k}</span><span style="flex:1;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap;">${v}</span></div>` : '';
   const vit = [t.temp ? `T ${E(t.temp)}℃` : '', t.pulse ? `P ${E(t.pulse)}` : '', t.resp ? `R ${E(t.resp)}` : ''].filter(Boolean).join('　');
-  const drugs = (t.drugs || []).map(g => `💊 ${E(dn(g).name || '（削除された薬品）')} ${g.qty ? E(g.qty) + E(_vfGU(g, dn(g))) : ''}${+g.days > 1 ? `（${g.days}日間）` : ''}${g.fromOki ? '（置き薬から）' : ''}${g.reused ? '（再利用品）' : ''}`).join('<br>');
+  const drugs = (t.drugs || []).map(g => `💊 ${E(dn(g).name || '（削除された薬品）')}${_genB(dn(g))} ${g.qty ? E(g.qty) + E(_vfGU(g, dn(g))) : ''}${+g.days > 1 ? `（${g.days}日間）` : ''}${g.fromOki ? '（置き薬から）' : ''}${g.reused ? '（再利用品）' : ''}`).join('<br>');
   const outSel = VT_OUTCOMES.map(([k, l]) => `<option value="${k}" ${String(t.outcome || '') === k || (t.outcome === 'cured' && k === '10') ? 'selected' : ''}>${l}</option>`).join('');
   document.getElementById('vt-modal')?.remove();
   const el = document.createElement('div'); el.id = 'vt-modal'; el.className = 'modal-overlay open'; el.style.zIndex = 2300;
@@ -13919,7 +14013,7 @@ function vtOpenDetail(id) {
     <div style="font-size:13px;color:var(--muted);margin-bottom:6px;">${fmtDate(t.date)}　${E(t.kubun || (t.hanshoku ? '繁殖処置' : '治療'))}${t.worker ? '　作業者 ' + E(t.worker) : ''}</div>
     ${kv('病名', t.diseaseCode ? `${E(t.diseaseCode)}：${E(t.diseaseName || '')}` : t.hanshoku ? `繁殖処置${t.hanshokuType ? '（' + E(t.hanshokuType) + '）' : ''}` : '')}
     ${kv('稟告', E(t.complaint || ''))}${kv('バイタル', vit)}${kv('現症', E(t.findings || ''))}
-    ${kv('薬', drugs)}${(() => { if (!_vfClinic() || t.extFarm || t.vetVisit || !(t.drugs || []).length) return ''; const r = _txYen(t, id); return r.y || r.no.length ? kv('薬代', `${r.L.map(([n, v]) => `${E(n)} ${v.toLocaleString()}円`).join('<br>')}${r.L.length ? '<br>' : ''}${r.y ? `<b>合計 ${r.y.toLocaleString()}円</b>` : ''}${r.no.length ? `${r.y ? '<br>' : ''}<span style="color:var(--muted);">${E(r.no.join('・'))} は値段がないので入っていません</span>` : ''}`) : ''; })()}${kv('休薬', end ? `食肉 ${fmtDate(end)} まで${end >= td ? '（休薬中）' : ''}` : '')}
+    ${kv('薬', drugs)}${(() => { if (!_vfClinic() || t.extFarm || t.vetVisit || !(t.drugs || []).length) return ''; const r = _txYen(t, id); return r.y || r.no.length ? kv('薬代', `${r.L.map(([n, v]) => `${E(n)} ${v.toLocaleString()}円`).join('<br>')}${r.L.length ? '<br>' : ''}${r.y ? `<b>合計 ${r.y.toLocaleString()}円</b>` : ''}${r.no.length ? `${r.y ? '<br>' : ''}<span style="color:var(--muted);">${E(r.no.join('・'))} は値段がないので入っていません</span>` : ''}`) : ''; })()}${kv('休薬', [end ? `食肉 ${fmtDate(end)} まで${end >= td ? '（休薬中）' : ''}` : '', t.extFarm ? (() => { const M = (t.drugs || []).filter(g => +dn(g).wdMilkH > 0).map(g => addDays(t.date, (+g.days || 1) - 1 + Math.ceil(dn(g).wdMilkH / 24))).sort(), e = M[M.length - 1]; return e ? `搾乳 ${fmtDate(e)} まで${e >= td ? '（休薬中）' : ''}` : ''; })() : ''].filter(Boolean).join('<br>'))}
     ${kv('メモ', E(t.memo || ''))}
     ${t.preventive ? '' : `<div style="font-size:12px;color:var(--muted);margin:12px 0 4px;">転帰${t.outcomeAuto ? '（30日たったので自動で治癒にしています）' : ''}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;"><select id="vt-dout" style="flex:1 1 140px;font-size:15px;">${outSel}</select><input id="vt-doutd" type="date" value="${E(t.outcomeDate || td)}" style="flex:1 1 140px;font-size:15px;"><button class="btn btn-primary" style="flex:1 1 100%;" onclick="vtSaveOutcome('${E(id)}')">転帰を保存</button></div>`}
@@ -14383,7 +14477,7 @@ function _vtPrintNenpo(year) {   // 薬品管理ツールの printNenpo をそ�
 }
 function _vtPrintInvSheet() {   // 薬品管理ツールの printInventorySheet を写したもの
   const drugs = _vfData().drugs || {}; const calcStock = _vsStock;
-  const catOrder = ['抗生剤','抗コクシジウム剤','解熱・鎮痛・抗炎症剤','ホルモン剤','ビタミン剤','鉄剤','肝機能改善剤','胃粘膜保護剤','気管支拡張薬','強心・呼吸促進剤','止血剤','鎮痙剤','麻酔薬','点滴','整腸・止瀉剤','皮膚保護剤','尿路結石溶解剤','抗凝固剤','消毒剤','ワクチン','駆虫剤','その他'];
+  const catOrder = ['抗生剤','抗コクシジウム剤','解熱・鎮痛・抗炎症剤','ホルモン剤','ビタミン剤','鉄剤','肝機能改善剤','胃粘膜保護剤','気管支拡張薬','強心・呼吸促進剤','止血剤','鎮痙剤','麻酔薬','点滴','整腸・止瀉剤','皮膚保護剤','尿路結石溶解剤','抗凝固剤','消毒剤','ワクチン','駆虫剤','処置材料','その他'];
   const grouped = {};
   Object.entries(drugs).forEach(([id, d]) => {
     const cat = d.category || 'その他';
@@ -14750,7 +14844,7 @@ const VT_NEW_DRUGS = (() => { const base = { form: 'vial', stockType: 'ml', unit
     excedec: [/エクセーデC/, Object.assign({}, base, { refOnly: true, name: 'エクセーデC', category: '抗生剤', abxSystem: 'セフェム系', volume: 100, route: '皮下', dosePerKg: 0.033, wdMeat: 14, wdMilk: 0, wdMilkH: 0, expiry: '24か月', storage: '密封・室温（開封後は室温で12週間まで）', maker: 'ゾエティス・ジャパン', ingredient: 'セフチオフル 200mg/mL',
       regulation: { geki: false, doku: false, shitei: true, yoshiji: true, kijun: true }, bacteria: 'マンヘミア、パスツレラ、ヒストフィルス、フソバクテリウム、ポルフィロモナス、トゥルエペレラ、大腸菌', indication: '第一次選択薬が無効の場合：牛の細菌性肺炎・趾間フレグモーネ・産褥熱',
       usage: '【概要】エクセネルと同じ成分（セフチオフル）のロングタイプ。1回で約7日効く\n【利点】1回で済むので、毎日つかまえられない牛・打ち忘れが心配な牛に向く。産褥熱の国内試験ではエクセネルを毎日打つのと同等の成績\n【弱点】効き始めはエクセネルより遅め。休薬が14日。エクセネルが効かなかった牛の次の手にはならない（同じ成分）\n【用量】6.6mg/kg（100kgで3.3mL）を耳根部の皮下に1回だけ\n【注意】耳の動脈に入ると突然死のおそれ。針が血管に入っていないことを確かめ、ゆっくり入れる。決められた場所以外に打つと残留の基準を超えるおそれ。使う前に室温に戻してよく振る。ペニシリン系・セフェム系に過敏症のある牛には使わない' })],
-    ceftnafujita: [/セフチオフルナトリウム/, Object.assign({}, base, { refOnly: true, name: 'セフチオフルナトリウム注「フジタ」', category: '抗生剤', abxSystem: 'セフェム系', volume: 0, route: '筋肉', doseMinKg: 0.02, doseMaxKg: 0.04, wdMeat: 7, wdMilk: 0, wdMilkH: 24, expiry: '24か月', storage: '室温', maker: '日本ビルバック（旧フジタ製薬）', ingredient: 'セフチオフルナトリウム（溶解後 50mg/mL）',
+    ceftnafujita: [/セフチオフルナトリウム/, Object.assign({}, base, { refOnly: true, name: 'セフチオフルナトリウム注「フジタ」', category: '抗生剤', abxSystem: 'セフェム系', volume: 0, route: '筋肉', doseMinKg: 0.02, doseMaxKg: 0.04, wdMeat: 7, wdMilk: 0, wdMilkH: 24, expiry: '24か月', storage: '室温', maker: '日本ビルバック（旧 フジタ製薬）', ingredient: 'セフチオフルナトリウム（溶解後 50mg/mL）',
       regulation: { geki: false, doku: false, shitei: true, yoshiji: true, kijun: true }, bacteria: 'マンヘミア、パスツレラ、フソバクテリウム、ポルフィロモナス、アルカノバクテリウム、大腸菌', indication: '第一次選択薬が無効の場合：牛の肺炎・趾間フレグモーネ・産褥熱',
       usage: '【概要】エクセネルと同じ成分の粉の薬。溶かして1日1回打つ\n【利点】効き始めが早い（血中濃度のピークが約1時間）。休薬が最後の注射から7日と短め。途中で薬を変えやすい\n【弱点】溶かす手間と、3〜5日続けて打つ手間がある。溶かした後は長く置けない\n【用量】1〜2mg/kg（100kgで2〜4mL）を1日1回 筋肉内。肺炎3〜5日、趾間フレグモーネ3日、産褥熱5日\n【溶解】50mg/mLになるように注射用水で溶かす（1g→20mL、2g→40mL、4g→80mL）。溶かした後は室温で12時間、冷蔵で7日まで\n【注意】同じ場所に続けて打たない。ほかの薬と混ぜない。ペニシリン系・セフェム系に過敏症のある人・牛は注意\n【在庫】1g〜5gの大きさがあるので、買ったら「薬の情報を直す」で1本の容量（溶かした後のmL）を入れてから入荷を入れる' })],
     advocin: [/アドボシン/, Object.assign({}, base, { refOnly: true, name: 'アドボシン注射液', category: '抗生剤', abxSystem: 'キノロン系', volume: 100, route: '筋肉', doseMinKg: 0.05, doseMaxKg: 0.1, wdMeat: 6, wdMilk: 0, wdMilkH: 48, expiry: '', storage: '密封・室温（開封後は28日以内）', maker: 'ゾエティス・ジャパン', ingredient: 'ダノフロキサシン 25mg/mL',
@@ -14773,7 +14867,83 @@ const VT_NEW_DRUGS = (() => { const base = { form: 'vial', stockType: 'ml', unit
       regulation: { geki: true, doku: false, shitei: true, yoshiji: true, kijun: false }, indication: 'マンヘミア・ヘモリチカ1型菌による肺炎の予防',
       usage: '【概要】肺炎を重くするマンヘミア菌（1型）の不活化ワクチン\n【利点】1回で済む。ウイルスのワクチン（ティーエスブイ3など）では防げない細菌の肺炎に備えられる\n【弱点】マンヘミア1型だけ。パスツレラ・ムルトシダやマイコプラズマには効かない。若い子牛でアナフィラキシーの死亡例が報告されている\n【用量】1か月齢以上に2mLを頸部の皮下に1回\n【注意】2か月齢以下はまれにアナフィラキシー。打ったあと1時間はよく見る。ほかのワクチンと同時に打たず、2〜3週間あける。離乳や移動の前後14日は注意。2〜3日は安静に。溶かしたら速やかに使い切る\n【在庫】5頭分（1本10mL）と10頭分（1本20mL）があるので、買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる' })],
     /* ★ 版0529：thms.jp「M情報 2019.5」の抗生剤の表にあって、まだ登録のなかった薬（12/28 本人の依頼）。数字は動物用医薬品等データベースと説明書で確かめた。
-       表のマイシリンゾル「KS」は今のデータベースに見当たらないので、同じ成分・同じ濃さの「マイシリン・ゾル」にした。マルボシル・ミコチルは同じ成分のマルボロック・チルモベットがあるので足さない */
+       表のマイシリンゾル「KS」は今のデータベースに見当たらないので、同じ成分・同じ濃さの「マイシリン・ゾル」にした。ミコチルは同じ成分のチルモベットがあるので足さない */
+    /* ★ 版0537：マルボシル10%（先発品・50mL）を、マルボロック10%（後発品）とは別の薬として足す（12/28 本人の依頼）。中身は本人が送ってくれた添付文書のとおり。値段は入れない */
+    marbocyl10: [/^マルボシル10%/, Object.assign({}, base, { refOnly: true, name: 'マルボシル10%', category: '抗生剤', abxSystem: 'キノロン系', volume: 50, route: '静脈', dosePerKg: 0.02, wdMeat: 4, wdMilk: 0, wdMilkH: 48, expiry: '', storage: '', maker: '明治アニマルヘルス', ingredient: 'マルボフロキサシン 100mg/mL',
+      regulation: { geki: false, doku: false, shitei: true, yoshiji: true, kijun: true }, bacteria: '細菌性肺炎：パスツレラ・マルトシダ、マンヘミア・ヘモリチカ、マイコプラズマ・ボビス／甚急性及び急性乳房炎：大腸菌、クレブシエラ・ニューモニエ', indication: '第一次選択薬が無効の場合：細菌性肺炎、甚急性及び急性乳房炎',
+      usage: '【概要】マルボフロキサシンの先発品。マルボロック10%（後発品）と同じ成分・同じ濃さで、量も休薬も同じ\n【用量】1日1回 2mg/kg（0.02mL/kg・100kgで2mL）。細菌性肺炎は静脈内か筋肉内に3〜5日、甚急性及び急性乳房炎は静脈内に2〜3日\n【注意】第一次選択薬が無効な症例に限る。3日以内に効き目を確かめ、効かなければ薬を変える。NSAIDsとの併用でまれに痙攣の報告' })],
+    /* ★ 版0538：マルボシルは50mLと100mLで値段がちがうので、容量ごとに別の薬として数える（12/28 本人の訂正） */
+    marbocyl100: [/^マルボシル10%.*100ml/i, Object.assign({}, base, { refOnly: true, name: 'マルボシル10%（100mL）', category: '抗生剤', abxSystem: 'キノロン系', volume: 100, route: '静脈', dosePerKg: 0.02, wdMeat: 4, wdMilk: 0, wdMilkH: 48, expiry: '', storage: '', maker: '明治アニマルヘルス', ingredient: 'マルボフロキサシン 100mg/mL',
+      regulation: { geki: false, doku: false, shitei: true, yoshiji: true, kijun: true }, bacteria: '細菌性肺炎：パスツレラ・マルトシダ、マンヘミア・ヘモリチカ、マイコプラズマ・ボビス／甚急性及び急性乳房炎：大腸菌、クレブシエラ・ニューモニエ', indication: '第一次選択薬が無効の場合：細菌性肺炎、甚急性及び急性乳房炎',
+      usage: '【概要】マルボフロキサシンの先発品。マルボロック10%（後発品）と同じ成分・同じ濃さで、量も休薬も同じ\n【用量】1日1回 2mg/kg（0.02mL/kg・100kgで2mL）。細菌性肺炎は静脈内か筋肉内に3〜5日、甚急性及び急性乳房炎は静脈内に2〜3日\n【注意】第一次選択薬が無効な症例に限る。3日以内に効き目を確かめ、効かなければ薬を変える。NSAIDsとの併用でまれに痙攣の報告' })],
+    /* ★ 版0540：メタカム2%（先発品）。メロキシカム2%（後発品）とは別の薬として足す（12/28 本人の依頼）。中身は動物用医薬品等データベースの記載どおり。50mLと100mLがある */
+    metacam: [/^メタカム2%/, Object.assign({}, base, { refOnly: true, name: 'メタカム2%注射液', category: '解熱・鎮痛・抗炎症剤', antiinfSystem: 'NSAIDs（非ステロイド）', volume: 50, route: '皮下', dosePerKg: 0.025, wdMeat: 18, wdMilk: 0, wdMilkH: 132, expiry: '', storage: '', ingredient: 'メロキシカム 20mg/mL',
+      regulation: { geki: true, doku: false, shitei: true, yoshiji: true, kijun: true }, indication: '牛：急性・亜急性細菌性肺炎に伴う臨床症状の軽減、子牛の感染性の急性下痢症に伴う臨床症状の軽減（補液を要しない程度に限る）、急性乳房炎に伴う臨床症状の軽減',
+      usage: '【概要】メロキシカムの先発品。メロキシカム2%注射液（後発品）と同じ成分・同じ濃さ\n【用量】0.5mg/kg（0.025mL/kg・100kgで2.5mL）を皮下に1回だけ\n【注意】胃腸の出血性の病気、肝臓・心臓・腎臓の障害がある牛には使わない。重度の脱水では腎臓に負担がかかる\n【在庫】50mLと100mLがある。100mLを買ったら「薬の情報を直す」で1本の容量を直してから入荷を入れる' })],
+    /* ★ 版0541：これから使うかもしれない薬とワクチン（12/28 本人の依頼）。農水省の動物用医薬品等データベース・各社の説明書・ワクチンの手引きで確かめたものだけ。はじめは「☆ 普段は扱わない薬」に入る。
+       確かめきれないワクチンの休薬は wdUnknown（説明書で確認）にして、「休薬なし」とは出さない */
+    v_5live: [/牛5種混合生ワクチン/i, Object.assign({}, base, {"refOnly": true, "name": "“京都微研”牛5種混合生ワクチン", "category": "ワクチン", "volume": 0, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "2年3か月", "storage": "冷蔵（2〜10℃）・遮光", "maker": "日本ビルバック（旧 京都微研）", "ingredient": "IBR・BVD・PI3・RS・アデノ7型（弱毒生）", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "IBR・BVD・パラインフルエンザ・RS・アデノ7型の予防", "usage": "【用量】付属の溶解用液で溶かし、2mLを筋肉内に1回\n【注意】BVDの生ワクチンが入っているので、妊娠牛と、3週間以内に種付けする牛には使わない\n【確認】妊娠牛に使えるか・出荷前にあける日数・規制区分は、買ったときに説明書でも確かめる\n【在庫】頭数分の大きさがいくつかあるので、買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "wdUnknown": true})],
+    v_calf6: [/カーフウィン6/i, Object.assign({}, base, {"refOnly": true, "name": "“京都微研”カーフウィン6", "category": "ワクチン", "volume": 0, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "2年3か月", "storage": "冷蔵（2〜10℃）・遮光", "maker": "日本ビルバック（旧 京都微研）", "ingredient": "IBR・BVD・PI3・RS・アデノ7型（生）", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "IBR・BVD・パラインフルエンザ・RS・アデノ7型の予防", "usage": "【用量】付属の溶解用液で溶かし、2mLを筋肉内に1回\n【注意】生ワクチン。妊娠牛と種付けの近い牛には使わない\n【確認】妊娠牛に使えるか・出荷前にあける日数・規制区分は、買ったときに説明書でも確かめる\n【在庫】頭数分の大きさがいくつかあるので、買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "wdUnknown": true})],
+    v_cw6: [/キャトルウィン-?6/i, Object.assign({}, base, {"refOnly": true, "name": "“京都微研”キャトルウィン-6", "category": "ワクチン", "volume": 0, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "3年", "storage": "冷蔵（2〜10℃）・遮光", "maker": "日本ビルバック（旧 京都微研）", "ingredient": "IBR・PI3・RS・アデノ7型（弱毒生）＋BVD（不活化）", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "IBR・BVD・パラインフルエンザ・RS・アデノ7型の予防", "usage": "【用量】生ワクチンを付属の不活化ワクチンで溶かし、2mLを筋肉内に1回。追加は半年〜1年ごとに2mL\n【確認】妊娠牛に使えるか・出荷前にあける日数・規制区分は、買ったときに説明書でも確かめる\n【在庫】頭数分の大きさがいくつかあるので、買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "wdUnknown": true})],
+    v_cw5k: [/キャトルウィン-?5K/i, Object.assign({}, base, {"refOnly": true, "name": "“京都微研”キャトルウィン-5K", "category": "ワクチン", "volume": 20, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "製造後30か月", "storage": "冷蔵（2〜10℃）・遮光", "maker": "日本ビルバック（旧 京都微研）", "ingredient": "IBR・BVD2価・PI3・RS（不活化・アジュバント）", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "IBR・BVD・パラインフルエンザ・RSの予防", "usage": "【用量】2mLを3〜5週間隔で2回、筋肉内。追加は半年〜1年ごとに2mL\n【確認】妊娠牛に使えるか・出荷前にあける日数・規制区分は、買ったときに説明書でも確かめる", "wdUnknown": true})],
+    v_bb5: [/ボビバックB5/i, Object.assign({}, base, {"refOnly": true, "name": "ボビバックB5", "category": "ワクチン", "volume": 0, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "製造後30か月", "storage": "冷蔵（2〜10℃）・遮光", "maker": "共立製薬", "ingredient": "IBR・BVD2価・PI3・RS（不活化・アジュバント）", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "IBR・BVD・パラインフルエンザ・RSの予防", "usage": "【用量】2mLを3〜5週間隔で2回、筋肉内。追加は半年〜1年ごとに2mL\n【確認】妊娠牛に使えるか・出荷前にあける日数・規制区分は、買ったときに説明書でも確かめる\n【在庫】頭数分の大きさがいくつかあるので、買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "wdUnknown": true})],
+    v_sg5: [/ストックガード5/i, Object.assign({}, base, {"refOnly": true, "name": "ストックガード5", "category": "ワクチン", "volume": 20, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "冷蔵（2〜10℃）・遮光", "maker": "ゾエティス・ジャパン", "ingredient": "IBR・BVD（II型を含む）・PI3・RS（不活化）", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "IBR・BVD・パラインフルエンザ・RSの予防", "usage": "【用量】2mLを3〜5週間隔で2回、筋肉内。追加は半年〜1年ごとに2mL（1本20mLで10頭分）\n【確認】妊娠牛に使えるか・出荷前にあける日数・規制区分は、買ったときに説明書でも確かめる", "wdUnknown": true})],
+    v_cl5: [/キャトルウィン-?Cl5/i, Object.assign({}, base, {"refOnly": true, "name": "“京都微研”キャトルウィン-Cl5", "category": "ワクチン", "volume": 20, "route": "筋肉", "wdMeat": 123, "wdMilk": 0, "wdMilkH": 0, "expiry": "製造後1年9か月", "storage": "冷蔵（2〜10℃）・遮光", "maker": "日本ビルバック（旧 京都微研）", "ingredient": "クロストリジウム5種のトキソイド（アジュバント）", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "気腫疽・悪性水腫・クロストリジウム パーフリンゲンスA型菌による壊死性腸炎の予防", "usage": "【用量】3か月齢以上の牛の臀部の筋肉内に2mLを1か月間隔で2回、その後6か月ごと。2回目は1回目とちがう場所に（1本20mLで10頭分）\n【出荷】と畜場に出す前の4か月は使わない（休薬の欄は123日にしてある）\n【注意】交配してすぐの牛、分娩まぎわ・分娩直後の牛は慎重に"})],
+    v_bo2: [/キャトルウィン-?BO2/i, Object.assign({}, base, {"refOnly": true, "name": "“京都微研”キャトルウィン-BO2", "category": "ワクチン", "volume": 0, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "製造後2年3か月", "storage": "冷蔵（2〜10℃）・遮光", "maker": "日本ビルバック（旧 京都微研）", "ingredient": "ボツリヌス菌トキソイド（アジュバント）", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "牛のボツリヌス症の予防", "usage": "【用量】2か月齢以上の牛に1mLを4週間隔で2回、筋肉内\n【注意】妊娠牛には注射しない\n【確認】妊娠牛に使えるか・出荷前にあける日数・規制区分は、買ったときに説明書でも確かめる\n【在庫】頭数分の大きさがいくつかあるので、買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "wdUnknown": true})],
+    v_ab4: [/牛異常産4種混合/i, Object.assign({}, base, {"refOnly": true, "name": "“京都微研”牛異常産4種混合不活化ワクチン", "category": "ワクチン", "volume": 0, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "製造後2年", "storage": "冷蔵（2〜10℃）・遮光", "maker": "日本ビルバック（旧 京都微研）", "ingredient": "アカバネ・チュウザン・アイノ・ピートン（不活化・アジュバント）", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "アカバネ病・チュウザン病・アイノウイルス・ピートンウイルスによる異常産の予防", "usage": "【用量】2mLを約1か月間隔で2回、筋肉内。虫の出る時期の前に終える\n【確認】妊娠牛に使えるか・出荷前にあける日数・規制区分は、買ったときに説明書でも確かめる\n【在庫】頭数分の大きさがいくつかあるので、買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "wdUnknown": true})],
+    v_aca: [/ボビバックACA/i, Object.assign({}, base, {"refOnly": true, "name": "ボビバックACA", "category": "ワクチン", "volume": 0, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "製造後2年6か月", "storage": "冷蔵（2〜10℃）・遮光", "maker": "共立製薬", "ingredient": "アカバネ・チュウザン・アイノ（不活化・アジュバント）", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "アカバネ病・チュウザン病・アイノウイルスによる異常産の予防", "usage": "【用量】3mLを4週間隔で2回、筋肉内（5頭分15mL・10頭分30mL）\n【確認】妊娠牛に使えるか・出荷前にあける日数・規制区分は、買ったときに説明書でも確かめる\n【在庫】頭数分の大きさがいくつかあるので、買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "wdUnknown": true})],
+    v_aka: [/アカバネ病生ワクチン/i, Object.assign({}, base, {"refOnly": true, "name": "アカバネ病生ワクチン“日生研”", "category": "ワクチン", "volume": 0, "route": "皮下", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "製造後2年3か月", "storage": "冷蔵（2〜10℃）・遮光", "maker": "日生研", "ingredient": "アカバネウイルス（弱毒生）", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "アカバネウイルスによる牛の異常産の予防", "usage": "【用量】付属の溶解用液で溶かし、1mLを皮下に1回\n【注意】イバラキ病の生ワクチンなどと一緒に打つと効きが落ちるので、2週間以上あける\n【確認】妊娠牛に使えるか・出荷前にあける日数・規制区分は、買ったときに説明書でも確かめる\n【在庫】頭数分の大きさがいくつかあるので、買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "wdUnknown": true})],
+    v_diar: [/牛下痢5種混合/i, Object.assign({}, base, {"refOnly": true, "name": "“京都微研”牛下痢5種混合不活化ワクチンⅡ", "category": "ワクチン", "volume": 1, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "冷蔵（2〜10℃）・遮光", "maker": "日本ビルバック（旧 京都微研）", "ingredient": "ロタウイルス3価・コロナウイルス・大腸菌K99（不活化・アジュバント）", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "母牛に打ち、初乳で子牛のロタ・コロナ・大腸菌の下痢を予防", "usage": "【用量】妊娠牛に1mLを2回、筋肉内。1回目は分娩予定の約1.5か月前、2回目は約0.5か月前。前の年に打った牛は約0.5か月前に1回だけ\n【大事】子牛に初乳をしっかり飲ませないと効かない\n【確認】妊娠牛に使えるか・出荷前にあける日数・規制区分は、買ったときに説明書でも確かめる", "wdUnknown": true})],
+    v_imo: [/imocolibov|イモコリボブ|牛用大腸菌ワクチン/i, Object.assign({}, base, {"refOnly": true, "name": "牛用大腸菌ワクチン imocolibov（イモコリボブ）", "category": "ワクチン", "volume": 5, "route": "皮下", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "冷蔵（2〜10℃）・遮光", "maker": "科学飼料研究所", "ingredient": "大腸菌 K99・FY・31A・O78（不活化・アジュバント）", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "毒素原性大腸菌による子牛の下痢の予防（母牛に打つ）", "usage": "【用量】母牛に5mLを皮下。分娩予定の1か月前に1回、または2か月前と1か月前の2回。次の年からは1か月前に1回（5mLと50mLがある）\n【大事】子牛に初乳をしっかり飲ませないと効かない\n【確認】妊娠牛に使えるか・出荷前にあける日数・規制区分は、買ったときに説明書でも確かめる", "wdUnknown": true})],
+    v_cb3: [/キャトルバクト3/i, Object.assign({}, base, {"refOnly": true, "name": "“京都微研”キャトルバクト3", "category": "ワクチン", "volume": 20, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "冷蔵（2〜10℃）・遮光", "maker": "日本ビルバック（旧 京都微研）", "ingredient": "ヒストフィルス・ソムニ＋パスツレラ・ムルトシダ＋マンヘミア（不活化・アジュバント）", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "ヒストフィルス・ソムニ感染症、パスツレラとマンヘミアの肺炎の予防", "usage": "【用量】2mLを1か月間隔で2回、筋肉内（1本20mLで10頭分）。打ったあとは激しい運動を避ける\n【確認】妊娠牛に使えるか・出荷前にあける日数・規制区分は、買ったときに説明書でも確かめる", "wdUnknown": true})],
+    v_hemo: [/牛ヘモフィルスワクチン/i, Object.assign({}, base, {"refOnly": true, "name": "“京都微研”牛ヘモフィルスワクチン-C", "category": "ワクチン", "volume": 10, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "冷蔵（2〜10℃）・遮光", "maker": "日本ビルバック（旧 京都微研）", "ingredient": "ヒストフィルス・ソムニ（不活化・アジュバント）", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "ヒストフィルス・ソムニによる伝染性血栓栓塞性髄膜脳炎の予防", "usage": "【用量】臀部の筋肉内に2mLを3〜4週間隔で2回（1本10mLで5頭分）\n【確認】妊娠牛に使えるか・出荷前にあける日数・規制区分は、買ったときに説明書でも確かめる", "wdUnknown": true})],
+    v_rs: [/牛RS生ワクチン/i, Object.assign({}, base, {"refOnly": true, "name": "“京都微研”牛RS生ワクチン", "category": "ワクチン", "volume": 0, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "製造後2年3か月", "storage": "冷蔵（2〜10℃）・遮光", "maker": "日本ビルバック（旧 京都微研）", "ingredient": "RSウイルス（弱毒生）", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "牛RSウイルス感染症の予防", "usage": "【用量】付属の溶解用液で溶かし、1mLを筋肉内に1回\n【確認】妊娠牛に使えるか・出荷前にあける日数・規制区分は、買ったときに説明書でも確かめる\n【在庫】頭数分の大きさがいくつかあるので、買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "wdUnknown": true})],
+    v_sal: [/牛サルモネラ2価/i, Object.assign({}, base, {"refOnly": true, "name": "牛サルモネラ2価ワクチン", "category": "ワクチン", "volume": 0, "route": "皮下", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "2年", "storage": "冷蔵（2〜10℃）・遮光", "maker": "明治アニマルヘルス", "ingredient": "サルモネラ ダブリン・ティフィムリウム（不活化・アジュバント）", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "牛サルモネラ症の発症予防", "usage": "【用量】2mLを2〜3週間隔で2回、皮下。以後は約1年ごとに2mLを1回\n【確認】妊娠牛に使えるか・出荷前にあける日数・規制区分は、買ったときに説明書でも確かめる\n【在庫】頭数分の大きさがいくつかあるので、買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "wdUnknown": true})],
+    v_iba: [/イバラキ病ワクチン|イバラキ病生ワクチン/i, Object.assign({}, base, {"refOnly": true, "name": "イバラキ病ワクチン-KB", "category": "ワクチン", "volume": 0, "route": "皮下", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "製造後2年3か月", "storage": "冷蔵（2〜10℃）・遮光", "maker": "日本ビルバック（旧 京都微研）", "ingredient": "イバラキウイルス（生）", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "イバラキ病の予防", "usage": "【用量】付属の溶解用液で溶かし、1mLを皮下に1回\n【注意】アカバネ病の生ワクチンと一緒に打つと効きが落ちるので、2週間以上あける\n【確認】妊娠牛に使えるか・出荷前にあける日数・規制区分は、買ったときに説明書でも確かめる\n【在庫】頭数分の大きさがいくつかあるので、買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "wdUnknown": true})],
+    v_bef: [/BEF.?IK/i, Object.assign({}, base, {"refOnly": true, "name": "日生研BEF・IK混合不活化ワクチン", "category": "ワクチン", "volume": 20, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "冷蔵（2〜10℃）・遮光", "maker": "日生研", "ingredient": "牛流行熱・イバラキ病（不活化・アジュバント）", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "牛流行熱・イバラキ病の予防", "usage": "【用量】2mLを4週間隔で2回、筋肉内（1本20mLで10頭分）\n【確認】妊娠牛に使えるか・出荷前にあける日数・規制区分は、買ったときに説明書でも確かめる", "wdUnknown": true})],
+    v_start: [/スタートバック/i, Object.assign({}, base, {"refOnly": true, "name": "スタートバック（乳房炎ワクチン）", "category": "ワクチン", "volume": 0, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "製造後24か月", "storage": "冷蔵（2〜10℃）・遮光", "maker": "共立製薬", "ingredient": "黄色ブドウ球菌・大腸菌（不活化）", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "黄色ブドウ球菌・大腸菌群などによる臨床型乳房炎の症状の軽減", "usage": "【用量】妊娠牛の首の筋肉内に2mLを3回（分娩予定の45日前・10日前・予定日の52日後、それぞれ±4日）\n【確認】妊娠牛に使えるか・出荷前にあける日数・規制区分は、買ったときに説明書でも確かめる\n【在庫】頭数分の大きさがいくつかあるので、買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "wdUnknown": true})],
+    m_cez: [/セファゾリン注/i, Object.assign({}, base, {"refOnly": true, "name": "セファゾリン注「KS」", "category": "抗生剤", "abxSystem": "セフェム系", "volume": 0, "route": "静脈", "wdMeat": 3, "wdMilk": 0, "wdMilkH": 36, "expiry": "", "storage": "", "maker": "共立製薬", "ingredient": "セファゾリン（溶解後 約100mg/mL）", "regulation": {"geki": false, "doku": false, "shitei": true, "yoshiji": true, "kijun": true}, "indication": "牛：細菌性肺炎、細菌性下痢症、乳房炎、産褥熱", "usage": "【概要】溶かして使う第1世代のセフェム系\n【利点】休薬が3日と短い\n【弱点】溶かす手間がある\n【用量】5mg/kg（0.05mL/kg・100kgで5mL）を1日1回、静脈か筋肉\n【溶解】注射用水か生理食塩液で約100mg/mLにする\n【名前】リケンベッツファーマに移って「セファゾリン注「リケン」」に変わる予定\n【在庫】買ったら「薬の情報を直す」で溶かした後のmLを入れてから入荷を入れる", "dosePerKg": 0.05})],
+    m_amla: [/アモキシシリンLA/i, Object.assign({}, base, {"refOnly": true, "name": "アモキシシリンLA注", "category": "抗生剤", "abxSystem": "ペニシリン系", "volume": 100, "route": "筋肉", "wdMeat": 35, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "リケンベッツファーマ（販売 共立製薬）", "ingredient": "アモキシシリン 150mg/mL", "regulation": {"geki": false, "doku": false, "shitei": true, "yoshiji": true, "kijun": true}, "indication": "牛（搾乳牛を除く）：パスツレラ肺炎", "usage": "【概要】1回で長く効くペニシリン系\n【弱点】打つ量が多い。マイコプラズマには効かない\n【用量】15mg/kg（0.1mL/kg・100kgで10mL）を筋肉に1回。必要なら48時間後にもう1回（場所を変える）\n【注意】搾乳牛には使えない。1週間を超えて続けない", "dosePerKg": 0.1})],
+    m_mico: [/ミコチル/i, Object.assign({}, base, {"refOnly": true, "name": "ミコチル300注射液", "category": "抗生剤", "abxSystem": "マクロライド系", "volume": 100, "route": "皮下", "wdMeat": 76, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "日本全薬工業", "ingredient": "チルミコシン 300mg/mL", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": true}, "indication": "牛（生後15か月を超えるものを除く）：肺炎", "usage": "【概要】チルミコシンの先発品。チルモベット300と同じ成分・同じ濃さ\n【用量】10mg/kg（約0.033mL/kg・100kgで約3.3mL）を首の皮下に1回だけ\n【危険】人に誤って刺さると命にかかわる（死亡の報告あり）。連続注射器は使わない\n【注意】生後15か月を超えた牛には使えない。皮下以外には打たない\n【在庫】20mLと100mLがある", "dosePerKg": 0.033})],
+    m_tilks: [/チルミコシン注300/i, Object.assign({}, base, {"refOnly": true, "name": "チルミコシン注300「KS」", "category": "抗生剤", "abxSystem": "マクロライド系", "volume": 0, "route": "皮下", "wdMeat": 76, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "共立製薬", "ingredient": "チルミコシン 300mg/mL", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": true}, "indication": "牛（生後15か月を超えるものを除く）：肺炎", "usage": "【概要】ミコチルの後発品\n【用量】10mg/kg（約0.033mL/kg・100kgで約3.3mL）を首の皮下に1回だけ\n【危険】人に誤って刺さると命にかかわる（死亡の報告あり）。連続注射器は使わない\n【注意】生後15か月を超えた牛には使えない。皮下以外には打たない\n【在庫】買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "dosePerKg": 0.033})],
+    m_enro: [/エンロフロックス/i, Object.assign({}, base, {"refOnly": true, "name": "エンロフロックス注10%", "category": "抗生剤", "abxSystem": "キノロン系", "volume": 0, "route": "皮下", "wdMeat": 14, "wdMilk": 0, "wdMilkH": 60, "expiry": "", "storage": "", "maker": "日本ビルバック（旧 フジタ製薬）", "ingredient": "エンロフロキサシン 100mg/mL", "regulation": {"geki": false, "doku": false, "shitei": true, "yoshiji": true, "kijun": true}, "indication": "第一次選択薬が無効の場合：牛の肺炎、大腸菌性下痢症、甚急性・急性乳房炎", "usage": "【概要】バイトリル10%の後発品。静脈で乳房炎にも使える\n【用量】肺炎 2.5〜5mg/kg（100kgで2.5〜5mL）を首の皮下に3〜5日、大腸菌性下痢症 2.5mg/kgを3日、乳房炎 5mg/kgを静脈に2日\n【休薬】皮下は14日・搾乳60時間\n【注意】消炎剤と一緒に使うとまれに痙攣の報告（同じ仲間の薬）\n【在庫】買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "doseMinKg": 0.025, "doseMaxKg": 0.05})],
+    m_xyl: [/セラクタール/i, Object.assign({}, base, {"refOnly": true, "name": "セラクタール2%注射液", "category": "麻酔薬", "abxSystem": "", "volume": 25, "route": "筋肉", "wdMeat": 2, "wdMilk": 0, "wdMilkH": 48, "expiry": "", "storage": "", "maker": "エランコジャパン", "ingredient": "キシラジン 20mg/mL", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": true}, "indication": "牛：検査・処置・手術のときの鎮静、鎮痛、筋弛緩。麻酔の前処置", "usage": "【用量】体重100kgあたり0.25〜1.5mLを筋肉内。検査・小処置 0.25mL（立ったまま）、縫合など 0.5mL（立ったまま）、除角・去勢など 1mL（寝る）、痛みの強い処置・長い手術 1.5mL（寝る）\n【上限】追加するときも合わせて100kgあたり1.5mLまで。場所を変える\n【注意】牛はとても効きやすい。妊娠の終わりの牛には使わない（流産のおそれ）。弱った牛・年とった牛は減らす\n【計算】少しの量で効きが大きく変わる薬なので、体重からの自動計算はしない"})],
+    m_iver: [/イベルメクチン注/i, Object.assign({}, base, {"refOnly": true, "name": "イベルメクチン注「リケン」", "category": "駆虫剤", "abxSystem": "", "volume": 0, "route": "皮下", "wdMeat": 40, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "リケンベッツファーマ", "ingredient": "イベルメクチン 10mg/mL", "regulation": {"geki": false, "doku": false, "shitei": true, "yoshiji": false, "kijun": true}, "indication": "牛（搾乳牛と分娩前28日の乳用牛を除く）：胃や腸の線虫、肺虫、疥癬ダニ", "usage": "【用量】0.02mL/kg（100kgで2mL）を皮下に1回\n【危険】犬では死亡することがある。犬が触れないようにする\n【在庫】買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "dosePerKg": 0.02})],
+    m_ivpo: [/イベルメックPO/i, Object.assign({}, base, {"refOnly": true, "name": "イベルメックPO", "category": "駆虫剤", "abxSystem": "", "volume": 0, "route": "塗布", "wdMeat": 37, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "日本ビルバック（旧 フジタ製薬）", "ingredient": "イベルメクチン（背中に垂らす薬）", "regulation": {"geki": false, "doku": false, "shitei": false, "yoshiji": false, "kijun": true}, "indication": "牛（搾乳牛と分娩前28日の乳用牛を除く）：線虫・ダニなどの駆除", "usage": "【用量】0.1mL/kg（100kgで10mL）を、背すじに沿ってき甲から尾の付け根まで1回垂らす\n【在庫】買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "dosePerKg": 0.1})],
+    m_epri: [/エプリノメクチン/i, Object.assign({}, base, {"refOnly": true, "name": "エプリノメクチン・ドロップオン「KS」", "category": "駆虫剤", "abxSystem": "", "volume": 0, "route": "塗布", "wdMeat": 20, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "共立製薬", "ingredient": "エプリノメクチン 5mg/mL（背中に垂らす薬）", "regulation": {"geki": false, "doku": false, "shitei": false, "yoshiji": false, "kijun": true}, "indication": "牛：胃や腸の線虫、肺虫、ダニ、シラミなどの駆除", "usage": "【利点】休薬が20日で、イベルメクチンの注射（40日）・垂らす薬（37日）より短い\n【用量】0.1mL/kg（100kgで10mL）を、背すじに沿ってき甲から尾の付け根まで1回垂らす。350kg未満は注射筒などで正確に量る\n【搾乳】搾乳の日数は説明書で確かめる\n【在庫】買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "dosePerKg": 0.1})],
+    m_gest: [/ゲストロン/i, Object.assign({}, base, {"refOnly": true, "name": "ゲストロン1500", "category": "ホルモン剤", "abxSystem": "", "volume": 0, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "共立製薬", "ingredient": "hCG 1500単位/管", "regulation": {"geki": false, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "牛（雌）：卵胞のう腫、排卵障害、卵胞発育障害", "usage": "【用量】付属の生理食塩液で溶かし、1500〜10000単位を1日1回、静脈・筋肉・皮下。のう腫の中や卵巣の中に打つときは1500〜3000単位\n【くらべる】ゴナトロピン3000と同じ成分。1本の単位が半分", "form": "ampoule", "stockType": "count", "unit": "A", "perBox": 0})],
+    m_buse: [/イトレリン/i, Object.assign({}, base, {"refOnly": true, "name": "動物用イトレリン注射液", "category": "ホルモン剤", "abxSystem": "", "volume": 10, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "ILS", "ingredient": "ブセレリン（GnRH）4μg/mL", "regulation": {"geki": false, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "牛：卵胞のう腫、卵胞発育障害（卵巣静止）、排卵障害", "usage": "【用量】1頭に2.5〜5mL（ブセレリンとして10〜20μg）を筋肉内\n【くらべる】コンサルタン（フェルチレリン）と同じGnRHの仲間。成分がちがうので、mLの量はちがう"})],
+    m_terp: [/テルペラン/i, Object.assign({}, base, {"refOnly": true, "name": "動物用テルペラン注", "category": "その他", "abxSystem": "", "volume": 10, "route": "静脈", "wdMeat": 1, "wdMilk": 0, "wdMilkH": 48, "expiry": "", "storage": "", "maker": "あすかアニマルヘルス", "ingredient": "メトクロプラミド塩酸塩 5mg/mL", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": false, "kijun": true}, "indication": "牛：単純性消化不良、第一胃食滞、鼓脹症、急性第一胃拡張、胃炎・腸炎などによる食欲不振", "usage": "【用量】0.1〜0.4mg/kg（100kgで2〜8mL）を1日1〜2回、静脈・筋肉・皮下\n【効く】前胃弛緩・第一胃食滞・鼓脹症・胃腸炎などの食欲不振\n【注意】重い急性鼓脹症・創傷性胃炎・腸捻転が疑われるときは、先に適切な処置をする。静脈はゆっくり。まれに流涎・ふるえ（数時間でもどる）", "doseMinKg": 0.02, "doseMaxKg": 0.08})],
+    m_meto: [/メトクロ注10/i, Object.assign({}, base, {"refOnly": true, "name": "動物用メトクロ注10「KS」", "category": "その他", "abxSystem": "", "volume": 100, "route": "静脈", "wdMeat": 1, "wdMilk": 0, "wdMilkH": 48, "expiry": "", "storage": "", "maker": "共立製薬", "ingredient": "メトクロプラミド塩酸塩 10mg/mL", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": false, "kijun": true}, "indication": "牛：前胃弛緩症、第一胃食滞、鼓脹症、急性第一胃拡張症、胃炎・腸炎などによる食欲不振", "usage": "【用量】0.1〜0.4mg/kg（100kgで1〜4mL）を1日1〜2回、静脈・筋肉・皮下\n【くらべる】テルペランの2倍の濃さ。mLは半分\n【効く】前胃弛緩・第一胃食滞・鼓脹症・胃腸炎などの食欲不振\n【注意】重い急性鼓脹症・創傷性胃炎・腸捻転が疑われるときは、先に適切な処置をする。静脈はゆっくり。まれに流涎・ふるえ（数時間でもどる）", "doseMinKg": 0.01, "doseMaxKg": 0.04})],
+    m_besa: [/ベサネコール/i, Object.assign({}, base, {"refOnly": true, "name": "ベサネコール注NZ", "category": "その他", "abxSystem": "", "volume": 0, "route": "皮下", "wdMeat": 10, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "日本全薬工業", "ingredient": "ベタネコール塩化物 2.5mg/mL", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": false, "kijun": false}, "indication": "牛：急性第一胃拡張症、急性・慢性の鼓脹症、前胃アトニー", "usage": "【用量】0.05〜0.2mg/kg（100kgで2〜8mL）を1日1〜2回、皮下\n【搾乳】搾乳の日数は説明書で確かめる\n【在庫】買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "doseMinKg": 0.02, "doseMaxKg": 0.08})],
+    /* ★ 版0542：骨折の処置で使う材料と、局所麻酔・キシラジン（12/28 本人の依頼）。商品名と大きさは各社の資料・販売店の表示、薬は動物用医薬品等データベースと添付文書で確かめた */
+    g_cl3: [/キャストライト.*3号/i, Object.assign({}, base, {"refOnly": true, "name": "キャストライト・α 3号（ギプス 7.5cm×3.6m）", "category": "処置材料", "form": "", "stockType": "count", "unit": "巻", "perBox": 10, "volume": 0, "route": "", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "アルケア", "ingredient": "ガラス繊維＋水で固まる樹脂", "regulation": {}, "indication": "", "usage": "【使い方】ストッキネット→下巻き→ギプスの順に巻く。半分ずつ重ね、蹄は必ず包む\n【厚さの目安】150kg未満の子牛で6〜8層、成牛で12〜16層。後ろ脚は多め\n【期間の目安】子牛4〜6週。育ちが早い・跛行が出たら3週ごとに巻き直す\n【注意】水で固まるので手袋をする。きつく巻きすぎない\n【大きさ】7.5 cm幅は子牛向き。1箱10巻"})],
+    g_cl4: [/キャストライト.*4号/i, Object.assign({}, base, {"refOnly": true, "name": "キャストライト・α 4号（ギプス 10cm×3.6m）", "category": "処置材料", "form": "", "stockType": "count", "unit": "巻", "perBox": 10, "volume": 0, "route": "", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "アルケア", "ingredient": "ガラス繊維＋水で固まる樹脂", "regulation": {}, "indication": "", "usage": "【使い方】ストッキネット→下巻き→ギプスの順に巻く。半分ずつ重ね、蹄は必ず包む\n【厚さの目安】150kg未満の子牛で6〜8層、成牛で12〜16層。後ろ脚は多め\n【期間の目安】子牛4〜6週。育ちが早い・跛行が出たら3週ごとに巻き直す\n【注意】水で固まるので手袋をする。きつく巻きすぎない\n【大きさ】10 cm幅は子牛〜育成向き。1箱10巻"})],
+    g_cl5: [/キャストライト.*5号/i, Object.assign({}, base, {"refOnly": true, "name": "キャストライト・α 5号（ギプス 12.5cm×3.6m）", "category": "処置材料", "form": "", "stockType": "count", "unit": "巻", "perBox": 10, "volume": 0, "route": "", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "アルケア", "ingredient": "ガラス繊維＋水で固まる樹脂", "regulation": {}, "indication": "", "usage": "【使い方】ストッキネット→下巻き→ギプスの順に巻く。半分ずつ重ね、蹄は必ず包む\n【厚さの目安】150kg未満の子牛で6〜8層、成牛で12〜16層。後ろ脚は多め\n【期間の目安】子牛4〜6週。育ちが早い・跛行が出たら3週ごとに巻き直す\n【注意】水で固まるので手袋をする。きつく巻きすぎない\n【大きさ】12.5 cm幅は育成〜成牛向き。1箱10巻"})],
+    g_sc3: [/スコッチキャスト.*7\.6/i, Object.assign({}, base, {"refOnly": true, "name": "スコッチキャスト プラス（ギプス 7.6cm×3.6m）", "category": "処置材料", "form": "", "stockType": "count", "unit": "巻", "perBox": 0, "volume": 0, "route": "", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "ソルベンタム（旧3M）", "ingredient": "ガラス繊維＋水で固まる樹脂", "regulation": {}, "indication": "", "usage": "【使い方】ストッキネット→下巻き→ギプスの順に巻く。半分ずつ重ね、蹄は必ず包む\n【厚さの目安】150kg未満の子牛で6〜8層、成牛で12〜16層。後ろ脚は多め\n【期間の目安】子牛4〜6週。育ちが早い・跛行が出たら3週ごとに巻き直す\n【注意】水で固まるので手袋をする。きつく巻きすぎない\n【大きさ】7.6cm幅は子牛向き\n【まちがえやすい】「ソフト キャスト」は体重のかからない所用なので、牛の脚には使わない"})],
+    g_sc4: [/スコッチキャスト.*10\.1/i, Object.assign({}, base, {"refOnly": true, "name": "スコッチキャスト プラス（ギプス 10.1cm×3.6m）", "category": "処置材料", "form": "", "stockType": "count", "unit": "巻", "perBox": 0, "volume": 0, "route": "", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "ソルベンタム（旧3M）", "ingredient": "ガラス繊維＋水で固まる樹脂", "regulation": {}, "indication": "", "usage": "【使い方】ストッキネット→下巻き→ギプスの順に巻く。半分ずつ重ね、蹄は必ず包む\n【厚さの目安】150kg未満の子牛で6〜8層、成牛で12〜16層。後ろ脚は多め\n【期間の目安】子牛4〜6週。育ちが早い・跛行が出たら3週ごとに巻き直す\n【注意】水で固まるので手袋をする。きつく巻きすぎない\n【大きさ】10.1cm幅は子牛〜育成向き\n【まちがえやすい】「ソフト キャスト」は体重のかからない所用なので、牛の脚には使わない"})],
+    g_sc5: [/スコッチキャスト.*12\.7/i, Object.assign({}, base, {"refOnly": true, "name": "スコッチキャスト プラス（ギプス 12.7cm×3.6m）", "category": "処置材料", "form": "", "stockType": "count", "unit": "巻", "perBox": 0, "volume": 0, "route": "", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "ソルベンタム（旧3M）", "ingredient": "ガラス繊維＋水で固まる樹脂", "regulation": {}, "indication": "", "usage": "【使い方】ストッキネット→下巻き→ギプスの順に巻く。半分ずつ重ね、蹄は必ず包む\n【厚さの目安】150kg未満の子牛で6〜8層、成牛で12〜16層。後ろ脚は多め\n【期間の目安】子牛4〜6週。育ちが早い・跛行が出たら3週ごとに巻き直す\n【注意】水で固まるので手袋をする。きつく巻きすぎない\n【大きさ】12.7cm幅は育成〜成牛向き\n【まちがえやすい】「ソフト キャスト」は体重のかからない所用なので、牛の脚には使わない"})],
+    g_nl: [/ニールキャスト/i, Object.assign({}, base, {"refOnly": true, "name": "ニールキャストF（ギプス）", "category": "処置材料", "form": "", "stockType": "count", "unit": "巻", "perBox": 10, "volume": 0, "route": "", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "日本シグマックス", "ingredient": "ガラス繊維＋水で固まる樹脂", "regulation": {}, "indication": "", "usage": "【使い方】ストッキネット→下巻き→ギプスの順に巻く。半分ずつ重ね、蹄は必ず包む\n【厚さの目安】150kg未満の子牛で6〜8層、成牛で12〜16層。後ろ脚は多め\n【期間の目安】子牛4〜6週。育ちが早い・跛行が出たら3週ごとに巻き直す\n【注意】水で固まるので手袋をする。きつく巻きすぎない\n【大きさ】2号・4号・5号などがある。買った号数を名前に足しておくと、まちがえない。1箱10巻"})],
+    g_or10: [/オルテックス.*10cm/i, Object.assign({}, base, {"refOnly": true, "name": "オルテックス（下巻き 10cm×4.5m）", "category": "処置材料", "form": "", "stockType": "count", "unit": "巻", "perBox": 0, "volume": 0, "route": "", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "アルケア", "ingredient": "ポリエステル・レーヨン", "regulation": {}, "indication": "", "usage": "【使い方】ギプスの下に、半分ずつ重ねて薄く巻く。副蹄・上の端・骨の出た所だけ厚めにする\n【注意】全体を厚く巻くと、つぶれてゆるみ、骨がずれる"})],
+    g_or15: [/オルテックス.*15cm/i, Object.assign({}, base, {"refOnly": true, "name": "オルテックス（下巻き 15cm×4.5m）", "category": "処置材料", "form": "", "stockType": "count", "unit": "巻", "perBox": 12, "volume": 0, "route": "", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "アルケア", "ingredient": "ポリエステル・レーヨン", "regulation": {}, "indication": "", "usage": "【使い方】ギプスの下に、半分ずつ重ねて薄く巻く。副蹄・上の端・骨の出た所だけ厚めにする\n【注意】全体を厚く巻くと、つぶれてゆるみ、骨がずれる\n【入り数】1箱12巻"})],
+    g_bl: [/ブルーラップ/i, Object.assign({}, base, {"refOnly": true, "name": "ブルーラップ（下巻き 10cm×4.5m）", "category": "処置材料", "form": "", "stockType": "count", "unit": "巻", "perBox": 18, "volume": 0, "route": "", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "日本シグマックス", "ingredient": "レーヨン・ポリエステル", "regulation": {}, "indication": "", "usage": "【使い方】ギプスの下に、半分ずつ重ねて薄く巻く。副蹄・上の端・骨の出た所だけ厚めにする\n【注意】全体を厚く巻くと、つぶれてゆるみ、骨がずれる\n【入り数】1箱18巻"})],
+    g_st: [/ストッキネット/i, Object.assign({}, base, {"refOnly": true, "name": "シグマックス ストッキネット 3号（筒の布 7.6cm×23m）", "category": "処置材料", "form": "", "stockType": "count", "unit": "巻", "perBox": 0, "volume": 0, "route": "", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "日本シグマックス", "ingredient": "綿100%", "regulation": {}, "indication": "", "usage": "【使い方】いちばん内側に、しわを作らずにはかせる。上下を長めに切っておき、最後に折り返してギプスのふちを包む\n【ほかの商品】アルケアの「ストッキネット」もある。成牛には太い号数を選ぶ"})],
+    g_tp7: [/テンソプラスト.*7\.5/i, Object.assign({}, base, {"refOnly": true, "name": "テンソプラスト（粘着 7.5cm×4.5m）", "category": "処置材料", "form": "", "stockType": "count", "unit": "巻", "perBox": 0, "volume": 0, "route": "", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "BSN medical", "ingredient": "粘着性の伸縮包帯", "regulation": {}, "indication": "", "usage": "【使い方】伸びて、のりで貼りつく包帯。ギプスの上の端をふさいで敷きわらや水が入るのを防ぐ、ガーゼや副木を押さえる、関節を軽く固定する\n【注意】これだけでは骨折は固定できない。引っぱりすぎると血が止まる"})],
+    g_tp10: [/テンソプラスト.*10cm/i, Object.assign({}, base, {"refOnly": true, "name": "テンソプラスト（粘着 10cm×4.5m）", "category": "処置材料", "form": "", "stockType": "count", "unit": "巻", "perBox": 0, "volume": 0, "route": "", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "BSN medical", "ingredient": "粘着性の伸縮包帯", "regulation": {}, "indication": "", "usage": "【使い方】伸びて、のりで貼りつく包帯。ギプスの上の端をふさいで敷きわらや水が入るのを防ぐ、ガーゼや副木を押さえる、関節を軽く固定する\n【注意】これだけでは骨折は固定できない。引っぱりすぎると血が止まる"})],
+    g_sk7: [/シルキーテックス.*7\.5/i, Object.assign({}, base, {"refOnly": true, "name": "シルキーテックス・H 7号（粘着 7.5cm×5m）", "category": "処置材料", "form": "", "stockType": "count", "unit": "巻", "perBox": 4, "volume": 0, "route": "", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "アルケア", "ingredient": "粘着性の伸縮包帯（高粘着）", "regulation": {}, "indication": "", "usage": "【使い方】伸びて、のりで貼りつく包帯。ギプスの上の端をふさいで敷きわらや水が入るのを防ぐ、ガーゼや副木を押さえる、関節を軽く固定する\n【注意】これだけでは骨折は固定できない。引っぱりすぎると血が止まる\n【入り数】1パック4巻"})],
+    g_sk10: [/シルキーテックス.*10cm/i, Object.assign({}, base, {"refOnly": true, "name": "シルキーテックス・H 10号（粘着 10cm×5m）", "category": "処置材料", "form": "", "stockType": "count", "unit": "巻", "perBox": 3, "volume": 0, "route": "", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "アルケア", "ingredient": "粘着性の伸縮包帯（高粘着）", "regulation": {}, "indication": "", "usage": "【使い方】伸びて、のりで貼りつく包帯。ギプスの上の端をふさいで敷きわらや水が入るのを防ぐ、ガーゼや副木を押さえる、関節を軽く固定する\n【注意】これだけでは骨折は固定できない。引っぱりすぎると血が止まる\n【入り数】1パック3巻"})],
+    g_vw: [/ベトラップ|ヴェトラップ|vetrap/i, Object.assign({}, base, {"refOnly": true, "name": "ベトラップ Vetrap（自着 10cm×4.5m）", "category": "処置材料", "form": "", "stockType": "count", "unit": "巻", "perBox": 0, "volume": 0, "route": "", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "3M", "ingredient": "自分どうしだけでくっつく伸縮包帯", "regulation": {}, "indication": "", "usage": "【使い方】毛にはくっつかず、包帯どうしでくっつく。副木やガーゼの押さえに。はがすとき毛が抜けない\n【注意】これだけでは骨折は固定できない。引っぱりすぎると血が止まる"})],
+    g_sp: [/シーネ/i, Object.assign({}, base, {"refOnly": true, "name": "キャストライト・α シーネ 4号（板 10cm×50cm）", "category": "処置材料", "form": "", "stockType": "count", "unit": "枚", "perBox": 10, "volume": 0, "route": "", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "アルケア", "ingredient": "ガラス繊維4層重ね＋水で固まる樹脂", "regulation": {}, "indication": "", "usage": "【使い方】水で固まる板。ギプスの補強や、ギプスまでのつなぎの副木に\n【注意】これだけで体重を支える固定はできない\n【入り数】1箱10パック。3号（7.5cm×50cm）もある"})],
+    g_cut: [/電動.*ギプスカッター|CB-?06/i, Object.assign({}, base, {"refOnly": true, "name": "電動ギプスカッター CB-06", "category": "処置材料", "form": "", "stockType": "count", "unit": "台", "perBox": 0, "volume": 0, "route": "", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "YDM", "ingredient": "道具", "regulation": {}, "indication": "", "usage": "【使い方】刃が細かくふるえて、固いギプスだけを切る。牛のギプスは層が厚いので電動が向く\n【注意】刃は熱くなる。同じ所に当て続けない。音で驚くので鎮静する"})],
+    g_cutr: [/ギプスカッターR/i, Object.assign({}, base, {"refOnly": true, "name": "ギプスカッターR 270mm（手動）", "category": "処置材料", "form": "", "stockType": "count", "unit": "本", "perBox": 0, "volume": 0, "route": "", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "林刃物", "ingredient": "道具", "regulation": {}, "indication": "", "usage": "【使い方】はさみのように切る。4枚重ねくらいまで\n【注意】牛のギプスは6層以上になるので、これだけでは切れないことが多い。子牛の薄い所や、下巻きを切るとき用"})],
+    m_xyf: [/キシラジン注2%/i, Object.assign({}, base, {"refOnly": true, "name": "キシラジン注2%「フジタ」", "category": "麻酔薬", "volume": 0, "route": "筋肉", "wdMeat": 2, "wdMilk": 0, "wdMilkH": 48, "expiry": "", "storage": "", "maker": "日本ビルバック（旧 フジタ製薬）", "ingredient": "キシラジン 20mg/mL", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": true, "kijun": true}, "indication": "牛：検査・処置・手術のときの鎮静、鎮痛、筋弛緩。麻酔の前処置", "usage": "【概要】セラクタールと同じ成分・同じ濃さ\n【用量】体重100kgあたり0.25〜1.5mLを筋肉内。検査・小処置 0.25mL（立ったまま）、縫合など 0.5mL（立ったまま）、除角・去勢など 1mL（寝る）、痛みの強い処置・長い手術 1.5mL（寝る）\n【上限】追加するときも合わせて100kgあたり1.5mLまで。場所を変える\n【注意】鎮静薬なので、切る処置には局所麻酔も足す。妊娠の終わりの牛には使わない。弱った牛・小さい子牛は減らす\n【在庫】10〜100mLがあるので、買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる"})],
+    m_proc: [/^プロカイン注/i, Object.assign({}, base, {"refOnly": true, "name": "プロカイン注（アドレナリン入り）", "category": "麻酔薬", "volume": 100, "route": "局所", "wdMeat": 4, "wdMilk": 0, "wdMilkH": 24, "expiry": "", "storage": "", "maker": "リケンベッツファーマ", "ingredient": "プロカイン塩酸塩 20mg/mL＋アドレナリン", "regulation": {"geki": true, "doku": false, "shitei": true, "yoshiji": false, "kijun": false}, "indication": "牛・馬・犬・猫：局所麻酔", "usage": "【概要】塩プロ注KSと同じプロカイン2%に、アドレナリンが入ったもの。血管が縮むので、効きが長めで出血が少ない\n【用量】浸潤麻酔は効くだけの量、伝達麻酔 10〜20mL、硬膜外麻酔 10〜15mL\n【休薬】肉4日・乳24時間（塩プロ注KSには休薬の指定がない）\n【注意】ビアブロック（駆血して静脈に入れる方法）には使わない。血管に入れない"})],
+    m_lid2: [/キシロカイン注射液2%/i, Object.assign({}, base, {"refOnly": true, "name": "キシロカイン注射液2%（リドカイン）", "category": "麻酔薬", "volume": 0, "route": "局所", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "サンドファーマ", "ingredient": "リドカイン塩酸塩 20mg/mL", "regulation": {"geki": true, "doku": false, "shitei": false, "yoshiji": false, "kijun": false}, "indication": "人：硬膜外麻酔、伝達麻酔、浸潤麻酔、表面麻酔", "usage": "【人の薬】牛には適用外。使うかどうか、量、休薬は先生の判断\n【くらべる】プロカインより効き始めが早く、長く効く\n【まちがえやすい】名前に「エピレナミン含有」とあるものは、アドレナリン入り。ビアブロックには使わない\n【在庫】買ったら「薬の情報を直す」で1本の容量（mL）を入れてから入荷を入れる", "wdUnknown": true})],
+    m_lid05: [/ポリアンプ0\.5%/i, Object.assign({}, base, {"refOnly": true, "name": "キシロカイン注ポリアンプ0.5%（リドカイン）", "category": "麻酔薬", "volume": 10, "route": "静脈", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "expiry": "", "storage": "", "maker": "サンドファーマ", "ingredient": "リドカイン塩酸塩 5mg/mL", "regulation": {"geki": true, "doku": false, "shitei": false, "yoshiji": false, "kijun": false}, "indication": "人：硬膜外麻酔、伝達麻酔、浸潤麻酔、上肢手術の静脈内区域麻酔", "usage": "【人の薬】牛には適用外。使うかどうか、量、休薬は先生の判断\n【特徴】リドカインのうち、静脈内区域麻酔（ビアブロック）の効能があるのはこれだけ（人の腕の手術）。アドレナリン・防腐剤なし\n【大きさ】5mLと10mLがある\n【注意】駆血を早くゆるめると一気に全身へ回って危ない", "form": "ampoule", "stockType": "count", "unit": "A", "perBox": 0, "wdUnknown": true})],
+    /* ★ 版0543：キシラジンをさます薬（12/28 本人の質問から）。成分量・効能・規制は動物用医薬品等データベースと各社の製品ページ、牛での量は文献 */
+    ati1: [/アンチセダン/i, Object.assign({}, base, {"refOnly": true, "name": "アンチセダン（アチパメゾール）", "category": "麻酔薬", "volume": 10, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "wdUnknown": true, "expiry": "", "storage": "", "maker": "日本全薬工業", "ingredient": "アチパメゾール塩酸塩 5mg/mL", "regulation": {"geki": false, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "犬・猫：メデトミジンの作用からの復帰", "usage": "【概要】キシラジン（セラクタール）の効き目を打ち消して、起こす薬\n【適用外】効能は犬・猫だけ。牛に使うのは適用外で、休薬は先生が決める\n【牛の量（文献）】体重100kgあたり0.8〜2mL（0.04〜0.1mg/kg）。キシラジン0.3mg/kgの子牛で0.04mg/kgの試験、反芻動物で0.08〜0.1mg/kgが有効という報告がある\n【注意】痛み止めの効き目も一緒に切れる。手術のあとは、局所麻酔や消炎剤が効いているうちに使う\n【注意】いったん起きたあと、また眠くなることがある。立ってからも見ておく\n【注意】妊娠した動物では十分に調べられていない"})],
+    ati2: [/アチパメゾール注/i, Object.assign({}, base, {"refOnly": true, "name": "アチパメゾール注「フジタ」", "category": "麻酔薬", "volume": 10, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "wdUnknown": true, "expiry": "", "storage": "", "maker": "日本ビルバック（旧 フジタ製薬）", "ingredient": "アチパメゾール塩酸塩 5mg/mL", "regulation": {"geki": false, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "犬・猫：メデトミジンの作用からの復帰", "usage": "【概要】キシラジン（セラクタール）の効き目を打ち消して、起こす薬\n【適用外】効能は犬・猫だけ。牛に使うのは適用外で、休薬は先生が決める\n【牛の量（文献）】体重100kgあたり0.8〜2mL（0.04〜0.1mg/kg）。キシラジン0.3mg/kgの子牛で0.04mg/kgの試験、反芻動物で0.08〜0.1mg/kgが有効という報告がある\n【注意】痛み止めの効き目も一緒に切れる。手術のあとは、局所麻酔や消炎剤が効いているうちに使う\n【注意】いったん起きたあと、また眠くなることがある。立ってからも見ておく\n【注意】妊娠した動物では十分に調べられていない"})],
+    ati3: [/アチパメ[ 　]*注/i, Object.assign({}, base, {"refOnly": true, "name": "アチパメ注", "category": "麻酔薬", "volume": 10, "route": "筋肉", "wdMeat": 0, "wdMilk": 0, "wdMilkH": 0, "wdUnknown": true, "expiry": "", "storage": "", "maker": "共立製薬", "ingredient": "アチパメゾール塩酸塩 5mg/mL", "regulation": {"geki": false, "doku": false, "shitei": true, "yoshiji": true, "kijun": false}, "indication": "犬・猫：メデトミジンの作用からの復帰", "usage": "【概要】キシラジン（セラクタール）の効き目を打ち消して、起こす薬\n【適用外】効能は犬・猫だけ。牛に使うのは適用外で、休薬は先生が決める\n【牛の量（文献）】体重100kgあたり0.8〜2mL（0.04〜0.1mg/kg）。キシラジン0.3mg/kgの子牛で0.04mg/kgの試験、反芻動物で0.08〜0.1mg/kgが有効という報告がある\n【注意】痛み止めの効き目も一緒に切れる。手術のあとは、局所麻酔や消炎剤が効いているうちに使う\n【注意】いったん起きたあと、また眠くなることがある。立ってからも見ておく\n【注意】妊娠した動物では十分に調べられていない"})],
     ampna: [/アンピシリンナトリウム/, Object.assign({}, base, { refOnly: true, name: '注射用アンピシリンナトリウムNZ', category: '抗生剤', abxSystem: 'ペニシリン系', volume: 0, route: '静脈', doseMinKg: 0.02, doseMaxKg: 0.04, wdMeat: 3, wdMilk: 0, wdMilkH: 72, expiry: '', storage: '', maker: '日本全薬工業', ingredient: 'アンピシリンナトリウム（溶解後 200mg/mL）',
       regulation: { geki: false, doku: false, shitei: true, yoshiji: true, kijun: false }, bacteria: 'ブドウ球菌、レンサ球菌、コリネバクテリウム、大腸菌、サルモネラ、パスツレラ', indication: '牛：肺炎、乳房炎、産褥熱',
       usage: '【概要】溶かして静脈に打つアンピシリン。アンピシリンゾル（筋肉・皮下用）とは別の薬\n【利点】休薬が3日と短い（アンピシリンゾル20%「KS」は49日）\n【弱点】説明書の打ち方は静脈だけ。溶かす手間がある。農家さんの置き薬には向かない\n【用量】肺炎・乳房炎 4〜8mg/kg（100kgで2〜4mL）、産褥熱 6〜8mg/kg（100kgで3〜4mL）を1日1回 静脈内\n【溶解】注射用水か生理食塩液で、1gあたり5mLに溶かす（3g→15mL、5g→25mL）\n【注意】ペニシリン系に過敏症のある牛には使わない\n【在庫】3gと5gがあるので、買ったら「薬の情報を直す」で1本の容量（溶かした後のmL）を入れてから入荷を入れる' })],
@@ -14805,6 +14975,12 @@ function _vtAddNew() {
   if (!_vfClinic() || !window._vetLoaded || window._tabStopped) return; const d = _vfData(), D = d.drugs || {}, done = (d.meta || {}).addDrug || {}, up = {};
   if (!Object.keys(D).length) return; const had = Object.values(D).map(x => _vtNmN(x && x.name));   // 足す前からあった名前で見る
   Object.entries(VT_NEW_DRUGS).forEach(([k, [re, x]]) => { if (done[k]) return; up['meta/addDrug/' + k] = today(); if (!had.some(n => re.test(n)) && !D['drug_' + k]) up['drugs/drug_' + k] = JSON.parse(JSON.stringify(x)); });
+  /* ★ 版0540：動物用医薬品等データベースで劇薬なのに、リストで劇薬になっていなかった2つを1回だけ直す（あとで自分で外したらそのまま） */
+  if (!done.fixGeki1) { up['meta/addDrug/fixGeki1'] = today(); Object.entries(D).forEach(([k, x]) => { if (x && /^(ドラクシンKP|動物用スルピリン注40%)/.test(_vtNmN(x.name)) && !(x.regulation || {}).geki) up['drugs/' + k + '/regulation/geki'] = true; }); }
+  /* ★ 版0541：先に登録したワクチン（ボベラ・ティーエスブイ3・リスポバル）も、出荷前にあける日数を確かめきれていないので「休薬なし」にしない */
+  /* ★ 版0543：こちらで足した薬のうち、メーカーが空・古い社名のものを1回だけ入れる（京都微研とフジタ製薬は令和8年7月1日に日本ビルバックになった）。手で直してあるメーカーには触らない */
+  if (!done.fixMaker1) { up['meta/addDrug/fixMaker1'] = today(); Object.entries(VT_NEW_DRUGS).forEach(([k, [re, x]]) => { const c = D['drug_' + k]; if (c && c.name && x.maker && c.maker !== x.maker && ['', '微生物化学研究所（京都微研）', '日本ビルバック', '日本ビルバック（旧フジタ製薬）', 'フジタ製薬'].includes(c.maker || '')) up['drugs/drug_' + k + '/maker'] = x.maker; }); }
+  if (!done.fixVac1) { up['meta/addDrug/fixVac1'] = today(); Object.entries(D).forEach(([k, x]) => { if (x && x.category === 'ワクチン' && /^(ボベラ|ティーエスブイ3|リスポバル)/.test(_vtNmN(x.name)) && !(+x.wdMeat > 0) && x.wdUnknown == null) up['drugs/' + k + '/wdUnknown'] = true; }); }
   if (Object.keys(up).length) _vfWrite(up);
 }
 function _vtFixLiter() {
@@ -14904,7 +15080,7 @@ function _vtPresetHTML() {
     if (F.vtPxEdit) return head + `<div style="padding:6px 2px;border-bottom:1px solid var(--border);"><div style="font-size:13.5px;overflow-wrap:anywhere;">${E(x.name)}</div><div style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;margin-top:4px;"><button type="button" class="st-act" onclick="vtPxDef(${i})" style="${x.def ? 'border-color:var(--accent);color:var(--accent);font-weight:800;' : ''}">${x.def ? '✓ はじめから入れる' : 'はじめから入れない'}</button><button type="button" class="st-act" onclick="vtPxDel(${i})">外す</button></div></div>`;
     return head + `<div onclick="${id ? `vtPreset(${i})` : ''}" style="display:flex;align-items:center;gap:8px;padding:6px 2px;border-bottom:1px solid var(--border);cursor:${id ? 'pointer' : 'default'};${id ? '' : 'opacity:.5;'}">
       <span style="width:20px;height:20px;flex:0 0 auto;border-radius:${x.pair != null ? '50%' : '5px'};border:2px solid ${on ? 'var(--accent)' : 'var(--border)'};background:${on ? 'var(--accent)' : 'transparent'};color:#000;font-size:12px;font-weight:900;text-align:center;line-height:16px;">${on ? '✓' : ''}</span>
-      <span style="flex:1;min-width:0;font-size:13.5px;overflow-wrap:anywhere;">${E(x.name)}${id ? '' : '<span style="font-size:11px;color:var(--muted);">（薬品に登録がありません）</span>'}${note ? `<br><span style="font-size:11px;color:${day >= 4 && /3日間/.test(x.note || '') ? 'var(--danger)' : 'var(--warn)'};">${E(note)}</span>` : ''}${on && _vfOnset(x.name) ? `<br><span style="font-size:11px;color:var(--info);">${_vfOnset(x.name)}</span>` : ''}</span>
+      <span style="flex:1;min-width:0;font-size:13.5px;overflow-wrap:anywhere;">${E(x.name)}${id ? _genB((_vfData().drugs || {})[id]) : '<span style="font-size:11px;color:var(--muted);">（薬品に登録がありません）</span>'}${note ? `<br><span style="font-size:11px;color:${day >= 4 && /3日間/.test(x.note || '') ? 'var(--danger)' : 'var(--warn)'};">${E(note)}</span>` : ''}${on && _vfOnset(x.name) ? `<br><span style="font-size:11px;color:var(--info);">${_vfOnset(x.name)}</span>` : ''}</span>
       <span style="font-size:12px;color:var(--muted);white-space:nowrap;">${x.noStock ? '塗布' : (auto ? auto.q : +x.qty > 0 ? x.qty : '') + E(un)}${x.days3 ? '×3日' : ''}</span></div>`; };
   const _mk = main => { lastG = null; return P.list.map((x, i) => (_allIn || _isMain(x)) === main ? _row(x, i) : '').join(''); }, _nf = _allIn ? 0 : P.list.filter(x => !_isMain(x)).length, rows = _mk(true) + _vfFold(_nf, _nf ? _mk(false) : '');
   return `<div style="border:1px solid var(--info);border-radius:8px;padding:6px 8px;margin-top:8px;">
@@ -15277,7 +15453,7 @@ function _vfCostHTML(live) {   // live＝量を打っている途中（画面の
   const its = (F.items || []).map((o, i) => { const q = b && b.querySelector(`.vf-qty[data-i="${i}"]`); return { id: o.drugId, q: parseFloat(q ? q.value : o.qty) || 0, n: +o.days || 1 }; }).filter(x => x.id && D[x.id] && x.q > 0); if (!its.length) return '';
   const row = (n, q, v, st) => `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(64px,auto);gap:8px;align-items:baseline;${st || ''}"><span style="overflow-wrap:anywhere;">${n}</span><span style="color:var(--muted);white-space:nowrap;">${q}</span><span style="text-align:right;white-space:nowrap;">${v}</span></div>`;
   const R = its.map(x => { const d = D[x.id], un = _vtBag(d) ? _vfUnit(d) : '', v = Math.round(_txDrugYen(d, _vtUseQty(d, x.q, un) * x.n, F.date || today())), qt = E(`${x.q}${_vtUn(d).replace(/（.*/, '')}${x.n > 1 ? '×' + x.n + '日' : ''}`);
-    if (!v) { no.push(d.name); return row(E(d.name), qt, `<button type="button" class="st-act" onclick="vfCostPrice('${E(x.id)}')">値段を入れる</button>`); } y += v; return row(E(d.name), qt, v.toLocaleString() + '円'); }).join('');
+    if (!v) { no.push(d.name); return row(E(d.name) + _genB(d), qt, `<button type="button" class="st-act" onclick="vfCostPrice('${E(x.id)}')">値段を入れる</button>`); } y += v; return row(E(d.name) + _genB(d), qt, v.toLocaleString() + '円'); }).join('');
   const heads = F.multi && F.multi.length > 1 ? new Set(F.multi.map(x => String(x).split(/\s/)[0])).size : 1, id = String(F.cow || '').split(/\s/)[0]; let past = '';
   if (heads === 1 && id) { const P = Object.entries(V.treatments || {}).filter(([k, t]) => t && k !== F.editId && String(t.cowId) === id && !t.hanshoku && !t.preventive && !t.vetVisit && (t.drugs || []).length).map(([k, t]) => ({ d: _normYMD(t.date), r: _txYen(t, k) }));
     if (P.length) { const py = P.reduce((a, x) => a + x.r.y, 0), pn = [...new Set(P.flatMap(x => x.r.no))], d0 = P.map(x => x.d).sort()[0]; past = `<div style="border-top:1px solid var(--border);margin-top:6px;padding-top:6px;">${row(`この牛の治療ぜんぶ<span style="font-size:12px;color:var(--muted);">（${fmtDateShort(d0)}から・今回を入れて${P.length + 1}回）</span>`, '', (py + y).toLocaleString() + '円')}${pn.length ? `<div style="font-size:12px;color:var(--muted);">前の治療の薬のうち${pn.length}品は、値段がまだないので入っていません</div>` : ''}</div>`; } }
@@ -15285,6 +15461,42 @@ function _vfCostHTML(live) {   // live＝量を打っている途中（画面の
     ${row('合計', '', y || !no.length ? y.toLocaleString() + '円' : '—', 'border-top:1px solid var(--border);margin-top:4px;padding-top:4px;font-weight:800;font-size:15px;')}${heads > 1 ? row(`${heads}頭分`, '', (y * heads).toLocaleString() + '円', 'font-weight:800;') : ''}
     ${no.length ? `<div style="font-size:12px;color:var(--warn);">⚠ ${E(no.join('・'))} の分は入っていません（値段がまだありません）</div>` : ''}${past}</div>`;
 }
+/* ★ 版0536：薬代をくらべる（12/28 本人の依頼）。1回で済む薬と、毎日打つ薬を、同じ体重でならべる。小原家畜診療所の画面だけ。
+   量は薬品リストの「体重1kgあたり」（レスフロールは今までどおり幅のまん中）。幅のある薬は、下限〜上限の金額も小さく出す。押しても治療の記録は変わらない */
+const VF_CMP = { pneu: ['肺炎', ['レスフロール', 'ドラクシンKP', 'ドラクシン', 'フロルガン', 'フォーシル'], ['ニューフロール450注射液', 'マルボシル10%', 'マルボシル10%（100mL）', 'マルボロック10%', 'エクセネルRTU EZ']], geri: ['下痢', [], ['アンピシリンゾル20%「KS」', 'マルボシル10%', 'マルボシル10%（100mL）', 'マルボロック10%', 'OTC注10%']] };
+/* ★ 版0539：消炎剤入りの薬（レスフロール・ドラクシンKP）と公平に比べるため、入っていない薬には消炎剤1回分を足す（マルボの仲間にも。12/28 本人の依頼）。
+   VF_YAKKA＝国の薬価（農水省 薬価基準表・1mLあたり）。自分の仕入れ値がまだない薬だけ「仮」として使う。仕入れ値を入れればそちらになる */
+const VF_CMP_NS = [['メタカム2%注射液', 'メタカム'], ['メロキシカム2%注射液', 'メロキシカム'], ['フルニキシン注5%', 'フルニキシン'], ['フォーベット50注射液', 'フォーベット']], VF_YAKKA = { 'ドラクシンKP': 275, 'メロキシカム2%注射液': 161, 'メタカム2%注射液': 161, 'アンピシリンゾル20%「KS」': 19 };
+function _vfCmpNs(name, wt) { const D = _vfData().drugs || {}, id = Object.keys(D).find(k => D[k] && D[k].name === name && !D[k].hidden), o = VF_CMP_NS.find(x => x[0] === name); if (!id || !o) return null; const d = D[id], q = _vfRound((+d.dosePerKg || 0) * wt); if (!q) return null;
+  const y = Math.round(_txDrugYen(d, q, today())), t = y ? 0 : Math.round((VF_YAKKA[name] || 0) * q); return { id, nm: o[1], q, y: y || t, tmp: !y && !!t, wd: +d.wdMeat || 0 }; }
+function _vfCmpRow(name, wt, days, ns) {
+  const D = _vfData().drugs || {}, id = Object.keys(D).find(k => D[k] && D[k].name === name && !D[k].hidden); if (!id) return null; const d = D[id], P = VF_DRUGS[name] || {}, T = VF_TAG[name] || [];
+  const R0 = +d.doseMinKg > 0 && +d.doseMaxKg > +d.doseMinKg ? [+d.doseMinKg, +d.doseMaxKg] : VT_DOSE_RANGE[name] || null, k = P.mid && R0 ? (R0[0] + R0[1]) / 2 : +d.dosePerKg || P.k || (R0 && R0[0]); if (!k) return null;
+  const own = _txDrugYen(d, 1, today()) > 0, q = _vfRound(k * wt), yen = x => Math.round((own ? _txDrugYen(d, x, today()) : (VF_YAKKA[name] || 0) * x) * days), ha = T.includes('nsaid'), qu = T.includes('quino') || /キノロン/.test(d.abxSystem || '');
+  const add = ns && !ha ? ns : null, y = yen(q), p = add ? add.y : 0, w = +d.wdMeat > 0 ? +d.wdMeat + days - 1 : 0;
+  return { id, name, q, days, y: y ? y + p : 0, y0: y, lo: R0 && y ? yen(_vfRound(R0[0] * wt)) + p : 0, hi: R0 && y ? yen(_vfRound(R0[1] * wt)) + p : 0, wd: Math.max(w, add ? add.wd : 0), ha, qu, add, own, tmp: !!y && (!own || !!(add && add.tmp)), un: !!(add && !add.y) };
+}
+function _vfCmpHTML() {
+  const F = _vfF; if (!F || !_vfClinic()) return ''; const S = window._vfCmpS = window._vfCmpS || { o: false, dz: '', wt: '', days: 3, ns: 'メロキシカム2%注射液' }, E = _stEsc, D = _vfData().drugs || {};
+  const dz = S.dz || (F.dz === 'geri' || /下痢|腸炎/.test((F.what || '') + (F.vtLargeReal || '')) ? 'geri' : 'pneu'), wt = +S.wt || +F.wt || 100, C = VF_CMP[dz];
+  const NL = dz === 'pneu' ? VF_CMP_NS.filter(x => _vfCmpNs(x[0], wt)) : [], nn = NL.some(x => x[0] === S.ns) ? S.ns : S.ns && NL.length ? NL[0][0] : '', ns = nn ? _vfCmpNs(nn, wt) : null, bad = !!(ns && !ns.y), L = C[1].map(n => _vfCmpRow(n, wt, 1, ns)).concat(C[2].map(n => _vfCmpRow(n, wt, S.days, ns))).filter(Boolean), ok = L.filter(x => x.y).sort((a, b) => a.y - b.y), no = L.filter(x => !x.y);
+  const seg = (on, t, js) => `<button type="button" onclick="${js}" style="flex:1;min-width:0;min-height:40px;padding:4px 6px;border-radius:9px;cursor:pointer;font-family:inherit;font-size:13px;border:1.5px solid ${on ? 'var(--text)' : 'var(--border)'};background:var(--bg2);color:${on ? 'var(--text)' : 'var(--muted)'};font-weight:${on ? 800 : 400};">${t}</button>`;
+  const yn = v => v.toLocaleString() + '円';
+  const row = (x, i) => `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:8px 0;border-top:1px solid var(--border);"><div style="min-width:0;"><div style="font-size:14px;font-weight:700;overflow-wrap:anywhere;">${E(_vfDisp(x.name))}${_genB(D[x.id])}${x.add ? `＋${E(x.add.nm)}` : ''}</div>
+      <div style="font-size:12px;color:var(--muted);line-height:1.6;">${x.days > 1 ? `毎日 ${x.q}mL×${x.days}日` : `1回だけ ${x.q}mL`}${x.add ? `＋${E(x.add.nm)} ${x.add.q}mL を1回` : ''}・出荷できるまで${x.wd ? x.wd + '日' : 'の休薬なし'}${x.ha ? '・<b style="color:var(--text);">消炎剤入り</b>' : ''}${x.add && x.qu ? '<br>⚠ 併用注意（まれにけいれん）' : ''}</div></div>
+    <div style="text-align:right;white-space:nowrap;">${x.y ? `<b style="font-size:15px;">${yn(x.y)}</b>${x.un ? '<div style="font-size:11.5px;">＋消炎剤代</div>' : ''}${x.tmp ? `<div style="font-size:11.5px;color:var(--muted);">${x.own ? '消炎剤は仮' : '仮（国の薬価）'}</div>` : ''}${i === 0 && ok.length > 1 && !bad ? '<div style="font-size:11.5px;font-weight:700;">いちばん安い</div>' : ''}${x.hi > x.lo ? `<div style="font-size:11.5px;color:var(--muted);">量の幅で ${x.lo.toLocaleString()}〜${yn(x.hi)}</div>` : ''}${x.own ? '' : `<button type="button" class="st-act" style="margin-top:4px;" onclick="vfCostPrice('${E(x.id)}')">値段を入れる</button>`}` : `<button type="button" class="st-act" onclick="vfCostPrice('${E(x.id)}')">値段を入れる</button>`}</div></div>`;
+  const o1 = ok.find(x => x.days === 1), dd = ok.find(x => x.days > 1); let sum = '';
+  const nm = x => E(_vfDisp(x.name) + (x.add ? '＋' + x.add.nm : ''));
+  if (o1 && dd && !bad) { const df = o1.y - dd.y, n = dd.days - 1; sum = `<div style="border-top:1px solid var(--border);padding-top:8px;font-size:13px;line-height:1.7;">${ns ? '消炎剤までそろえると、' : ''}1回で済む薬でいちばん安いのは${nm(o1)}、毎日打つ薬では${nm(dd)}です。${df > 0 ? `${nm(o1)}のほうが<b>${yn(df)}高く</b>、打つ回数は<b>${n}回少なく</b>なります（減らせる1回あたり ${yn(Math.round(df / n))}）。` : df < 0 ? `${nm(o1)}のほうが<b>${yn(-df)}安く</b>、打つ回数も<b>${n}回少なく</b>なります。` : `薬代は同じで、${nm(o1)}のほうが打つ回数が${n}回少なくなります。`}${o1.tmp || dd.tmp ? '<br><span style="color:var(--warn);">仮の値段で計算した薬があるので、仕入れ値を入れると順番が変わることがあります。</span>' : ''}</div>`; }
+  return `<details${S.o ? ' open' : ''} ontoggle="window._vfCmpS.o=this.open" style="border:1px solid var(--border);border-radius:10px;margin-top:8px;background:var(--bg3);"><summary style="padding:11px 12px;font-size:14px;font-weight:700;cursor:pointer;">💴 薬代をくらべる（1回で済む薬と、毎日打つ薬）</summary><div style="padding:0 12px 12px;">
+    <div style="display:flex;gap:6px;margin-bottom:8px;">${Object.keys(VF_CMP).map(k => seg(k === dz, VF_CMP[k][0], `_vfCmpSet('dz','${k}')`)).join('')}</div>
+    <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap;font-size:13px;"><span>体重</span><input type="number" inputmode="decimal" min="1" step="any" value="${wt}" onchange="_vfCmpSet('wt',this.value)" aria-label="くらべる体重" style="width:80px;font-size:16px;margin:0;">kg</div>
+    <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;font-size:13px;"><span style="flex:0 0 auto;">毎日打つ薬</span>${[3, 4, 5].map(n => seg(S.days === n, n + '日', `_vfCmpSet('days',${n})`)).join('')}</div>
+    ${NL.length ? `<div style="font-size:13px;margin-bottom:4px;">消炎剤が入っていない薬に、1回分を足す</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">${NL.map(x => seg(nn === x[0], x[1], `_vfCmpSet('ns','${x[0]}')`)).join('')}${seg(!nn, '足さない', "_vfCmpSet('ns','')")}</div>${ns && (ns.tmp || bad) ? `<div style="display:flex;gap:8px;align-items:center;font-size:12px;color:var(--warn);line-height:1.6;margin-bottom:8px;"><span style="flex:1;min-width:0;">${bad ? `${E(ns.nm)}の値段がまだないので、合計は出せません` : `${E(ns.nm)}の値段がまだないので、国の薬価（1mL ${VF_YAKKA[nn]}円）で仮に計算しています`}</span><button type="button" class="st-act" style="flex:0 0 auto;" onclick="vfCostPrice('${E(ns.id)}')">値段を入れる</button></div>` : !nn ? '<div style="font-size:12px;color:var(--warn);line-height:1.6;margin-bottom:8px;">消炎剤入りの薬と、入っていない薬がまざった比べ方です</div>' : ''}` : ''}
+    ${ok.map(row).join('')}${sum}${no.map(x => row(x, -1)).join('')}
+    <div style="border-top:1px solid var(--border);margin-top:4px;padding-top:8px;font-size:12px;color:var(--muted);line-height:1.6;">薬代だけの比べ方です。つかまえる手間、治りやすさ、残った薬の無駄は入っていません。「出荷できるまで」は、打ち始めた日から数えた日数です。${dz === 'pneu' ? 'マルボシル・マルボロックとフォーシルは、消炎剤と一緒に使うとまれにけいれんの報告があります。フルニキシンとフォーベットは静脈だけの薬です。' : 'マルボシル・マルボロックは下痢の効能がなく、大腸菌性の下痢が疑われるときだけの薬です。アンピシリンゾルは生後6か月を超えた牛には使えません。'}</div></div></details>`;
+}
+function _vfCmpSet(k, v) { const S = window._vfCmpS; if (!S) return; if (k === 'wt') { const n = parseFloat(v); S.wt = n > 0 && n < 2000 ? n : ''; } else S[k] = v; S.o = true; const e = document.getElementById('vf-cmp'); if (e) e.innerHTML = _vfCmpHTML(); }
 function _vfCostUpd() { const e = document.getElementById('vf-cost'); if (e) try { e.innerHTML = _vfCostHTML(true); } catch (x) { console.error('cost', x); } }
 document.addEventListener('input', ev => { if (ev.target && ev.target.classList && ev.target.classList.contains('vf-qty')) _vfCostUpd(); });
 function vfCostPrice(id) { _vfSnap(); window._vsdAfter = { kind: 'price' }; vsEditDrug(id); setTimeout(() => { const e = document.getElementById('vsd-price'); if (e) { e.scrollIntoView({ block: 'center' }); e.focus(); } }, 80); }
@@ -15313,7 +15525,7 @@ const VF_CAT_ORDER = ['抗生剤', '抗コクシジウム剤', '解熱・鎮痛�
 // ★ 12/02：薬のカードに種類をはっきり出す（色は1色・絵文字と文字で分ける）
 const VF_CAT_BADGE = { '抗生剤': '🦠 抗生剤', '抗コクシジウム剤': '🔬 コクシジウムの薬', '解熱・鎮痛・抗炎症剤': '🌡 解熱・鎮痛・炎症止め', '電解質（水分補給）': '💧 電解質（水分補給）', 'ホルモン剤': '🧪 ホルモン剤', 'ビタミン剤': '🍊 ビタミン剤', '鉄剤': '🧲 鉄剤', '整腸・止瀉剤': '🌿 整腸・下痢止め', '胃粘膜保護剤': '🛡 胃を守る薬', '塗り薬・消毒': '🧴 塗り薬・消毒', 'ワクチン': '💉 ワクチン', '駆虫・寄生虫': '🐛 駆虫薬' };
 // ★ 12/02：抗生剤の効き方のタイプ（ロングタイプ＝1回で長く効かせる薬には書かない）
-const VF_PKPD = { 'マルボシル10%': 'c', 'マルボロック10%': 'c', 'バイトリル10%注射液': 'c', '硫酸カナマイシン注射液250': 'c', 'アンピシリンゾル20%「KS」': 't', '懸濁性プロカインペニシリンG': 't', 'エクセネルRTU EZ': 't', 'OTC注10%': 't', 'ニューフロール450注射液': 't' };
+const VF_PKPD = { 'マルボシル10%': 'c', 'マルボシル10%（100mL）': 'c', 'マルボロック10%': 'c', 'バイトリル10%注射液': 'c', '硫酸カナマイシン注射液250': 'c', 'アンピシリンゾル20%「KS」': 't', '懸濁性プロカインペニシリンG': 't', 'エクセネルRTU EZ': 't', 'OTC注10%': 't', 'ニューフロール450注射液': 't' };
 function _vfPkTag(x) { const k = VF_PKPD[(x && x.name) || '']; if (!k) return ''; const st = 'display:inline-block;font-size:11px;font-weight:800;border:1px dashed var(--text);border-radius:6px;padding:1px 6px;margin:0 6px 2px 0;white-space:nowrap;'; return `<span style="${st}">${k === 'c' ? '濃度依存性' : '時間依存性'}</span>`; }
 function _vfPkHint(x) { const k = VF_PKPD[(x && x.name) || '']; return k === 'c' ? '💡 濃度依存性：量が多いほどよく効くタイプ。幅があるときは中間〜上限で、1日1回しっかり' : k === 't' ? '💡 時間依存性：効いている時間が大事なタイプ。量を増やすより、毎日同じ時間に続ける・打ち忘れない' : ''; }
 // ★ 12/02：「使わない・使えない・打たない」などの大事な注意は、説明文から抜き出して目立たせる
@@ -15329,6 +15541,7 @@ function _vfJoinCats(L) { let prev = null; L.forEach(x => { if (x.c == null) x.c
 function _vfCatBadge(x) { const c = _vfCat(x), t = VF_CAT_BADGE[c]; return t ? `<span style="display:inline-block;font-size:11px;font-weight:800;border:1px solid var(--text);border-radius:6px;padding:1px 6px;margin:0 6px 2px 0;white-space:nowrap;">${t}</span>` : ''; }
 function _vfCat(x) {
   const c = String((x && x.category) || ''), n = String((x && x.name) || '');
+  if (c === '処置材料') return c;
   if (c) { if (/抗生|抗菌|サルファ/.test(c)) return /コクシ/.test(c) ? '抗コクシジウム剤' : '抗生剤'; const hit = VF_CAT_ORDER.find(k => c.includes(k) || k.includes(c)); if (hit) return hit; if (/整腸|止瀉|消化/.test(c)) return '整腸・止瀉剤'; if (/消毒|外用/.test(c)) return '塗り薬・消毒'; return c; }
   if (/エレクトロプラス|電解質/.test(n)) return '電解質（水分補給）';
   const t = _vfTags(n);
@@ -15350,14 +15563,14 @@ function _vfOptsByCat(list, sel, label) {   // list: [[id, drug]]
   return _vfOptsByCat0(list, sel, label) + (window._vfOptsNew && _vfClinic() ? '<option value="__new__">＋ 新しい薬を登録…</option>' : '');
 }
 function _vfOptsByCat0(list, sel, label) {
-  const E = _stEsc, G = {};
+  const E = _stEsc, G = {}, SU = _vfClinic() ? _vsUsed() : null, st = p => SU && _vsStar(p[0], p[1], SU) ? 0 : 1;   // ★ 版0542：診療所は、普段扱う薬（★）を種類の中で先に並べる
   list.forEach(([id, x]) => { const c = _vfCat(x); (G[c] = G[c] || []).push([id, x]); });
   const keys = Object.keys(G).sort((a, b) => { const ia = VF_CAT_ORDER.indexOf(a), ib = VF_CAT_ORDER.indexOf(b); return (ia < 0 ? 98 : ia) - (ib < 0 ? 98 : ib) || a.localeCompare(b, 'ja'); });
   // ★ 版0387：先発品と後発品（フォーベット50注射液・フルニキシン注5% など）は、農家さんの画面では同じ名前で出ていて、どちらを選べばよいかわからなかった。
   //   名前が同じになるときは本当の薬品名で出す。小原家畜診療所（在庫を数える）はいつも本当の薬品名
   const dispN = {}; list.forEach(([, x]) => { const n = _vfDisp(x.name); dispN[n] = (dispN[n] || 0) + 1; });
-  const lab = x => { const n = _vfClinic() || dispN[_vfDisp(x.name)] > 1 ? x.name : _vfDisp(x.name); return n; };   /* 系統は、選んだ薬の上の見出しに出す（ここに付けると長くなって見切れる） */
-  return `<option value="">${E(label || '薬品を選ぶ')}</option>` + keys.map(k => `<optgroup label="${E(k)}">${G[k].sort((a, b) => String(a[1].name).localeCompare(String(b[1].name), 'ja')).map(([id, x]) => `<option value="${E(id)}"${id === sel ? ' selected' : ''}>${E(lab(x))}（${E(x.unit || 'ml')}）</option>`).join('')}</optgroup>`).join('');
+  const lab = x => { const n = _vfClinic() || dispN[_vfDisp(x.name)] > 1 ? x.name : _vfDisp(x.name); return n + (_vfClinic() ? _szT(x) + (_vfGen(x) ? '【後発】' : '') + ((x.regulation || {}).geki ? '【劇】' : '') : ''); };   /* 系統は、選んだ薬の上の見出しに出す（ここに付けると長くなって見切れる） */
+  return `<option value="">${E(label || '薬品を選ぶ')}</option>` + keys.map(k => `<optgroup label="${E(k)}">${G[k].sort((a, b) => st(a) - st(b) || String(a[1].name).localeCompare(String(b[1].name), 'ja')).map(([id, x]) => `<option value="${E(id)}"${id === sel ? ' selected' : ''}>${SU && !st([id, x]) ? '★ ' : ''}${E(lab(x))}（${E(x.unit || 'ml')}）</option>`).join('')}</optgroup>`).join('');
 }
 function vfVet() { _vfSnap(); _vfF.vet = !_vfF.vet; if (_vfF.vet) _vfF.items = (_vfF.items || []).filter(x => x.man && x.drugId); else { _vfF.items = (_vfF.items || []).filter(x => !x.vet); _vfF.sel = {}; _vfBuild(); } renderFarmVet(); }
 // ★ 2026/12/02：獣医さんを呼んで治療してもらったときも、記録（ストーリー）に残す
@@ -15368,11 +15581,11 @@ function _vfDsHTML(tg, ph) { return `<div><input id="vf-ds-${tg}" placeholder="$
 function vfDsFind(tg, q) {
   const box = document.getElementById('vf-dsr-' + tg); if (!box) return; const n = _vfNormQ(q), E = _stEsc; if (!n) { box.innerHTML = ''; return; }
   const D = _vfData().drugs || {}, seen = new Set();
-  const hit = Object.entries(D).filter(([, x]) => x && x.name && !x.hidden).filter(([, x]) => [x.name, _vfDisp(x.name), (VF_DRUGS[x.name] || {}).al || '', (VF_DRUGS[x.name] || {}).ds || ''].some(k => _vfNormQ(k).includes(n)))
+  const hit = Object.entries(D).filter(([, x]) => x && x.name && !x.hidden).filter(([, x]) => [x.name, _vfDisp(x.name), (VF_DRUGS[x.name] || {}).al || '', (VF_DRUGS[x.name] || {}).ds || ''].some(k => _vfNormQ(k).includes(n)) || (_vfClinic() && _vsHit(x, n)))
     .sort((a, b) => (_vfNormQ(a[1].name).startsWith(n) ? 0 : 1) - (_vfNormQ(b[1].name).startsWith(n) ? 0 : 1) || a[1].name.localeCompare(b[1].name, 'ja'))
-    .filter(([, x]) => { const e = _vfEqOf(x.name), k = e ? e.show : x.name; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 8);
+    .filter(([, x]) => { const e = _vfEqOf(x.name), k = e && !_vfClinic() ? e.show : x.name; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 8);
   const exact = Object.values(D).some(x => x && _vfNormQ(x.name) === n);
-  box.innerHTML = `<div style="border:1px solid var(--border);border-radius:8px;margin-top:4px;overflow:hidden;">${hit.map(([id, x]) => `<button type="button" onclick="vfDsPick('${tg}','${E(id)}')" style="display:block;width:100%;text-align:left;padding:9px 10px;border:none;border-bottom:1px solid var(--border);background:var(--bg2);color:var(--text);font-size:14px;cursor:pointer;">${E(_vfDisp(x.name))} <span style="font-size:11px;color:var(--muted);">${E(x.unit || '')}・休薬${x.wdUnknown ? '？' : (+x.wdMeat || 0) + '日'}</span></button>`).join('')}
+  box.innerHTML = `<div style="border:1px solid var(--border);border-radius:8px;margin-top:4px;overflow:hidden;">${hit.map(([id, x]) => `<button type="button" onclick="vfDsPick('${tg}','${E(id)}')" style="display:block;width:100%;text-align:left;padding:9px 10px;border:none;border-bottom:1px solid var(--border);background:var(--bg2);color:var(--text);font-size:14px;cursor:pointer;">${E(_vfDisp(x.name))}${_genB(x)} <span style="font-size:11px;color:var(--muted);">${E(x.unit || '')}・休薬${x.wdUnknown ? '？' : (+x.wdMeat || 0) + '日'}</span></button>`).join('')}
     ${exact ? '' : `<div style="padding:8px 10px;background:var(--bg3);font-size:12px;">${hit.length ? 'この中にないときは、' : '見つかりません。'}「<b>${E(String(q).trim())}</b>」を新しい薬として登録して使う
       <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px;">単位<select id="vf-dsu-${tg}" style="font-size:15px;width:auto;"><option>ml</option><option>本</option><option>g</option><option>包</option><option>袋</option><option>錠</option><option>個</option></select>休薬（食肉）<input id="vf-dsw-${tg}" type="number" inputmode="numeric" placeholder="日数" style="width:70px;font-size:15px;">日<button type="button" class="st-act" onclick="vfDsNew('${tg}')">登録して使う</button></div>
       <div style="font-size:10px;color:var(--muted);margin-top:3px;">休薬日数がわからなければ空のままでよい（あとで薬品のリストで直せます）。</div></div>`}</div>`;
@@ -15926,10 +16139,10 @@ function _vfGroups(z, F, raw) {
 const VF_TAG = {
   'フロルガン': ['ffc'], 'ニューフロール450注射液': ['ffc'], 'レスフロール': ['ffc', 'nsaid'],
   'ドラクシン': ['macro'], 'ドラクシンKP': ['macro', 'nsaid'], 'チルモベット300注': ['macro'],
-  'マルボロック10%': ['quino'], 'メロキシカム2%注射液': ['nsaid'], 'ネオアス注射液': ['nsaid'], '水溶性デキサ注「KS」': ['steroid'],
+  'マルボロック10%': ['quino'], 'メロキシカム2%注射液': ['nsaid'], 'メタカム2%注射液': ['nsaid'], 'ネオアス注射液': ['nsaid'], '水溶性デキサ注「KS」': ['steroid'],
   'アンピシリンゾル20%「KS」': ['pen'], '懸濁性プロカインペニシリンG': ['pen'], '結晶ペニシリンG': ['pen'], 'OTC注10%': ['tetra'], '動物用CTC10%散KS': ['tetra'],
   'エクセネルRTU EZ': ['ceph'], '硫酸カナマイシン注射液250': ['amino'], 'ダイメトン': ['sulfa'], '牛用コクシックス': ['toltra'], 'エクテシン': ['cocci'], 'バイトリル10%注射液': ['quino'],
-  'フロロコール200注射液': ['ffc'], 'エクセネル注': ['ceph'], 'セフチオフルナトリウム注「フジタ」': ['ceph'], 'エクセーデC': ['ceph'], 'マイシリン・ゾル': ['pen'], 'バイトリル ワンショット注射液': ['quino'], 'アドボシン注射液': ['quino'], 'テラマイシン・LA注射液': ['tetra'], '動物用タイラン200注射液': ['macro'], '牛用ザクトラン注': ['macro'], '注射用アンピシリンナトリウムNZ': ['pen'], 'マルボシル10%': ['quino'], 'フォーベット50注射液': ['nsaid'], 'フルニキシン注5%': ['nsaid'], '動物用スルピリン注40%「KS」': ['nsaid'],
+  'フロロコール200注射液': ['ffc'], 'エクセネル注': ['ceph'], 'セフチオフルナトリウム注「フジタ」': ['ceph'], 'エクセーデC': ['ceph'], 'マイシリン・ゾル': ['pen'], 'バイトリル ワンショット注射液': ['quino'], 'アドボシン注射液': ['quino'], 'テラマイシン・LA注射液': ['tetra'], '動物用タイラン200注射液': ['macro'], '牛用ザクトラン注': ['macro'], '注射用アンピシリンナトリウムNZ': ['pen'], 'マルボシル10%': ['quino'], 'マルボシル10%（100mL）': ['quino'], 'エンロフロックス注10%': ['quino'], 'セファゾリン注「KS」': ['ceph'], 'アモキシシリンLA注': ['pen'], 'ミコチル300注射液': ['macro'], 'チルミコシン注300「KS」': ['macro'], 'フォーベット50注射液': ['nsaid'], 'フルニキシン注5%': ['nsaid'], '動物用スルピリン注40%「KS」': ['nsaid'],
 };
 const VF_TAGN = { ffc: 'フロルフェニコール', macro: 'マクロライドの仲間の抗生剤', pen: 'ペニシリンの仲間', tetra: 'テトラサイクリンの仲間', ceph: 'セフェムの仲間', quino: 'キノロンの仲間', nsaid: '消炎鎮痛剤（NSAID）' };
 // ★ 2026/12/01：鉄剤（分類が「鉄剤」か、名前に鉄・デキストラン・フェジン）。OTC（テトラサイクリンの仲間）と一緒に使わない
@@ -15946,12 +16159,22 @@ function _vfRecentIron() {   // この牛（子牛）に、ここ数日で鉄剤
 // ★ 2026/12/01：成分が同じ薬（先発品と後発品）は「＝」で並べて1つの名前で出す
 const VF_EQ = [
   { show: 'レスチオン＝レバチオニン', names: ['レスチオン', 'レバチオニン', 'レスチオン注', 'レバチオニン注'] },
-  { show: 'マルボシル＝マルボロック（後発品）', names: ['マルボシル10%', 'マルボロック10%'] },
+  { show: 'マルボシル＝マルボロック（後発品）', names: ['マルボシル10%', 'マルボロック10%', 'マルボシル10%（100mL）'] },
   { show: 'メタカム＝メロキシカム2%注射液（後発品）', names: ['メタカム2%注射液', 'メロキシカム2%注射液'] },
   { show: 'フォーベット＝フルニキシン注5%（後発品）', names: ['フォーベット50注射液', 'フルニキシン注5%'] },
 ];
+/* ★ 版0537：後発品（ジェネリック）には、小原家畜診療所の画面で青い「後」の印を付ける（12/28 本人の依頼）。先発品が先にある同じ成分の薬だけ。「薬の情報を直す」のチェックで付け外しでき、そちらが優先 */
+const VF_GEN = ['マルボロック10%', 'メロキシカム2%注射液', 'フルニキシン注5%', 'チルモベット300注', '牛用コクシックス', 'チルミコシン注300「KS」', 'エンロフロックス注10%', 'イベルメクチン注「リケン」', 'エプリノメクチン・ドロップオン「KS」'];
+function _vfGen(d) { return !!d && (d.generic === true || (d.generic !== false && VF_GEN.includes(d.name))); }
+/* ★ 版0540：劇薬は、容器の表示と同じ「白地に赤わく・赤字の 劇」。毒薬は「黒地に白字の 毒」。登録の「劇薬」「毒薬」のチェックで付く */
+/* ★ 版0544：後・劇・毒の印は同じ大きさ・同じ形（丸の線と字が同じ色）。大きさはここ1か所で決める（12/28 本人の依頼） */
+function _markB(t, ttl, c) { return ` <span class="mk-b" title="${ttl}" aria-label="${ttl}" style="display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:20px;height:20px;border-radius:50%;box-sizing:border-box;border:1.5px solid ${c};color:${c};background:none;font-size:12px;font-weight:800;line-height:1;vertical-align:1px;">${t}</span>`; }
+function _gekB(d) { const r = (d && d.regulation) || {}; return (r.geki ? _markB('劇', '劇薬', '#ff5252') : '') + (r.doku ? _markB('毒', '毒薬', '#ffffff') : ''); }
+function _szT(d) { return d && d.name === 'マルボシル10%' && +d.volume > 0 ? `（${d.volume}mL）` : ''; }   // ★ 版0538：100mLの方と見分けられるように、50mLの方にも容量を出す
+function _genB(d) { return (_vfClinic() ? _szT(d) : '') + _genB0(d); }
+function _genB0(d) { return _vfClinic() && _vfGen(d) ? _markB('後', '後発品', '#5b9dff') : ''; }
 function _vfEqOf(name) { return VF_EQ.find(e => e.names.includes(name)) || null; }
-function _vfDisp(name) { const e = _vfEqOf(name); if (e) return e.show; const x = VF_DRUGS[name]; return x && x.al ? `${x.al}（${name}）` : (name || ''); }   // ★ 農家さんになじみのある名前（メタカムなど）
+function _vfDisp(name) { const e = _vfEqOf(name); if (e) return _vfClinic() && /後発品/.test(e.show) ? name : e.show; /* 版0537：診療所は先発品と後発品を別の薬として数えるので、本当の名前で出す */ const x = VF_DRUGS[name]; return x && x.al ? `${x.al}（${name}）` : (name || ''); }   // ★ 農家さんになじみのある名前（メタカムなど）
 // ★ 版0385：小原家畜診療所（獣医師）は、一緒に使えない組み合わせでも「それでも追加する」で入れられる。認めた組み合わせは F.clashOk に覚え、その記録の間は止めない
 function _vfClashOk(r) { return !!(r && _vfF && (_vfF.clashOk || {})[r]); }   // ★ 版0401：農家さんも「それでも追加する」で入れられる
 // ★ 版0394：前の記録を直すとき、その記録にもともと入っていた組み合わせ（いまの決まりでは止まるもの・今は月齢を超えた薬など）で、保存できなくならないようにする
@@ -16244,11 +16467,13 @@ function vfPg(n) { _vfSnap(); const F = _vfF; if (String(n) !== '1' && !_vfHasCo
 function _nvOn() { const F = _vfF; return !!F && !F._old && F.kubun === '治療' && !F.vet && !F.dzEdit && !F.editId && !F.obsOf && (F.dz === 'pneu' || F.dz === 'geri'); }
 function _nvId(k) { if (k[0] === '@') return k.slice(1); const id = _vfDrugIdByName(NV_D[k][0]); return id && _vsRef((_vfData().drugs || {})[id]) ? '' : id; }   // ★ 版0529：登録だけの薬（入荷したことがない）は、治療の画面にはじめから出さない
 function _nvX(k) { return (_vfData().drugs || {})[_nvId(k)] || null; }
-function _nvNm(k) { return k[0] === '@' ? _vfDisp((_nvX(k) || {}).name || '') : NV_D[k][1]; }
+/* ★ 版0537：はじめの日数。自分で足した薬は1日、マルボシルのように同じ成分の薬が表にあるときは、その日数（マルボロックと同じ3日） */
+function _nvDf(k) { if (k[0] !== '@') return NV_D[k][2]; const q = _vfClinic() && _vfEqOf((_nvX(k) || {}).name), p = q && NV_KO.find(j => q.names.includes(NV_D[j][0])); return p ? NV_D[p][2] : 1; }
+function _nvNm(k) { if (k === 'ME' && _vfClinic() && (_nvX(k) || {}).name === 'メロキシカム2%注射液') return 'メロキシカム'; return k[0] === '@' ? _vfDisp((_nvX(k) || {}).name || '') : NV_D[k][1]; }
 function _nvNmx(L) { return L.map(_nvNm).join('＋'); }
 function _nvOver(k) { const x = _nvX(k), nm = (x || {}).name || (NV_D[k] || [''])[0]; return _vfAgeOver(nm) || (!!VF_AGE_MAX[nm] && _vfWho() === 'cow'); }   // 親牛は生年月日がなくても「6か月を超えた牛」
 function _nvOut(k) { const id = _nvId(k); return !id || !_nvX(k) || _vfOutOnce.has(id) || (_vfOutOn() && !!_vfOutMap()[id]) || _nvOver(k); }
-function _nvKey(name) { const id = _vfDrugIdByName(name); if (!id) return ''; const L = [...NV_KNOWN[_vfF.dz], ...NV_KO]; const q = _vfEqOf(name); return L.find(k => _nvId(k) === id || (q && q.names.includes(NV_D[k][0]))) || '@' + id; }   // ★ 版0438：先発品と後発品（メタカム＝メロキシカム）は同じ薬として1行にまとめる
+function _nvKey(name) { const id = _vfDrugIdByName(name); if (!id) return ''; const L = [...NV_KNOWN[_vfF.dz], ...NV_KO]; const q = _vfEqOf(name); return L.find(k => _nvId(k) === id || (q && !_vfClinic() && q.names.includes(NV_D[k][0]))) || '@' + id; }   // ★ 版0537：診療所では先発品と後発品は別の薬。まとめると、選んだマルボシルがマルボロックに入れかわって、在庫も値段もちがう方で数えてしまう ★ 版0438：先発品と後発品（メタカム＝メロキシカム）は同じ薬として1行にまとめる
 const _nvSame = (x, y) => x.length === y.length && x.every(k => y.includes(k));
 const _nvOrd = L => [...new Set(L)].sort((a, b) => { const f = k => { const i = NV_KO.indexOf(k); return i < 0 ? 99 : i; }; return f(a) - f(b); });
 const _nvFever = () => ['high', 'mild'].includes(_vfTb());
@@ -16263,7 +16488,7 @@ function _nvStars() {
   const al = _nvAlt(z); if (al && !L.some(p => sg(p) === sg(al))) L.push(al); let pv = null; try { pv = _vfPrevPat(); } catch (e) {} if (pv && !L.some(p => sg(p) === sg(pv))) L.push(pv); return L;
 }
 function _nvUse(p) { const n = _vfF.nv, F = _vfF, D = _vfData().drugs || {}; F.dayEd = null; n.star = p.id; n.miss = [];
-  n.a = _nvOrd(p.items.map(o => { const k = _nvKey(o.n); if (!k || (D[_nvId(k)] || {}).hidden || _nvOut(k)) { n.miss.push(_vfDisp(o.n)); return ''; } const df = k[0] === '@' ? 1 : NV_D[k][2]; if ((+o.days || 1) !== df) (F.dayEd = F.dayEd || {})[_nvId(k)] = +o.days || 1; return k; }).filter(Boolean)); }
+  n.a = _nvOrd(p.items.map(o => { const k = _nvKey(o.n); if (!k || (D[_nvId(k)] || {}).hidden || _nvOut(k)) { n.miss.push(_vfDisp(o.n)); return ''; } const df = _nvDf(k); if ((+o.days || 1) !== df) (F.dayEd = F.dayEd || {})[_nvId(k)] = +o.days || 1; return k; }).filter(Boolean)); }
 function _nvSt() {
   const F = _vfF; if (F.nv && F.nv.dz === F.dz) return F.nv;
   F.nv = { dz: F.dz, tab: 'c', a: null, star: '', msg: '', info: '', toast: null, su: '', du: F.dz === 'geri' ? (_vfGeriDays() >= 3 ? 'b' : 'a') : '', long: false, miss: [] };
@@ -16293,7 +16518,7 @@ function _nvAlts(k, b) {   // かぜ：k がないときの代わり（良い順
   const f = _nvFever() || !_vfTb(), no = x => x === k || _nvOut(x), P = L => { const seen = new Set(); return L.map(g => g.map(x => _nvFit(x.split('+'))).filter(x => { const s = [...x].sort().join(); if (!x.length || x.some(no) || seen.has(s)) return false; seen.add(s); return true; })).filter(g => g.length); };
   if (['NF', 'RF', 'FL'].includes(k)) return P(NV_AT[k + (f ? 'f' : 'n')]);
   if (NV_SUB.includes(k) && _nvNo()) { const o = ['DR', 'TI'].find(x => !no(x)), r = [...b.filter(x => !NV_SUB.includes(x) && !NV_NS.includes(x)), ...(o ? [o] : [])]; return r.length ? [[r]] : []; }   // 消炎鎮痛剤を使えない牛：ドラクシンがなければチルモベット
-  if (k === 'ME' && (b.some(x => x === 'MA' || NV_SEC.includes(x)) || (_vfF.nv.tab === 'c' && (_nvSpecial() || {}).noTu))) return [];
+  if (k === 'ME' && (b.some(x => x === 'MA' || (x[0] === '@' && _vfTags((_nvX(x) || {}).name || '').includes('quino')) || NV_SEC.includes(x)) || (_vfF.nv.tab === 'c' && (_nvSpecial() || {}).noTu))) return [];
   if (NV_SUB.includes(k)) { const o = k === 'KP' ? 'DR' : 'KP'; if (no(o) && !(k === 'TI' && !_nvOut('DR'))) return P(NV_AT.both); const m = no(o) ? 'DR' : o; let r = [...b.filter(x => !NV_SUB.includes(x) && x !== 'ME'), m]; if (m === 'DR' && !r.includes('RF') && !_nvNo()) r.push('ME'); r = _nvSafe(r); return r.some(no) ? P(NV_AT.ME) : [[r]]; }
   if (k === 'ME') return P(NV_AT.ME); if (k === 'BA' || k === 'EX') return P(NV_AT[k]); return [];
 }
@@ -16311,11 +16536,13 @@ function _nvBuild() {
   { const fx = (F.items || []).filter(x => x.drugId && !x.nv && x.man && (_vfData().drugs || {})[x.drugId]); if (fx.length) { n.a = _nvOrd([..._nvCur(), ...fx.map(x => _nvKey(_vfData().drugs[x.drugId].name) || '@' + x.drugId)]); F.items = F.items.map(x => x.drugId && !x.nv ? { ...x, nv: '1' } : x); fx.forEach(x => { if (+x.days > 1) (F.dayEd = F.dayEd || {})[x.drugId] = +x.days; }); } }
   const old = {}, wt = +F.wt || 0, D = _vfData().drugs || {}; (F.items || []).forEach(x => { if (x.drugId) old[x.drugId] = x; });
   F.items = _nvCur().map(k => { const id = _nvId(k), x = D[id]; if (!x) return null; const o = old[id], q = String(_vfQty(x.name, wt, k[0] === '@' ? undefined : NV_D[k][5]) || (k[0] === '@' ? (_nvMine().find(m => m.name === x.name && +m.qty > 0) || {}).qty : '') || ''), keep = o && o.nv && !o.auto && String(o.qty) !== '';
-    return { drugId: id, qty: keep ? o.qty : q, auto: !keep, nv: k, days: (F.dayEd || {})[id] || (k[0] === '@' ? 1 : NV_D[k][2]) }; }).filter(Boolean);
+    return { drugId: id, qty: keep ? o.qty : q, auto: !keep, nv: k, days: (F.dayEd || {})[id] || (_nvDf(k)) }; }).filter(Boolean);
 }
 // ---- 押したとき ----
 function _nvGo(f) { _vfSnap(); const n = _nvSt(); f(n, _vfF); _vfBuild(); renderFarmVet(); }
 function _nvBack(k) { const id = _nvId(k); _vfOutOnce.delete(id); if (_vfOutMap()[id]) _vfWrite({ ['meta/out/' + id]: null }); }
+/* ★ 版0540：診療所では、同じ成分の先発品と後発品（メタカムとメロキシカムなど）は、あとから選んだ方に入れかえる（両方入ると二重になる） */
+function _nvSwap(b, k) { const q = _vfClinic() && _vfEqOf((_nvX(k) || {}).name); return q ? b.filter(x => x === k || !q.names.includes((_nvX(x) || {}).name)) : b; }
 function nvTap(k) { const X = _nvX(k); if (!X && _vfClinic()) return; if (!X && k[0] !== '@') { vfRestoreDrug(NV_D[k][0]); return; }
   _nvGo((n, F) => { n.toast = null; n.msg = ''; let b = [..._nvCur()]; const on = b.includes(k); if (!on) _nvBack(k); const me = () => { if (!b.some(_nvNs) && !_nvOut('ME') && !_nvNo() && !_vfRecentNsaid()) b.push('ME'); };
     if (_nvXab(k)) { const O = F.dz === 'geri' ? NV_ABX : [...NV_MAIN, ...NV_SEC]; b = b.filter(x => x !== k); if (!on) { b = b.filter(x => !O.includes(x) && !_nvXab(x)); b.push(k); if (F.dz !== 'geri' && n.tab === 'c') me(); } }   // 「どれか1つ」の欄に入れたので、ほかの抗生剤と入れかわる
@@ -16323,6 +16550,7 @@ function nvTap(k) { const X = _nvX(k); if (!X && _vfClinic()) return; if (!X && 
     else if (NV_SEC.includes(k)) { const pr = { PC: 'KM', KM: 'PC' }[k]; b = on ? b.filter(x => x !== k && x !== pr) : [k, ...(pr ? [pr] : []), ...b.filter(x => !NV_MAIN.includes(x) && !NV_SUB.includes(x) && !NV_SEC.includes(x) && !_nvXab(x))]; if (!on) me(); }
     else if (NV_MAIN.includes(k) || NV_SUB.includes(k)) { const L = NV_MAIN.includes(k) ? NV_MAIN : NV_SUB; b = b.filter(x => !L.includes(x) && !NV_SEC.includes(x) && !(L === NV_MAIN && !on && _nvXab(x))); if (!on) { b.push(k); if (k === 'RF') b = b.map(x => x === 'KP' ? 'DR' : x); if (['RF', 'KP'].includes(k)) b = b.filter(x => x !== 'ME'); else if (n.tab === 'c') me(); } }
     else b = on ? b.filter(x => x !== k) : [...b, k];
+    if (!on) b = _nvSwap(b, k);
     n.a = _nvOrd(b); n.star = ''; }); }
 function nvPow() { _nvGo(n => { const c = _nvCur(), p = _nvPow(), has = p.every(k => c.includes(k)); n.a = has ? c.filter(k => !p.includes(k)) : _nvOrd([...c.filter(k => !(NV_ST.includes(k) && p.some(x => NV_ST.includes(x)))), ...p]); n.star = ''; n.msg = ''; n.toast = null; }); }
 function nvNone(k) { _nvGo((n, F) => { const c = _nvCur(), t = { k, a: n.a ? [...n.a] : null, star: n.star, L: [], h: '' }; let b = c.filter(x => x !== k);
@@ -16342,7 +16570,7 @@ function nvLong(v) { _nvGo((n, F) => { n.long = v; n.longSet = true; n.tab = 'c'
 function nvSet(q, v) { _nvGo(n => { if (q === 'su') { n.suM = n.su !== v; n.su = n.suM ? v : ''; } else n[q] = v; if (!n.mk) { n.tab = 'c'; n.star = ''; n.a = null; } n.toast = null; }); }
 function nvReset() { _nvGo(n => { n.a = null; n.star = ''; n.toast = null; n.msg = ''; }); }
 function nvInfo(k) { _nvGo(n => { n.info = n.info === k ? '' : k; }); }
-function nvAdd(id) { if (!id) return; _nvGo(n => { const x = (_vfData().drugs || {})[id]; const k = x ? _nvKey(x.name) : ''; if (k) { _nvBack(k); n.a = _nvOrd([..._nvCur(), k]); n.star = ''; n.msg = ''; } }); }
+function nvAdd(id) { if (!id) return; _nvGo(n => { const x = (_vfData().drugs || {})[id]; const k = x ? _nvKey(x.name) : ''; if (k) { _nvBack(k); n.a = _nvOrd(_nvSwap([..._nvCur(), k], k)); n.star = ''; n.msg = ''; } }); }
 /* ★ 版0474：かぜ・下痢でも「ふだん使う治療」を、自分で名前を付けて、いくつでも登録できるようにした。
    登録する処理（名前を入れる画面・この内容で登録する）はもともとあったのに、そこへ入るボタンが
    どこにも作られておらず、ツールが自動で出した候補を「直す」経由でしか作れなかった。
@@ -16397,12 +16625,12 @@ function _nvDet(k) {
 function _nvLine(k, sq) {
   const F = _vfF, n = F.nv, E = _stEsc, x = _nvX(k), P = VF_DRUGS[(x || {}).name] || {}, i = (F.items || []).findIndex(t => t.nv === k || (x && t.drugId === _nvId(k))), on = i >= 0, it = on ? F.items[i] : null, wt = +F.wt || 0, D = NV_D[k], h = NV_SH[k], over = x && _nvOver(k), out = !over && _nvOut(k);
   if (!x && _vfClinic()) return '';   // ★ 版0513：小原農場は、薬品のリストにある薬だけ（自動では足さない）
-  if (over) return `<div class="dw no"><div class="d"><span class="n"><b>${E(_nvNm(k))}</b><small style="color:#fbbf24">⛔ 生後${VF_AGE_MAX[x.name]}か月を超えたので使えません（説明書）</small></span></div></div>`;
+  if (over) return `<div class="dw no"><div class="d"><span class="n"><b>${E(_nvNm(k))}</b>${_genB(x)}<small style="color:#fbbf24">⛔ 生後${VF_AGE_MAX[x.name]}か月を超えたので使えません（説明書）</small></span></div></div>`;
   const nq = x && _vfNoQty(x), un = E((_vfUnit(x) || P.unit || '').replace(/^ml$/, 'mL')), qv = x && !nq ? String(_vfQty(x.name, wt, D && D[5]) || '') : '', dd = D ? D[2] : 1, wd = x ? +x.wdMeat || 0 : 0, R = x && !(D && D[5]) ? (_vfRangeMl(_vfRange(x.name), wt) || _vfBand(P.bd, wt)) : null, mid = x && P.kr ? _vfMidQ(_vfRange(x.name), wt) : null;
-  if (_vfClinic() && k[0] === '@' && !P.ds && !x.usage && !_vfOnsetO(x.name)) return `<div class="dw${on ? ' on' : ''}"><button type="button" class="d${sq ? ' k' : ''}${on ? ' on' : ''}" style="padding-bottom:10px;min-height:46px;height:auto" onclick="nvTap('${k}')"><span class="m">${on ? '✓' : ''}</span><span class="n"><b>${E(_nvNm(k))}</b>${wd ? `<small>🚫 休薬 ${wd}日</small>` : ''}</span>${!on && _vtFixMl(x.name) ? `<span class="q"><b>${E(String(_vtFixQ(x.name, x) || '―'))}${E(_vtUn(x))}</b></span>` : ''}</button></div>${on && !nq ? `<div class="qr"><input class="vf-qty" data-i="${i}" type="number" inputmode="decimal" step="any" value="${E(it.qty)}" placeholder="量" aria-label="${E(_nvNm(k))}の量"><span>${E(_vtUn(x))}</span>${_vfDaySel(i, it, x) || ''}${_vtAddBtns(i, x)}</div>` : ''}`;   // ★ 版0513：説明のない薬（点滴の基剤など）は1行にまとめる
+  if (_vfClinic() && k[0] === '@' && !P.ds && !x.usage && !_vfOnsetO(x.name)) return `<div class="dw${on ? ' on' : ''}"><button type="button" class="d${sq ? ' k' : ''}${on ? ' on' : ''}" style="padding-bottom:10px;min-height:46px;height:auto" onclick="nvTap('${k}')"><span class="m">${on ? '✓' : ''}</span><span class="n"><b>${E(_nvNm(k))}</b>${_genB(x)}${wd ? `<small>🚫 休薬 ${wd}日</small>` : ''}</span>${!on && _vtFixMl(x.name) ? `<span class="q"><b>${E(String(_vtFixQ(x.name, x) || '―'))}${E(_vtUn(x))}</b></span>` : ''}</button></div>${on && !nq ? `<div class="qr"><input class="vf-qty" data-i="${i}" type="number" inputmode="decimal" step="any" value="${E(it.qty)}" placeholder="量" aria-label="${E(_nvNm(k))}の量"><span>${E(_vtUn(x))}</span>${_vfDaySel(i, it, x) || ''}${_vtAddBtns(i, x)}</div>` : ''}`;   // ★ 版0513：説明のない薬（点滴の基剤など）は1行にまとめる
   const how = on ? '' : D && D[4] != null && D[4] !== '' ? D[4] : dd > 1 ? `${dd}日間 毎日` : NV_ABX.concat(NV_MAIN, NV_SUB, ['ME', 'NE']).includes(k) ? '1回だけ' : '', cr = ((NV_CR[F.dz] || {})[k] || []);
   const act = on && !nq ? `<div class="qr"><input class="vf-qty" data-i="${i}" type="number" inputmode="decimal" step="any" value="${E(it.qty)}" placeholder="量" aria-label="${E(_nvNm(k))}の量"><span>${un}</span>${_vfDaySel(i, it, x) || `<span class="hw">${D && D[4] ? E(D[4]) : '1回だけ'}</span>`}</div>${R && R[1] > R[0] ? _vfQtyBtns(i, R[0], R[1], it.qty, un, P.bd ? (P.bdDay ? '1日' : '1回') : '', mid) : ''}` : '';
-  return `<div class="dw${on ? ' on' : ''}"><button type="button" class="d${sq ? ' k' : ''}${on ? ' on' : ''}" onclick="nvTap('${k}')"><span class="m">${on ? '✓' : ''}</span><span class="n"><b>${E(_nvNm(k))}</b>${NV_LONG.includes(k) ? '<span class="lt">ロングタイプ</span>' : ''}${out ? `<small style="color:#fbbf24">${x ? '手元にない' : '薬品のリストにない（押すと戻ります）'}</small>` : ''}${D ? `<small>${E(F.dz === 'geri' && k === 'MA' ? '大腸菌が疑われるときだけ' : D[3])}</small>` : x && (P.ds || x.usage) ? `<small>${E(String(P.ds || x.usage).split('。').slice(0, 2).join('。'))}</small>` : ''}${h ? `<small>⏱ 効き始め：${E(h[0])}</small><small>⏱ ${h[1] === '毎日打つ薬' ? '打つ間隔：毎日' : '続く：' + E(h[1])}</small>` : ''}<small>🚫 休薬 ${P.vetWd && !wd ? '獣医さんの指示で' : (x || {}).wdUnknown ? '説明書を見てください' : wd ? wd + '日' : 'なし'}</small></span>${on ? '' : `<span class="q"><b>${qv ? E(qv) + un : nq ? '適量' : '―'}</b><span>${E(how)}</span></span>`}</button><button type="button" class="i" onclick="nvInfo('${k}')">${n.info === k ? '▲ とじる' : '📖 説明'}</button></div>${act}${on && cr.length ? `<div class="cr">${cr.map(t => '⚠ ' + E(t)).join('<br>')}</div>` : ''}${n.toast && n.toast.k === k ? _nvNai() : ''}${on && !n.mk && k[0] !== '@' ? `<div class="bt"><button type="button" onclick="nvNone('${k}')">この薬がない</button></div>` : ''}${out && x && !(n.toast && n.toast.k === k) ? `<div class="bt"><button type="button" onclick="nvBackTo('${k}')">ある に戻す</button></div>` : ''}${n.info === k ? _nvDet(k) : ''}`;
+  return `<div class="dw${on ? ' on' : ''}"><button type="button" class="d${sq ? ' k' : ''}${on ? ' on' : ''}" onclick="nvTap('${k}')"><span class="m">${on ? '✓' : ''}</span><span class="n"><b>${E(_nvNm(k))}</b>${_genB(x)}${NV_LONG.includes(k) ? '<span class="lt">ロングタイプ</span>' : ''}${out ? `<small style="color:#fbbf24">${x ? '手元にない' : '薬品のリストにない（押すと戻ります）'}</small>` : ''}${D ? `<small>${E(F.dz === 'geri' && k === 'MA' ? '大腸菌が疑われるときだけ' : D[3])}</small>` : x && (P.ds || x.usage) ? `<small>${E(String(P.ds || x.usage).split('。').slice(0, 2).join('。'))}</small>` : ''}${h ? `<small>⏱ 効き始め：${E(h[0])}</small><small>⏱ ${h[1] === '毎日打つ薬' ? '打つ間隔：毎日' : '続く：' + E(h[1])}</small>` : ''}<small>🚫 休薬 ${P.vetWd && !wd ? '獣医さんの指示で' : (x || {}).wdUnknown ? '説明書を見てください' : wd ? wd + '日' : 'なし'}</small></span>${on ? '' : `<span class="q"><b>${qv ? E(qv) + un : nq ? '適量' : '―'}</b><span>${E(how)}</span></span>`}</button><button type="button" class="i" onclick="nvInfo('${k}')">${n.info === k ? '▲ とじる' : '📖 説明'}</button></div>${act}${on && cr.length ? `<div class="cr">${cr.map(t => '⚠ ' + E(t)).join('<br>')}</div>` : ''}${n.toast && n.toast.k === k ? _nvNai() : ''}${on && !n.mk && k[0] !== '@' ? `<div class="bt"><button type="button" onclick="nvNone('${k}')">この薬がない</button></div>` : ''}${out && x && !(n.toast && n.toast.k === k) ? `<div class="bt"><button type="button" onclick="nvBackTo('${k}')">ある に戻す</button></div>` : ''}${n.info === k ? _nvDet(k) : ''}`;
 }
 function _nvNai() {
   const n = _vfF.nv, t = n.toast, c = _nvCur(), E = _stEsc, vet = '<div class="vet">獣医さんに相談してください</div>', gone = `<button type="button" onclick="nvGone()">切れている（次の牛からも使わない）</button>`;
@@ -16919,14 +17147,14 @@ function _vfCard(o) {
     const radio = o.sv === 'a' || o.sv === 'b' || typeof o.sv === 'number';
     return _hd + `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:9px 2px;border-bottom:1px solid var(--border);${on ? '' : block ? 'opacity:.45;' : ''}">
       <span onclick="${o.js}" style="display:flex;align-items:center;gap:10px;flex:1 1 170px;min-width:0;cursor:pointer;"><span style="flex:0 0 24px;height:24px;border-radius:${radio ? '50%' : '6px'};border:2px solid ${on ? 'var(--accent)' : 'var(--border)'};background:${on ? 'var(--accent)' : 'transparent'};color:#000;font-weight:900;text-align:center;line-height:20px;">${on ? '✓' : ''}</span>
-      <span style="flex:1;min-width:0;"><span style="font-size:15px;font-weight:${on ? 700 : 500};overflow-wrap:anywhere;">${E(_vfDisp(x.name))}</span>${o.mine ? ' <span style="font-size:10px;color:var(--muted);">自分で足した</span>' : ''}${/^👍/.test(o.lab || '') ? ' <span style="font-size:11px;color:var(--accent);font-weight:700;white-space:nowrap;">👍 おすすめ</span>' : ''}${block ? '<br><span style="font-size:12px;font-weight:800;color:var(--danger,#ef4444);">⛔ 併用できない</span>' : ww.length ? `<br><span style="font-size:12px;color:var(--warn);">⚠ ${E(ww[0])}${ww.length > 1 ? `（ほか${ww.length - 1}件）` : ''}</span>` : ''}${on && _vfOnset(x.name) ? `<br><span style="font-size:12px;color:var(--info);">${_vfOnset(x.name)}</span>` : ''}${o.note ? `<br><span style="font-size:12px;color:var(--muted);">${E(o.note)}</span>` : ''}</span></span>
+      <span style="flex:1;min-width:0;"><span style="font-size:15px;font-weight:${on ? 700 : 500};overflow-wrap:anywhere;">${E(_vfDisp(x.name))}${_genB(x)}</span>${o.mine ? ' <span style="font-size:10px;color:var(--muted);">自分で足した</span>' : ''}${/^👍/.test(o.lab || '') ? ' <span style="font-size:11px;color:var(--accent);font-weight:700;white-space:nowrap;">👍 おすすめ</span>' : ''}${block ? '<br><span style="font-size:12px;font-weight:800;color:var(--danger,#ef4444);">⛔ 併用できない</span>' : ww.length ? `<br><span style="font-size:12px;color:var(--warn);">⚠ ${E(ww[0])}${ww.length > 1 ? `（ほか${ww.length - 1}件）` : ''}</span>` : ''}${on && _vfOnset(x.name) ? `<br><span style="font-size:12px;color:var(--info);">${_vfOnset(x.name)}</span>` : ''}${o.note ? `<br><span style="font-size:12px;color:var(--muted);">${E(o.note)}</span>` : ''}</span></span>
       ${on && !_vfNoQty(x) ? `<span style="display:flex;align-items:center;gap:6px;flex:0 0 auto;margin-left:auto;">${_qb}<span style="display:flex;align-items:center;gap:3px;"><input class="vf-qty" data-i="${idx}" type="number" inputmode="decimal" step="any" value="${E(it.qty)}" placeholder="量" style="width:62px;font-size:15px;font-weight:800;padding:4px 6px;margin:0;"><span style="font-size:11px;color:var(--muted);white-space:nowrap;">${E(x.unit || '')}</span>${_vfDaySel(idx, it, x)}</span></span>` : on ? '<span style="font-size:12px;color:var(--muted);margin-left:auto;">適量</span>' : `<span style="font-size:12px;color:var(--muted);white-space:nowrap;margin-left:auto;">${_vfNoQty(x) ? '' : E(amt)}${E(x.unit || '')}${days > 1 ? `×${days}日` : ''}</span>`}
     </div>`;
   }
   return `<div style="border:1px solid ${on ? (P.warn ? 'var(--warn)' : 'var(--accent)') : 'var(--border)'};border-radius:12px;padding:10px;margin-bottom:6px;background:${on ? 'var(--bg2)' : 'var(--bg3)'};${on ? '' : block ? 'opacity:.45;' : 'opacity:.75;'}">
     <div onclick="${o.js}" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
       <span style="flex:0 0 24px;height:24px;border-radius:7px;border:2px solid ${on ? 'var(--accent)' : 'var(--border)'};background:${on ? 'var(--accent)' : 'transparent'};color:#000;font-weight:900;text-align:center;line-height:20px;">${on ? '✓' : ''}</span>
-      <span style="flex:1;min-width:0;font-weight:800;font-size:15px;"><span style="display:block;">${_vfCatBadge(x)}${o.lab ? `<span style="font-size:11px;color:var(--muted);font-weight:500;">${E(o.lab)}</span>` : ''}</span>${E(_vfDisp(x.name))}${P.pro ? ' <span style="display:inline-block;white-space:nowrap;font-size:10px;border:1px solid var(--warn);border-radius:4px;padding:0 4px;color:var(--warn);font-weight:700;">玄人向け</span>' : ''}${o.mine ? ' <span style="font-size:10px;border:1px solid var(--border);border-radius:4px;padding:0 4px;color:var(--muted);font-weight:500;">自分で足した</span>' : ''}</span>
+      <span style="flex:1;min-width:0;font-weight:800;font-size:15px;"><span style="display:block;">${_vfCatBadge(x)}${o.lab ? `<span style="font-size:11px;color:var(--muted);font-weight:500;">${E(o.lab)}</span>` : ''}</span>${E(_vfDisp(x.name))}${_genB(x)}${P.pro ? ' <span style="display:inline-block;white-space:nowrap;font-size:10px;border:1px solid var(--warn);border-radius:4px;padding:0 4px;color:var(--warn);font-weight:700;">玄人向け</span>' : ''}${o.mine ? ' <span style="font-size:10px;border:1px solid var(--border);border-radius:4px;padding:0 4px;color:var(--muted);font-weight:500;">自分で足した</span>' : ''}</span>
       ${block ? `<span style="font-size:11px;font-weight:800;color:var(--danger,#ef4444);white-space:nowrap;">⛔ 併用できない</span>` : on || _vfNoQty(x) ? '' : `<span style="font-size:17px;font-weight:900;white-space:nowrap;">${E(amt)}<small style="font-size:11px;color:var(--muted);font-weight:500;"> ${E(x.unit || '')}${days > 1 ? `×${days}日` : ''}</small></span>`}
     </div>
     ${on && _vfNoQty(x) ? `<div style="font-size:12px;color:var(--muted);margin:6px 0 0 32px;">塗る・かける薬なので、量は入れません（適量）</div>` : on ? `<div style="display:flex;align-items:center;gap:6px;margin:8px 0 0 32px;"><input class="vf-qty" data-i="${idx}" type="number" inputmode="decimal" step="any" value="${E(it.qty)}" placeholder="量" style="width:90px;font-size:18px;font-weight:800;">
@@ -17245,6 +17473,7 @@ function renderFarmVet(cowId) {
         ${lab('メモ')}<textarea id="vf-memo" rows="2" style="width:100%;font-size:16px;margin-bottom:4px;">${E(F.memo)}</textarea>
       </details>
       <div id="vf-cost">${(() => { try { return _vfCostHTML(); } catch (e) { console.error('cost', e); return ''; } })()}</div>
+      <div id="vf-cmp">${(() => { try { return _vfCmpHTML(); } catch (e) { console.error('cmp', e); return ''; } })()}</div>
       </div>
       ${_vfPg() ? `<div class="vf-foot pgf" style="position:sticky;z-index:5;flex-direction:column;align-items:stretch;gap:6px;margin:12px -12px -12px;padding:10px 12px;background:var(--bg2);border-top:1px solid var(--border);border-radius:0 0 12px 12px;"><div style="display:flex;gap:8px;align-items:stretch;">${_vfPg() !== '1' ? `<button type="button" class="btn" style="flex:1;border:1px solid var(--border);background:var(--bg3);color:var(--text);" onclick="vfPgGo(-1)">◀ もどる</button>` : ''}<button type="button" class="btn btn-primary" style="flex:${_vfPg() === '1' ? '1.5' : '2'};min-width:0;font-weight:900;font-size:16px;" onclick="vfPgGo(1)">次へ ▶</button></div>${_vfPg() === '1' ? `<button type="button" class="btn" style="width:100%;border:1px solid var(--border);background:var(--bg3);color:var(--text);font-size:13px;font-weight:800;line-height:1.35;white-space:normal;word-break:keep-all;padding:8px 10px;" onclick="vfSkipToMeds()">細かい記録はスキップして「使う薬」へ ▶▶</button>` : ''}</div>` : ''}
       <div class="vf-foot" ${_vfPg() ? 'data-pg="3"' : ''} style="position:sticky;z-index:5;display:flex;gap:8px;margin:12px -12px -12px;padding:10px 12px;background:var(--bg2);border-top:1px solid var(--border);border-radius:0 0 12px 12px;">
@@ -17572,7 +17801,7 @@ async function deleteFarmTreat(id) {
 // ===== 📦 薬の在庫（版0358：薬品管理ツールから繁殖管理へ移す 1つめ） =====
 // データは薬品管理ツールと同じ場所・同じ形（vet/〈UID〉/drugs・movements）。在庫＝その薬の出入り（movements の qty）の合計。
 // 入荷は type:'in'、数え直し（棚卸し）は type:'adjust'（今の数との差）で書く。薬品管理ツールの書き方と同じなので、どちらで見ても同じ数になる。
-const VS_CAT_ORDER = ['抗生剤','抗コクシジウム剤','解熱・鎮痛・抗炎症剤','ホルモン剤','ビタミン剤','鉄剤','肝機能改善剤','胃粘膜保護剤','気管支拡張薬','強心・呼吸促進剤','止血剤','鎮痙剤','麻酔薬','点滴','整腸・止瀉剤','皮膚保護剤','尿路結石溶解剤','抗凝固剤','消毒剤','ワクチン','駆虫剤','その他'];
+const VS_CAT_ORDER = ['抗生剤','抗コクシジウム剤','解熱・鎮痛・抗炎症剤','ホルモン剤','ビタミン剤','鉄剤','肝機能改善剤','胃粘膜保護剤','気管支拡張薬','強心・呼吸促進剤','止血剤','鎮痙剤','麻酔薬','点滴','整腸・止瀉剤','皮膚保護剤','尿路結石溶解剤','抗凝固剤','消毒剤','ワクチン','駆虫剤','処置材料','その他'];
 let _vsQ = '', _vsLowOnly = false;
 function _vsForm(d) { return d.form || (d.stockType === 'ml' && d.volume > 0 ? 'vial' : ''); }
 function _vsStock(id) { let q = 0; Object.values(_vfData().movements || {}).forEach(m => { if (m && m.drugId === id) q += (+m.qty || 0); }); return Math.round(q * 100) / 100; }
@@ -17596,6 +17825,81 @@ function _vsUnits(d) { const f = _vsForm(d); switch (f) {
 function _vsRef(d) { if (!d || !d.refOnly) return false; const V = _vfData(), id = Object.keys(V.drugs || {}).find(k => V.drugs[k] === d); return !!id && !Object.values(V.movements || {}).some(m => m && m.drugId === id); }
 function _vsLevel(d, st) { return st === 0 && _vsRef(d) ? 'ref' : st < 0 ? 'neg' : st === 0 ? 'out' : (+d.threshold > 0 && st <= +d.threshold) ? 'low' : 'ok'; }   // ★ 版0371：マイナス＝入荷の入れもれ（在庫切れとは分ける）
 function _vsLowList() { try { const D = _vfData().drugs || {}; return Object.entries(D).filter(([id, d]) => d && !d.archived && !d.hidden && (+d.threshold > 0) && ['low', 'out'].includes(_vsLevel(d, _vsStock(id))));   /* 要発注のめやすを入れた薬だけお知らせ（マイナスは入荷の入れもれなので出さない） */ } catch (e) { return []; } }
+/* ★ 版0540：普段うちで扱う薬に★（12/28 本人の依頼）。★のない薬は種類ごとの「ほか○品」に折りたたむ。
+   はじめは、入荷・使用・棚卸しの記録がある薬を★にする（star が入っていないあいだ）。押したらその答え（true／false）を薬に残し、そちらが優先 */
+function _vsUsed() { const S = new Set(); Object.values(_vfData().movements || {}).forEach(m => { if (m && m.drugId) S.add(m.drugId); }); return S; }
+function _vsStar(id, d, U) { return typeof d.star === 'boolean' ? d.star : (U || _vsUsed()).has(id); }
+function vsStarTap(id, ev) { if (ev) ev.stopPropagation(); const d = (_vfData().drugs || {})[id]; if (!d) return; const v = !_vsStar(id, d), y = window.scrollY; if (_vfWrite({ ['drugs/' + id + '/star']: v }) === false) return; renderVetStock(); window.scrollTo(0, y); }
+/* 同じ成分の薬（[成分, [[薬の名前, ちがうところ], …]]）。在庫の一覧ではひとまとめに、薬のページでは「同じ成分」に出す */
+const VS_ING = [
+  ['マルボフロキサシン', [[/^マルボシル/, ''], [/^マルボロック/, ''], [/^フォーシル/, '濃さ160mg/mL・1回だけ打つ']]], ['ツラスロマイシン', [[/^ドラクシンKP/, '消炎剤（ケトプロフェン）入り'], [/^ドラクシン/, '消炎剤なし']]],
+  ['フロルフェニコール', [[/^レスフロール/, '消炎剤（フルニキシン）入り'], [/^フロルガン/, '消炎剤なし'], [/^ニューフロール/, '消炎剤なし・濃い'], [/^フロロコール/, '消炎剤なし・うすい']]],
+  ['セフチオフル', [[/^エクセネルRTU/, 'そのまま使える'], [/^エクセネル注/, '溶かして使う'], [/^セフチオフル/, '溶かして使う'], [/^エクセーデ/, '濃い・長く効く']]], ['アンピシリン', [[/^アンピシリンゾル/, ''], [/アンピシリンナトリウム/, '溶かして静脈に']]],
+  ['ペニシリン', [[/プロカインペニシリン/, ''], [/^結晶ペニシリン/, ''], [/^マイシリン/, 'ストレプトマイシンとの合剤']]], ['チルミコシン', [[/^ミコチル/, ''], [/^チルミコシン注/, ''], [/^チルモベット/, '']]], ['エンロフロキサシン', [[/^エンロフロックス/, '毎日打つ'], [/^バイトリル10%/, '毎日打つ'], [/^バイトリル.*ワンショット/, '1回だけ打つ']]], ['オキシテトラサイクリン', [[/^OTC/, '毎日打つ'], [/^テラマイシン/, '濃い・長く効く']]],
+  ['メロキシカム', [[/^メタカム/, ''], [/^メロキシカム/, '']]], ['フルニキシン', [[/^フォーベット/, ''], [/^フルニキシン/, '']]], ['スルピリン', [[/スルピリン/, ''], [/^ネオアス/, 'せき止めなどとの合剤']]],
+  ['クロプロステノール（PG）', [[/^レジプロン/, ''], [/^ダルマジン/, 'd体・打つ量がちがう']]], ['ジノプロスト（PG）', [[/プロナルゴンF/, '濃さ5mg/mL'], [/プロナルゴンEZ/, '濃さ12.5mg/mL']]], ['プロゲステロン（腟に入れる）', [[/^シダー/, ''], [/^プリットデルタ/, 'エストラジオール入り']]],
+  ['ビタミンE', [[/^ビタミンイー/, ''], [/^イーエスイー/, 'セレン入り']]], ['ウルソデオキシコール酸', [[/^UDCA/, '注射'], [/^ウルソ/, '飲ませる']]], ['ボログルコン酸カルシウム', [[/^カルマデックス/, ''], [/^ニューグロン/, '']]], ['生理食塩液', [[/生食V/, ''], [/^生理食塩液/, '']]], ['キシラジン（鎮静薬）', [[/^セラクタール/, ''], [/^キシラジン/, '']]], ['アチパメゾール（キシラジンをさます薬）', [[/^アンチセダン/, ''], [/^アチパメゾール/, ''], [/^アチパメ注/, '']]], ['プロカイン（局所麻酔）', [[/塩プロ注/, 'アドレナリンなし'], [/^プロカイン注/, 'アドレナリン入り']]], ['リドカイン（局所麻酔・人の薬）', [[/^キシロカイン注射液/, ''], [/^キシロカイン注ポリアンプ/, 'ビアブロック用']]],
+  ['ギプス（材料）', [[/^キャストライト.*号\(ギプス/, ''], [/^スコッチキャスト/, ''], [/^ニールキャスト/, ''], [/シーネ/, '補強・副木']]], ['ギプスの下に巻くもの（材料）', [[/ストッキネット/, 'いちばん内側'], [/^オルテックス/, ''], [/^ブルーラップ/, '']]], ['伸びる包帯（材料）', [[/^テンソプラスト/, 'のりで貼りつく'], [/^シルキーテックス/, 'のりで貼りつく・強め'], [/^ベトラップ/, '毛につかない']]], ['ギプスを切る道具（材料）', [[/^電動ギプスカッター/, '厚いギプスも'], [/^ギプスカッターR/, '薄い所だけ']]],
+  ['BVD生ワクチン', [[/^ボベラ/, '']]], ['hCG', [[/^ゴナトロピン/, '3000単位'], [/^ゲストロン/, '1500単位']]], ['メトクロプラミド', [[/テルペラン/, '5mg/mL'], [/メトクロ注10/, '10mg/mL・2倍の濃さ']]], ['イベルメクチン', [[/^イベルメクチン注/, '皮下注射'], [/^イベルメックPO/, '背中に垂らす']]],
+  ['IBR・BVD・PI3・RS（生が入る）', [[/牛5種混合生/, '生'], [/カーフウィン6/, '生'], [/キャトルウィン-?6/, '生＋BVDは不活化']]], ['IBR・BVD・PI3・RS（不活化・2回）', [[/キャトルウィン-?5K/, ''], [/^ボビバックB5/, ''], [/^ストックガード5/, '']]],
+  ['異常産のワクチン（アカバネなど）', [[/牛異常産4種/, 'アカバネ・チュウザン・アイノ・ピートン'], [/^ボビバックACA/, 'アカバネ・チュウザン・アイノ'], [/^アカバネ病生/, 'アカバネだけ・生']]], ['細菌の肺炎などのワクチン', [[/^リスポバル/, 'マンヘミアだけ・1回'], [/キャトルバクト3/, 'ヒストフィルス・パスツレラ・マンヘミア'], [/牛ヘモフィルス/, 'ヒストフィルスだけ']]], ['子牛の下痢のワクチン（母牛に打つ）', [[/牛下痢5種/, 'ロタ・コロナ・大腸菌'], [/imocolibov/i, '大腸菌だけ']]],
+];
+function _vsIng(d) { const n = _vtNmN(d && d.name); for (const [g, L] of VS_ING) for (let i = 0; i < L.length; i++) if (L[i][0].test(n)) return { g, i, t: L[i][1] }; return null; }
+function _vsHit(d, q) { const m = String(d.usage || '').match(/【成分】([^\n]*)/); return [d.name, d.ingredient, m && m[1], (_vsIng(d) || {}).g, d.maker, _vsGrp(d)].some(t => t && _vfNormQ(t).includes(q)); }
+function _vsIngW(g) { return /ワクチン|^IBR|材料/.test(g) ? '同じ仲間' : '同じ成分'; }   // ワクチンは成分がぴったり同じとは限らない
+function _vsSame(id, d) { const g = _vsIng(d); return g ? Object.entries(_vfData().drugs || {}).filter(([k, x]) => k !== id && x && x.name && !x.archived && (_vsIng(x) || {}).g === g.g).map(([k, x]) => ({ id: k, d: x, i: _vsIng(x).i, t: _vsIng(x).t })).sort((a, b) => a.i - b.i) : []; }
+/* ★ 版0543：在庫の一覧で薬を選んで、見積もり依頼の文をつくる（12/28 本人の依頼）。送るのは本人（共有・メール・コピー）で、ツールからは送らない。
+   相手に見せる文なので、うちの仕入れ値・在庫の数は入れない。選んだ薬はこの端末だけに、その日のあいだ残す（LINEへ移って戻っても消えない） */
+let _vsRq = (() => { try { const r = JSON.parse(localStorage.getItem('vsRq') || 'null'); return r && r.day === today() && r.sel ? r : null; } catch (e) { return null; } })();
+function _vsRqKeep() { try { if (_vsRq) localStorage.setItem('vsRq', JSON.stringify(_vsRq)); else localStorage.removeItem('vsRq'); } catch (e) {} }
+function _vsRqUnits(d) { const one = _vsOneU(d); return +d.perBox > 1 ? ['箱', one] : [one]; }
+function _vsRqL() { const D = _vfData().drugs || {}; return _vsRq ? Object.keys(_vsRq.sel).filter(k => D[k] && !D[k].archived).map(k => [k, D[k], _vsRq.sel[k]]) : []; }
+function vsRqStart() { if (_vsRq) return vsRqEnd(); _vsRq = { day: today(), sel: {} }; _vsRqKeep(); const y = window.scrollY; renderVetStock(); window.scrollTo(0, y); }
+function vsRqEnd() { _vsRq = null; _vsRqKeep(); document.getElementById('vs-rq')?.remove(); const y = window.scrollY; renderVetStock(); window.scrollTo(0, y); }
+function vsRqTap(id, el) { const d = (_vfData().drugs || {})[id]; if (!_vsRq || !d) return; if (_vsRq.sel[id]) delete _vsRq.sel[id]; else _vsRq.sel[id] = { q: '1', u: _vsRqUnits(d)[0] }; _vsRqKeep(); _vsRqPaint(); }
+function vsRqLow() { if (!_vsRq) return; _vsLowList().forEach(([id, d]) => { if (!_vsRq.sel[id]) _vsRq.sel[id] = { q: '1', u: _vsRqUnits(d)[0] }; }); _vsRqKeep(); _vsRqPaint(); }
+function _vsRqPaint() { document.querySelectorAll('#farm-vet .vs-row[data-id]').forEach(r => { const on = !!_vsRq.sel[r.dataset.id], b = r.querySelector('.vs-ck'); r.classList.toggle('rq', on); if (b) { b.textContent = on ? '☑' : '☐'; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); } });
+  const n = _vsRqL().length, c = document.getElementById('vs-rqn'), g = document.getElementById('vs-rqgo'); if (c) c.textContent = n ? `${n}品を選んでいます` : '薬を押して選んでください'; if (g) g.disabled = !n; }
+function _vsRqName(d) { const v = +d.volume > 0 && !new RegExp('(^|[^0-9.])' + String(d.volume).replace('.', '\\.') + '\\s*m[lL]').test(d.name) ? `${d.volume}mL` : '', bx = +d.perBox > 1 ? `1箱${d.perBox}${_vsOneU(d)}入り` : ''; return { nm: d.name, sub: [d.maker, v, bx].filter(Boolean).join('・') }; }
+function _vsRqText() { const to = String(_vsRq.to || '').trim(), sg = String(_vsRq.sign ?? _vsRqSaved().sign).trim(), L = _vsRqL();
+  const w = L.map(([k, d, x], i) => { const n = _vsRqName(d), q = +x.q > 0 ? `　${+x.q}${x.u}` : ''; return `${i + 1}. ${n.nm}${n.sub ? `（${n.sub}）` : ''}${q}`; });
+  return `${to ? to + '\n\n' : ''}いつもお世話になっております。${sg ? sg + 'です。' : ''}\n次の${L.length}品について、お見積もりをお願いいたします。\n\n${w.join('\n')}\n\nそれぞれの単価（税別か税込か）と、納期を教えていただけますでしょうか。${String(_vsRq.memo || '').trim() ? '\n' + String(_vsRq.memo).trim() : ''}\nどうぞよろしくお願いいたします。${sg ? '\n\n' + sg : ''}`; }
+function _vsRqSaved() { try { return Object.assign({ to: '', sign: '小原家畜診療所' }, JSON.parse(localStorage.getItem('vsRqWho') || '{}')); } catch (e) { return { to: '', sign: '小原家畜診療所' }; } }
+function _vsRqSet(k, v) { if (!_vsRq) return; _vsRq[k] = v; if (k !== 'memo') try { localStorage.setItem('vsRqWho', JSON.stringify(Object.assign(_vsRqSaved(), { [k]: v }))); } catch (e) {} _vsRqKeep(); _vsRqPrev(); }
+function _vsRqQ(id, k, v) { if (!_vsRq || !_vsRq.sel[id]) return; _vsRq.sel[id][k] = v; _vsRqKeep(); _vsRqPrev(); }
+function _vsRqPrev() { const p = document.getElementById('vs-rqtx'); if (p) p.textContent = _vsRqText(); }
+function vsRqDel(id) { if (!_vsRq) return; delete _vsRq.sel[id]; _vsRqKeep(); _vsRqPaint(); if (_vsRqL().length) vsRqOpen(); else document.getElementById('vs-rq')?.remove(); }
+function vsRqOpen() {
+  const L = _vsRqL(); if (!L.length) return; const E = _stEsc, W = _vsRqSaved(); if (_vsRq.to == null) _vsRq.to = W.to; if (_vsRq.sign == null) _vsRq.sign = W.sign;
+  const old = document.getElementById('vs-rq'), sc = old ? old.querySelector('.modal').scrollTop : 0; old?.remove();
+  const sup = [...new Set(Object.values(_vfData().drugs || {}).flatMap(d => (Array.isArray(d && d.priceHist) ? d.priceHist : []).map(h => h && h.supplier)).filter(Boolean))];
+  const el = document.createElement('div'); el.id = 'vs-rq'; el.className = 'modal-overlay open'; el.onclick = e => { if (e.target === el) el.remove(); };
+  const lb = 'display:block;font-size:12px;color:var(--muted);text-transform:none;letter-spacing:0;margin-top:10px;';
+  el.innerHTML = `<div class="modal"><h3 style="margin:0 0 6px;">🧾 見積もりを頼む</h3>
+    <label style="${lb}">送る相手（空でもよい）<input list="vs-rqsup" value="${E(_vsRq.to)}" placeholder="例：〇〇薬品 〇〇様" oninput="_vsRqSet('to',this.value)" style="width:100%;font-size:16px;"></label><datalist id="vs-rqsup">${sup.map(x => `<option value="${E(x)}">`).join('')}</datalist>
+    <div style="${lb}">数（空にすると、単価だけを聞く文になります）</div>
+    ${L.map(([id, d, x]) => { const n = _vsRqName(d), U = _vsRqUnits(d); return `<div style="padding:9px 0;border-bottom:1px solid var(--border);"><div style="font-size:14px;font-weight:700;overflow-wrap:anywhere;">${E(n.nm)}</div>${n.sub ? `<div class="vs-sub">${E(n.sub)}</div>` : ''}
+      <div style="display:flex;gap:8px;align-items:center;margin-top:6px;"><input type="number" inputmode="numeric" min="0" step="1" value="${E(x.q)}" aria-label="${E(d.name)}の数" oninput="_vsRqQ('${E(id)}','q',this.value)" style="width:84px;margin:0;font-size:16px;">${U.length > 1 ? `<select aria-label="${E(d.name)}の単位" onchange="_vsRqQ('${E(id)}','u',this.value)" style="width:auto;margin:0;font-size:16px;">${U.map(u => `<option${u === x.u ? ' selected' : ''}>${E(u)}</option>`).join('')}</select>` : `<span>${E(U[0])}</span>`}<button type="button" class="vs-chip" style="margin-left:auto;" onclick="vsRqDel('${E(id)}')">外す</button></div></div>`; }).join('')}
+    <label style="${lb}">書き足すこと<textarea rows="2" placeholder="例：同じ成分の後発品があれば、その値段もお願いします" oninput="_vsRqSet('memo',this.value)" style="width:100%;font-size:16px;">${E(_vsRq.memo || '')}</textarea></label>
+    <label style="${lb}">こちらの名前<input value="${E(_vsRq.sign)}" oninput="_vsRqSet('sign',this.value)" style="width:100%;font-size:16px;"></label>
+    <div style="${lb}">送る文</div><div id="vs-rqtx" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:13.5px;line-height:1.7;border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--bg3);"></div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;"><button type="button" class="btn btn-primary" style="flex:1 1 150px;" onclick="vsRqSend()">${navigator.share ? 'LINE・メールなどで送る' : 'メールで送る'}</button><button type="button" class="btn btn-secondary" style="flex:1 1 110px;" onclick="_copyText(_vsRqText())">文をコピー</button></div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;"><button type="button" class="btn btn-secondary" style="flex:1 1 150px;" onclick="document.getElementById('vs-rq').remove()">薬を選び直す</button><button type="button" class="btn btn-secondary" style="flex:1 1 110px;" onclick="vsRqEnd()">おわる</button></div></div>`;
+  document.body.appendChild(el); _vsRqPrev(); if (sc) el.querySelector('.modal').scrollTop = sc;
+}
+async function vsRqSend() { const t = _vsRqText(); if (navigator.share) { try { await navigator.share({ text: t }); } catch (e) { if (e && e.name !== 'AbortError') _copyText(t); } return; } location.href = 'mailto:?subject=' + encodeURIComponent('お見積もりのお願い') + '&body=' + encodeURIComponent(t.replace(/\n/g, '\r\n')); }
+/* ★ 版0544：在庫の一覧は「種類 → 系統 → 薬」の3段（12/28 本人の依頼）。抗生剤はペニシリン系・マクロライド系など、消炎剤はNSAIDsなど、麻酔・ワクチン・処置材料も中身で分ける */
+const VS_HOR = [[/レジプロン|ダルマジン|プロナルゴン|クロプロステ|ジノプロスト|エストラメイト/, 'PG'], [/コンサルタン|イトレリン|GnRH|フェルチレリン|ブセレリン|エストマール/i, 'GnRH'], [/ゴナトロピン|ゲストロン/, 'hCG'], [/アントリン|FSH/i, 'FSH'], [/シダー|CIDR|プリット|ルテウム|プロゲステロン/i, '黄体ホルモン（P4）'], [/オバホルモン|ホーリン|エストラジオール|エストリオール/, '卵胞ホルモン（E2・E3）'], [/アトニン|オキシトシン/, 'オキシトシン']];
+const VS_GRP_ORDER = [...VS_HOR.map(x => x[1]), 'ペニシリン系', 'セフェム系', 'マクロライド系', 'キノロン系', 'アンフェニコール系', 'テトラサイクリン系', 'アミノグリコシド系', 'リンコマイシン系', 'サルファ剤', 'ポリペプチド系', '合剤（2系統以上）', 'NSAIDs（非ステロイド）', 'ステロイド', 'ピリン系', '抗ヒスタミン', '鎮静', '鎮静をさます', '局所麻酔', 'IBR・BVD・PI3・RS（生が入る）', 'IBR・BVD・PI3・RS（不活化・2回）', 'BVD生ワクチン', '細菌の肺炎などのワクチン', '子牛の下痢のワクチン（母牛に打つ）', '異常産のワクチン（アカバネなど）', 'ギプス', 'ギプスの下に巻くもの', '伸びる包帯', 'ギプスを切る道具'];
+function _vsGrp(d) { const c = d.category || 'その他', g = (_vsIng(d) || {}).g || '';
+  if (c === '抗生剤') return _vsSysOf(d) || 'そのほか';
+  if (c === '解熱・鎮痛・抗炎症剤') return /^NSAID/i.test(d.antiinfSystem || '') ? 'NSAIDs（非ステロイド）' : d.antiinfSystem || 'そのほか';
+  if (c === 'ホルモン剤') { const h = VS_HOR.find(([r]) => r.test(d.name || '')); return h ? h[1] : 'そのほか'; }
+  if (c === '麻酔薬') return /さます/.test(g) ? '鎮静をさます' : /鎮静/.test(g) ? '鎮静' : /局所/.test(g) ? '局所麻酔' : 'そのほか';
+  if (c === 'ワクチン' || c === '処置材料') return g.replace('（材料）', '') || 'そのほか';
+  return ''; }
+function _vsIngName(d) { const g = _vsIng(d); if (g && !/ワクチン|^IBR|材料/.test(g.g)) return g.g.replace(/（(局所麻酔|鎮静薬|キシラジンをさます薬).*?）/, ''); const t = String(d.ingredient || '').split(/\n/)[0].replace(/[\s　]*[（(]?[0-9０-９][0-9０-９.,]*\s*(mg|μg|µg|g|万?単位|％|%|IU|mL|ml).*$/, '').replace(/[（(][^）)]*$/, '').trim(); return t.length > 26 ? '' : t; }
+function vsMore(b) { const g = b.closest('.vs-g'), k = g.dataset.k, on = g.classList.toggle('open'); (window._vsFold = window._vsFold || {})[k] = on; b.setAttribute('aria-expanded', on); }
 function renderVetStock() {
   const box = document.getElementById('farm-vet'); if (!box) return;
   const hint = document.getElementById('vet-cow-hint'); if (hint) hint.innerHTML = '';
@@ -17604,50 +17908,81 @@ function renderVetStock() {
   const E = _stEsc, D = _vfData().drugs || {};
   let L = Object.entries(D).filter(([id, d]) => d && d.name && !d.archived).map(([id, d]) => ({ id, d, st: _vsStock(id) }));
   const lowN = L.filter(x => +x.d.threshold > 0 && ['low', 'out'].includes(_vsLevel(x.d, x.st))).length;
-  if (_vsQ) { const q = _vsQ.toLowerCase(); L = L.filter(x => String(x.d.name).toLowerCase().includes(q)); }
+  if (_vsQ) { const q = _vfNormQ(_vsQ); if (q) L = L.filter(x => _vsHit(x.d, q)); }   // ★ 版0542：成分・同じ成分の名前・メーカーでも、ひらがなでも探せる
   if (_vsLowOnly) L = L.filter(x => ['low', 'out'].includes(_vsLevel(x.d, x.st)));
   const grp = {}; L.forEach(x => { const c = x.d.category || 'その他'; (grp[c] = grp[c] || []).push(x); });
   const cats = VS_CAT_ORDER.filter(c => grp[c]).concat(Object.keys(grp).filter(c => !VS_CAT_ORDER.includes(c)));
+  const U = _vsUsed(), all = !!_vsQ || _vsLowOnly; L.forEach(x => { x.star = _vsStar(x.id, x.d, U); x.ing = _vsIng(x.d); });
   const badge = (lv, d) => lv === 'out' ? '<span class="vs-b vs-out">在庫切れ</span>' : lv === 'low' ? '<span class="vs-b vs-low">要発注</span>' : lv === 'neg' ? '<span class="vs-b" style="color:var(--muted);">入荷の入れもれ？</span>' : lv === 'ref' ? '<span class="vs-b" style="color:var(--muted);">登録だけ</span>' : '';
-  const row = x => { const d = x.d, lv = _vsLevel(d, x.st), u = _vsUnits(d);
-    const wd = [d.wdMeat > 0 ? `食肉${d.wdMeat}日` : '', d.wdMilkH > 0 ? `搾乳${d.wdMilkH}時間` : ''].filter(Boolean).join(' ');
-    const cold = d.storage && /冷所|冷蔵|冷凍|凍結|要冷/.test(d.storage) ? `❄${/冷凍/.test(d.storage) ? '冷凍' : /冷蔵/.test(d.storage) ? '冷蔵' : '冷所'}` : '';
-    const sub = [u.desc, wd, cold, +d.threshold > 0 ? `${_vsFmt(d, +d.threshold)}以下で要発注` : ''].filter(Boolean).join('｜');
-    return `<div class="vs-row" onclick="vsOpenDrug('${E(x.id)}')"><div style="min-width:0;flex:1;"><div class="vs-nm">${E(d.name)}</div>${sub ? `<div class="vs-sub">${E(sub)}</div>` : ''}</div>
-      <div class="vs-right"><div class="vs-st ${lv}">${lv === 'neg' ? '−' + E(_vsFmt(d, -x.st)) : E(_vsFmt(d, x.st))}</div>${badge(lv, d)}</div></div>`; };
+  const row = (x, cl) => { const d = x.d, lv = _vsLevel(d, x.st);
+    const wd = [d.wdMeat > 0 ? `食肉${d.wdMeat}日` : d.wdUnknown ? '休薬は説明書で確認' : '', d.wdMilkH > 0 ? `搾乳${d.wdMilkH}時間` : ''].filter(Boolean).join('・');
+    const s1 = /^(ワクチン|処置材料)$/.test(d.category || '') ? (x.ing && x.ing.t) || (d.category === 'ワクチン' ? _vsIngName(d) : '') : [_vsIngName(d), x.ing ? x.ing.t : ''].filter(Boolean).join('・');
+    return `<div class="vs-row${cl}${_vsRq && _vsRq.sel[x.id] ? ' rq' : ''}" data-id="${E(x.id)}" onclick="${_vsRq ? 'vsRqTap' : 'vsOpenDrug'}('${E(x.id)}')">${_vsRq ? `<button type="button" class="vs-star vs-ck${_vsRq.sel[x.id] ? ' on' : ''}" role="checkbox" aria-checked="${!!_vsRq.sel[x.id]}" aria-label="${E(d.name)}を見積もりに入れる">${_vsRq.sel[x.id] ? '☑' : '☐'}</button>` : ''}<button type="button" ${_vsRq ? 'hidden ' : ''}class="vs-star${x.star ? ' on' : ''}" aria-label="${E(d.name)}：${x.star ? '普段扱う薬（押すと外す）' : '普段は扱わない薬（押すと★を付ける）'}" onclick="vsStarTap('${E(x.id)}',event)">${x.star ? '★' : '☆'}</button><div class="vs-mid"><div class="vs-nm">${E(d.name)}${_genB(d)}${_gekB(d)}</div>${s1 ? `<div class="vs-sub">${E(s1)}</div>` : ''}${wd ? `<div class="vs-sub">${E(wd)}</div>` : ''}</div>
+      <div class="vs-right">${lv === 'ref' ? '<span class="vs-ref">登録だけ</span>' : `<div class="vs-st ${lv}">${lv === 'neg' ? '−' + E(_vsFmt(d, -x.st)) : lv === 'out' ? '' : E(_vsFmt(d, x.st))}</div>${badge(lv, d)}`}</div></div>`; };
+  /* 系統の中：成分ごとに並べる（★のある成分が先）。★のない薬は「ほか○品」に入れ、開くと同じ成分の薬の隣に出る */
+  const gname = c => { const o = {}; grp[c].forEach(x => { const g = _vsGrp(x.d); (o[g] = o[g] || []).push(x); }); const r = g => { const i = VS_GRP_ORDER.indexOf(g); return i >= 0 ? i : g === 'そのほか' ? 999 : 500; }; return Object.keys(o).sort((a, b) => r(a) - r(b)).map(g => [g, o[g]]); };
+  const body = (c, i) => gname(c).map(([g, G], j) => { const key = x => x.ing ? x.ing.g : 'z' + x.id, best = {}, name = {}; G.forEach((x, n) => { const k = key(x); best[k] = Math.min(best[k] ?? 9, x.star ? 0 : 1); if (name[k] == null) name[k] = n; });
+    const S = G.slice().sort((a, b) => best[key(a)] - best[key(b)] || name[key(a)] - name[key(b)] || b.star - a.star || (a.ing ? a.ing.i - b.ing.i : 0)), H = all ? [] : S.filter(x => !x.star), k = c + '/' + g;
+    return `<div class="vs-g${(window._vsFold || {})[k] ? ' open' : ''}" data-k="${E(k)}">${g ? `<div class="vs-gh" id="vs-g-${i}-${j}">${E(g)}</div>` : ''}${S.map((x, n) => row(x, (!all && !x.star ? ' vs-x' : '') + (n && key(S[n - 1]) === key(x) ? ' vs-same' : ''))).join('')}${H.length ? `<button type="button" class="vs-mo" aria-expanded="${!!(window._vsFold || {})[k]}" onclick="vsMore(this)"><b class="c">▸ ☆ ほか${H.length}品</b><b class="o">▾ ☆ の${H.length}品をたたむ</b><span class="c">${H.map(x => E(x.d.name) + _szT(x.d)).join('、')}</span></button>` : ''}</div>`; }).join('');
+  const subs = (c, i) => /^(抗生剤|ホルモン剤)$/.test(c) ? gname(c).map(([g, G], j) => [g, i + '-' + j, G.length]) : [];   // 抗生剤・ホルモン剤は系統へも飛べる
   box.innerHTML = `<style>
-    .vs-top{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap;}
-    .vs-top input{flex:1;min-width:150px;margin:0;font-size:14px;}
+    .vs-star{flex:0 0 40px;width:40px;height:40px;margin:-4px 0 -4px -8px;border:none;background:none;font-size:21px;line-height:1;color:var(--muted);cursor:pointer;padding:0;} .vs-star.on{color:#fbbf24;} .vs-star[hidden]{display:none;} .vs-ck.on{color:var(--accent);} .vs-row.rq{background:var(--bg3);}
+    .vs-rqbar{position:sticky;bottom:calc(92px + env(safe-area-inset-bottom));z-index:21;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--bg2);border:1px solid var(--accent);border-radius:12px;padding:10px 12px;margin-top:10px;} .vs-rqbar b{flex:1 1 150px;font-size:14px;} .vs-rqbar button{margin:0;} @media (min-width:761px){.vs-rqbar{bottom:16px;}}
+    .vs-gh{font-size:14px;font-weight:700;color:var(--text);background:var(--bg3);border-radius:8px;padding:8px 12px;margin-top:14px;}
+    .vs-g:not(.open) .vs-x{display:none;} .vs-g.open .c,.vs-g:not(.open) .o{display:none;}
+    .vs-mo{display:block;width:100%;text-align:left;font-family:inherit;background:none;border:none;color:var(--muted);font-size:12.5px;line-height:1.7;padding:10px 8px 10px 12px;cursor:pointer;overflow-wrap:anywhere;} .vs-mo b{font-size:13px;color:var(--text);margin-right:8px;white-space:nowrap;}
+    .vs-top{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;} .vs-top input{grid-column:1/-1;width:100%;margin:0;font-size:16px;} .vs-top .vs-chip{white-space:normal;border-radius:10px;padding:10px 6px;line-height:1.4;}
     .vs-chip{font-size:13px;padding:7px 12px;border-radius:16px;border:1px solid var(--border);background:var(--bg3);color:var(--text);cursor:pointer;white-space:nowrap;}
     .vs-chip.on{border-color:var(--warn);color:var(--warn);font-weight:700;}
-    .vs-cat{font-size:11px;font-weight:700;color:var(--muted);letter-spacing:1px;padding:10px 2px 4px;border-bottom:1px solid var(--border);margin-bottom:4px;}
-    .vs-row{display:flex;gap:10px;align-items:center;padding:10px 8px;border-bottom:1px solid var(--border);cursor:pointer;}
-    .vs-nm{font-size:14.5px;font-weight:700;overflow-wrap:anywhere;}
-    .vs-sub{font-size:11.5px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere;}
+    .vs-cat{font-size:17px;font-weight:800;color:var(--text);padding:26px 2px 8px;border-bottom:2px solid var(--border);} .vs-cat span{font-size:12px;font-weight:400;color:var(--muted);margin-left:8px;}
+    .vs-row{display:flex;gap:8px;align-items:center;padding:11px 8px;border-top:1px solid var(--border);cursor:pointer;} .vs-cat+.vs-g>.vs-row:first-child,.vs-gh+.vs-row{border-top:none;} .vs-row.vs-same{border-top-color:transparent;}
+    .vs-mid{min-width:0;flex:1;} .vs-ref{font-size:12px;color:var(--muted);}
+    .vs-nm{font-size:15px;font-weight:700;overflow-wrap:anywhere;}
+    .vs-sub{font-size:12.5px;line-height:1.5;color:var(--muted);margin-top:2px;overflow-wrap:anywhere;}
     .vs-right{text-align:right;flex:0 0 auto;max-width:46%;}
     .vs-st{font-size:15px;font-weight:700;font-family:'JetBrains Mono',monospace;overflow-wrap:anywhere;}
     .vs-st.ok{color:var(--text);} .vs-st.low{color:var(--warn);} .vs-st.out{color:var(--danger);} .vs-st.neg,.vs-st.ref{color:var(--muted);}
     .vs-b{display:inline-block;font-size:11px;font-weight:700;padding:1px 8px;border-radius:9px;margin-top:3px;border:1px solid currentColor;}
     .vs-low{color:var(--warn);} .vs-out{color:var(--danger);}
+    .vs-jump{position:sticky;top:var(--vsh,56px);z-index:20;background:var(--bg);padding:6px 0;margin-bottom:4px;border-bottom:1px solid var(--border);}
+    .vs-jump select{width:100%;font-size:16px;margin:0;} .vs-idx{display:none;}
+    @media (min-width:1000px){.vs-top{grid-template-columns:2fr 1fr 1fr 1fr 1fr;} .vs-top input{grid-column:auto;} .vs-jump{display:none;} .vs-2{display:grid;grid-template-columns:210px minmax(0,1fr);gap:26px;align-items:start;} .vs-idx{display:block;position:sticky;top:calc(var(--vsh,56px) + 8px);max-height:calc(100vh - var(--vsh,56px) - 24px);overflow-y:auto;margin-top:18px;}
+      .vs-idx button{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;font-family:inherit;font-size:13.5px;color:var(--text);background:none;border:none;border-radius:7px;padding:6px 10px;cursor:pointer;} .vs-idx button.s{font-size:12.5px;color:var(--muted);padding:4px 10px 4px 24px;} .vs-idx button:hover{background:var(--bg3);} .vs-idx i{font-style:normal;color:var(--muted);}}
   </style>
-  <div class="vs-top"><input type="search" placeholder="🔍 薬の名前で探す" value="${E(_vsQ)}" oninput="_vsQ=this.value;clearTimeout(window._vsT);window._vsT=setTimeout(()=>{renderVetStock();const i=document.querySelector('.vs-top input');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}},250)">
+  <div class="vs-top"><input type="search" placeholder="🔍 名前・成分で探す" value="${E(_vsQ)}" oninput="_vsQ=this.value;clearTimeout(window._vsT);window._vsT=setTimeout(()=>{renderVetStock();const i=document.querySelector('.vs-top input');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}},250)">
     <button type="button" class="vs-chip ${_vsLowOnly ? 'on' : ''}" onclick="_vsLowOnly=!_vsLowOnly;renderVetStock()">⚠ 要発注・在庫切れ ${lowN ? lowN + '品' : ''}</button>
     <button type="button" class="vs-chip" onclick="vsEditDrug('')">＋ 薬を登録</button>
-    <button type="button" class="vs-chip" style="border-color:var(--accent);color:var(--accent);font-weight:700;" onclick="vsSlipOpen()">📷 納品書から入荷</button></div>
-  ${cats.length ? cats.map(c => `<div class="vs-cat">${E(c)}（${grp[c].length}）</div>${grp[c].map(row).join('')}`).join('') : `<div style="padding:24px;text-align:center;color:var(--muted);font-size:13px;">${_vsLowOnly ? '要発注・在庫切れの薬はありません' : '該当する薬がありません'}</div>`}
-  <div style="font-size:11px;color:var(--muted);margin-top:10px;line-height:1.6;">薬を押すと、値段・メーカーなどの情報と、入荷・数え直し・置き薬・廃棄・最近の出入りが見られます。</div>
-  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:12px;"><button type="button" class="st-act" style="padding:10px 4px;" onclick="vtOpenLedger()">📒 出納帳</button><button type="button" class="st-act" style="padding:10px 4px;" onclick="vtOpenNenpo()">📊 診療年報</button><button type="button" class="st-act" style="padding:10px 4px;" onclick="_vtPrintInvSheet()">🖨 棚卸し表</button></div>`;
+    <button type="button" class="vs-chip" style="border-color:var(--accent);color:var(--accent);font-weight:700;" onclick="vsSlipOpen()">📷 納品書から入荷</button>
+    <button type="button" class="vs-chip ${_vsRq ? 'on' : ''}" onclick="vsRqStart()">${_vsRq ? '✕ 見積もりをやめる' : '🧾 見積もりを頼む'}</button></div>
+  ${_vsRq ? `<div style="font-size:13px;line-height:1.7;margin-bottom:8px;">見積もりを頼む薬を押して選んでください。${lowN ? ` <button type="button" class="vs-chip" onclick="vsRqLow()">要発注の${_vsLowList().length}品を選ぶ</button>` : ''}</div>` : ''}
+  ${cats.length > 1 ? `<div class="vs-jump" id="vs-jump"><select onchange="if(this.value!=='')vsJump(this.value);this.value=''" aria-label="種類へ飛ぶ"><option value="">📂 種類をえらんで飛ぶ</option>${cats.map((c, i) => `<option value="${i}">${E(c)}（${grp[c].length}）</option>${subs(c, i).map(([g, k, n]) => `<option value="${k}">　　${E(g)}（${n}）</option>`).join('')}`).join('')}</select></div>` : ''}
+  <div class="${cats.length > 1 ? 'vs-2' : ''}">${cats.length > 1 ? `<div class="vs-idx">${cats.map((c, i) => `<button type="button" onclick="vsJump('${i}')"><span>${E(c)}</span><i>${grp[c].length}</i></button>${subs(c, i).map(([g, k, n]) => `<button type="button" class="s" onclick="vsJump('${k}')"><span>${E(g)}</span><i>${n}</i></button>`).join('')}`).join('')}</div>` : ''}<div style="min-width:0;">
+  ${cats.length ? cats.map((c, i) => `<div class="vs-cat" id="vs-c-${i}">${E(c)}<span>${grp[c].length}品</span></div>${body(c, i)}`).join('') : `<div style="padding:24px;text-align:center;color:var(--muted);font-size:13px;">${_vsLowOnly ? '要発注・在庫切れの薬はありません' : '該当する薬がありません'}</div>`}
+  </div></div>
+  <div style="font-size:11px;color:var(--muted);margin-top:10px;line-height:1.6;">★は普段うちで扱う薬です。★を押すと付け外しできます。${_genB({ generic: true })} は後発品（ジェネリック）、${_gekB({ regulation: { geki: true } })} は劇薬です。同じ成分でも、濃さや打つ量がちがうことがあります。薬を押すと、値段・メーカーなどの情報と、入荷・数え直し・置き薬・廃棄・最近の出入りが見られます。</div>
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:12px;"><button type="button" class="st-act" style="padding:10px 4px;" onclick="vtOpenLedger()">📒 出納帳</button><button type="button" class="st-act" style="padding:10px 4px;" onclick="vtOpenNenpo()">📊 診療年報</button><button type="button" class="st-act" style="padding:10px 4px;" onclick="_vtPrintInvSheet()">🖨 棚卸し表</button></div>
+  ${_vsRq ? `<div class="vs-rqbar"><b id="vs-rqn"></b><button type="button" class="btn btn-primary" id="vs-rqgo" onclick="vsRqOpen()">見積もりの文をつくる</button></div>` : ''}`;
+  if (_vsRq) _vsRqPaint();
+  box.style.setProperty('--vsh', _vsHeadH() + 'px');
 }
+/* ★ 版0536：在庫の一覧で、種類（抗生剤・ホルモン剤など）の所へすぐ飛ぶ。上に付いてくる欄なので、どこまで下がっていても押せる */
+function _vsHeadH() { const h = document.querySelector('.header'); return h && getComputedStyle(h).position === 'sticky' ? h.offsetHeight : 0; }
+function vsJump(i) { const e = document.getElementById((String(i).includes('-') ? 'vs-g-' : 'vs-c-') + i), j = document.getElementById('vs-jump'); if (!e) return; e.style.scrollMarginTop = (_vsHeadH() + (j ? j.offsetHeight : 0) + 4) + 'px'; e.scrollIntoView({ block: 'start' }); }
+/* ★ 版0541：入れまちがえた出入りを1件だけ取り消す（元の薬品管理ツールにあった）。治療・処置とつながった分は、記録と在庫がずれるので消さない */
+async function vsMvDel(k, id) { const m = (_vfData().movements || {})[k], d = (_vfData().drugs || {})[id]; if (!m || !d || m.treatId || m.cowId) return; const q = Math.round((+m.qty || 0) * 10) / 10, st = _vsStock(id);
+  if (!(await appConfirm(`${d.name}\n${String(m.date || '').replace(/-/g, '/')} の「${VS_MV_LABEL[m.type] || m.type}」${q > 0 ? '＋' : ''}${q}${_vsUnits(d).small || ''} を取り消しますか？\n\n在庫は ${_vsFmt(d, st)} から ${_vsFmt(d, Math.round((st - (+m.qty || 0)) * 100) / 100)} になります。`, { ok: '取り消す' }))) return;
+  if (!(_vfData().movements || {})[k] || _vfWrite({ ['movements/' + k]: null }) === false) return; vsOpenDrug(id); if (_vfMode === 'stock') renderVetStock(); }
 const VS_MV_LABEL = { in: '入荷', use: '使用', dispense: '置き薬', dispose: '廃棄', adjust: '数え直し', drug: '登録' };
 /* ★ 版0535：値段・メーカーなど、前の薬品管理ツールで見られた項目を、薬を押した画面で見られるようにした（前は「直す」画面を開かないと見えなかった） */
 function _vsOneU(d) { const f = _vsForm(d); return f === 'powder' ? '包' : f === 'ampoule' ? 'A' : f === 'vial' || f === 'drip' ? '本' : (d.unit && !/^(m?l|ℓ)$/i.test(d.unit) ? d.unit : '本'); }
 function _vsPriceTx(d) { if (!(+d.price > 0)) return ''; const p = _drugPriceAt(d, today()), u = _vsOneU(d); return _drugBoxPrice(d) ? `1箱（${d.perBox}${u}） ${p.toLocaleString()}円・1${u}あたり 約${Math.round(p / d.perBox).toLocaleString()}円` : `1${u} ${p.toLocaleString()}円`; }
 function _vsSpecHTML(d) {
+  const sm = (() => { const V = _vfData().drugs || {}, id = Object.keys(V).find(k => V[k] === d); return id ? _vsSame(id, d) : []; })();
   const E = _stEsc, f = _vsForm(d), H = (Array.isArray(d.priceHist) ? d.priceHist : []).filter(h => h && +h.price > 0), rg = d.regulation || {};
   const mlY = +d.price > 0 && (f === 'vial' || f === 'drip') && +d.volume > 0 ? _drugPriceAt(d, today()) / _drugPer(d) / d.volume : 0;
   const L = [['値段', _vsPriceTx(d) ? E(_vsPriceTx(d)) + (mlY ? `<br><span style="color:var(--muted);">1mLあたり 約${(mlY >= 10 ? Math.round(mlY) : Math.round(mlY * 10) / 10).toLocaleString()}円</span>` : '') : '<span style="color:var(--muted);">まだ入っていません</span>'],
     ['値段の変化', H.length > 1 ? H.map(h => `${h.date === '0000-00-00' ? 'はじめ' : E(String(h.date).replace(/-/g, '/'))}　${(+h.price).toLocaleString()}円${h.supplier ? '（' + E(h.supplier) + '）' : ''}`).join('<br>') : ''],
-    ['メーカー', E(d.maker || '')], ['成分', E(d.ingredient || '')], ['種類', E([d.category, d.abxSystem, d.antiinfSystem].filter(Boolean).join('・'))], ['打ち方', E(d.route || '')],
+    ['メーカー', E(d.maker || '')], ['成分', E(d.ingredient || '')], ['種類', E([d.category, d.abxSystem, d.antiinfSystem].filter(Boolean).join('・'))], [(g => g ? _vsIngW(g.g) : '')(_vsIng(d)), sm.map(x => `<span onclick="vsOpenDrug('${E(x.id)}')" style="text-decoration:underline;cursor:pointer;">${E(x.d.name)}</span>${_genB(x.d)}${x.t ? `<span style="color:var(--muted);">（${E(x.t)}）</span>` : ''}`).join('<br>')], ['先発・後発', _vfGen(d) ? '後発品（ジェネリック）' : ''], ['打ち方', E(d.route || '')], ['量', +d.doseMinKg > 0 && +d.doseMaxKg > +d.doseMinKg ? `体重1kgあたり ${d.doseMinKg}〜${d.doseMaxKg}mL` : +d.dosePerKg > 0 ? `体重1kgあたり ${d.dosePerKg}mL` : ''], ['要発注のめやす', +d.threshold > 0 ? E(_vsFmt(d, +d.threshold)) + ' 以下' : ''],
     ['容量', +d.volume > 0 ? `1${_vsOneU(d)} ${d.volume}mL${+d.perBox > 1 ? `・1箱 ${d.perBox}${_vsOneU(d)}` : ''}` : +d.perBox > 1 ? `1箱 ${d.perBox}${_vsOneU(d)}` : ''],
     ['規制区分', E(VS_REG.filter(([k]) => rg[k]).map(([, l]) => l).join('・'))], ['有効期間', E(d.expiry || '')], ['保管', E(d.storage || '')]].filter(x => x[1]);
   return `<div style="border:1px solid var(--border);border-radius:10px;padding:4px 12px;margin-top:14px;"><div style="font-size:14px;font-weight:700;padding:7px 0 5px;">💴 値段・メーカーなど</div>${L.map(([k, v]) => `<div style="display:grid;grid-template-columns:72px minmax(0,1fr);gap:8px;font-size:13.5px;line-height:1.6;padding:6px 0;border-top:1px solid var(--border);"><span style="color:var(--muted);font-size:12.5px;">${k}</span><span style="overflow-wrap:anywhere;">${v}</span></div>`).join('')}</div>`;
@@ -17660,7 +17995,7 @@ function vsOpenDrug(id) {
   document.getElementById('vs-modal')?.remove();
   const el = document.createElement('div'); el.id = 'vs-modal'; el.className = 'modal-overlay open';
   el.innerHTML = `<div class="modal" style="max-width:520px;">
-    <div class="modal-header" style="display:flex;flex-wrap:nowrap;align-items:flex-start;gap:8px;"><div class="modal-title" style="flex:1;min-width:0;overflow-wrap:anywhere;">📦 ${E(d.name)}</div><button class="modal-close" style="flex:0 0 auto;" onclick="document.getElementById('vs-modal').remove()">✕</button></div>
+    <div class="modal-header" style="display:flex;flex-wrap:nowrap;align-items:flex-start;gap:8px;"><div class="modal-title" style="flex:1;min-width:0;overflow-wrap:anywhere;">📦 ${E(d.name)}${_genB(d)}${_gekB(d)}</div><button class="modal-close" style="flex:0 0 auto;" onclick="document.getElementById('vs-modal').remove()">✕</button></div>
     <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:10px;"><span style="font-size:12px;color:var(--muted);">今の在庫${u.desc ? `（${E(u.desc)}）` : ''}</span>
       <span style="font-size:22px;font-weight:800;font-family:'JetBrains Mono',monospace;color:${lv === 'out' ? 'var(--danger)' : lv === 'low' ? 'var(--warn)' : 'var(--text)'};">${E(_vsFmt(d, st))}${lv === 'out' ? ' <span class="vs-b vs-out" style="font-size:12px;">在庫切れ</span>' : lv === 'low' ? ' <span class="vs-b vs-low" style="font-size:12px;">要発注</span>' : ''}</span></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--border);border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-bottom:10px;">
@@ -17683,7 +18018,7 @@ function vsOpenDrug(id) {
     <div style="font-size:12px;font-weight:700;color:var(--muted);margin:16px 0 4px;">最近の出入り</div>
     ${mv.length ? mv.map(([k, m]) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 2px;border-bottom:1px solid var(--border);font-size:12.5px;">
       <span style="min-width:0;overflow-wrap:anywhere;"><span style="color:var(--muted);">${E(String(m.date || '').slice(5).replace('-', '/'))}</span>　<b>${E(VS_MV_LABEL[m.type] || m.type || '')}</b>　${E([cowNm(m), m.memo || ''].filter(Boolean).join('　'))}</span>
-      <span style="white-space:nowrap;font-family:'JetBrains Mono',monospace;color:${(+m.qty || 0) < 0 ? 'var(--muted)' : 'var(--text)'};">${(+m.qty || 0) > 0 ? '＋' : ''}${E(String(Math.round((+m.qty || 0) * 10) / 10))}${E(u.small || u.big)}</span></div>`).join('') : '<div style="font-size:12px;color:var(--muted);">まだ出入りの記録がありません</div>'}
+      <span style="white-space:nowrap;font-family:'JetBrains Mono',monospace;color:${(+m.qty || 0) < 0 ? 'var(--muted)' : 'var(--text)'};">${(+m.qty || 0) > 0 ? '＋' : ''}${E(String(Math.round((+m.qty || 0) * 10) / 10))}${E(u.small || u.big)}${m.treatId || m.cowId ? '' : ` <button type="button" class="st-act" style="padding:3px 9px;margin-left:6px;color:var(--danger);" aria-label="この出入りを取り消す" onclick="vsMvDel('${E(k)}','${E(id)}')">✕</button>`}</span></div>`).join('') + '<div style="font-size:11.5px;color:var(--muted);margin-top:6px;line-height:1.6;">入れまちがえた入荷・棚卸し・置き薬・廃棄は ✕ で取り消せます。治療で使った分は、治療の記録を直すと在庫も直ります。</div>' : '<div style="font-size:12px;color:var(--muted);">まだ出入りの記録がありません</div>'}
   </div>`;
   document.body.appendChild(el);
   window._vsCur = { id, f, u }; vsMode('in');
@@ -17753,9 +18088,10 @@ function _drugPriceAt(d, date) {
   if (!H.length) return +d.price > 0 ? +d.price : 0;
   let p = 0; H.forEach(h => { if (String(h.date) <= String(date || '9999')) p = +h.price; }); return p || +H[0].price || 0;
 }
-function _drugPriceUp(id, d, newPrice, date, supplier) {   // 薬価を変える書きこみ（priceHist に足す）を返す
+function _drugPriceUp(id, d, newPrice, date, supplier, fix) {   // 薬価を変える書きこみ（priceHist に足す）を返す
   newPrice = Math.round(+newPrice || 0); if (!(newPrice > 0) || newPrice === +d.price) return {};
   const H = Array.isArray(d.priceHist) ? d.priceHist.slice() : (+d.price > 0 ? [{ date: '0000-00-00', price: +d.price }] : []);
+  if (fix) for (let i = H.length - 1; i >= 0; i--) if (H[i] && H[i].date === (date || today()) && !H[i].supplier) H.splice(i, 1);   // ★ 版0538：手で入れた値段を同じ日に入れ直したら、打ちまちがいの直しとして置きかえる（残すと、前の治療の薬代がまちがえた値段のままになる）。納品書の値段は残す
   H.push({ date: date || today(), price: newPrice, ...(supplier ? { supplier } : {}) });
   return { ['drugs/' + id + '/price']: newPrice, ['drugs/' + id + '/priceHist']: H };
 }
@@ -17866,7 +18202,7 @@ function _slipRender() {
     const rows = S.items.map((it, i) => { const d = (_vfData().drugs || {})[it.drugId] || {}, u = d.name ? _vsUnits(d) : { big: '', desc: '' };
       return `<div style="border-bottom:1px solid var(--border);padding:8px 0;${it.off ? 'opacity:.45;' : ''}">
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><input type="checkbox" ${it.off ? '' : 'checked'} onchange="_slip.items[${i}].off=!this.checked;_slipRender()" style="width:20px;height:20px;margin:0;flex:0 0 auto;">
-          <select onchange="_slip.items[${i}].drugId=this.value==='__new__'?'':this.value;_slip.items[${i}].isNew=this.value==='__new__';_slipRender()" style="flex:1 1 180px;min-width:0;font-size:15px;margin:0;"><option value="">薬を選ぶ</option><option value="__new__" ${it.isNew ? 'selected' : ''}>＋ 新しい薬として登録</option>${drugs.map(([id, x]) => `<option value="${E(id)}" ${id === it.drugId && !it.isNew ? 'selected' : ''}>${E(x.name)}</option>`).join('')}</select>
+          <select onchange="_slip.items[${i}].drugId=this.value==='__new__'?'':this.value;_slip.items[${i}].isNew=this.value==='__new__';_slipRender()" style="flex:1 1 180px;min-width:0;font-size:15px;margin:0;"><option value="">薬を選ぶ</option><option value="__new__" ${it.isNew ? 'selected' : ''}>＋ 新しい薬として登録</option>${drugs.map(([id, x]) => `<option value="${E(id)}" ${id === it.drugId && !it.isNew ? 'selected' : ''}>${E(x.name)}${_szT(x)}${_vfGen(x) ? '【後発】' : ''}</option>`).join('')}</select>
           <input type="number" inputmode="decimal" min="0" value="${E(String(it.qty))}" onchange="_slip.items[${i}].qty=+this.value||0;_slipRender()" style="width:64px;font-size:15px;margin:0;">
           <select onchange="_slip.items[${i}].box=this.value==='box';_slipRender()" style="width:auto;font-size:14px;margin:0;"><option value="">${E(u.big || '本')}</option>${+d.perBox > 0 ? `<option value="box" ${it.box ? 'selected' : ''}>箱（${d.perBox}${E(u.small || '')}）</option>` : ''}</select>
           <button type="button" class="st-act" onclick="_slip.items.splice(${i},1);_slipRender()">✕</button></div>
@@ -17969,6 +18305,7 @@ function vsEditDrug(id) {
     <div class="modal-header" style="display:flex;flex-wrap:nowrap;align-items:flex-start;gap:8px;"><div class="modal-title" style="flex:1;min-width:0;overflow-wrap:anywhere;">${id ? '✏️ 薬の情報を直す' : '＋ 薬を登録'}</div><button class="modal-close" style="flex:0 0 auto;" onclick="document.getElementById('vsd-modal').remove()">✕</button></div>
     ${fld('薬品名', `<input id="vsd-name" list="vsd-known" value="${v('name')}" placeholder="例：マイシリンゾル明治" onchange="vsdKnown()"><datalist id="vsd-known">${Object.keys(VF_DRUGS).filter(n => !Object.values(D).some(x => x && x.name === n)).map(n => `<option value="${E(n)}">`).join('')}</datalist>`, id ? '' : '説明書の内容が入っている薬は、名前を選ぶと休薬・打ち方・体重あたりの量が自動で入ります')}
     <div id="vsd-known-note" style="font-size:11px;color:var(--accent);"></div>
+    <label class="vsd-ck"><input type="checkbox" id="vsd-gen" ${_vfGen(d) ? 'checked' : ''}>後発品（ジェネリック）${_genB({ generic: true })}</label>
     <div class="vsd-row">${fld('種類（目的）', `<select id="vsd-cat" onchange="vsdSys()">${opt(cats.map(c => [c, c]), d.category || 'その他')}</select>`)}${fld('投与経路', `<select id="vsd-route">${opt(VS_ROUTES, d.route)}</select>`)}</div>
     <div class="vsd-row"><label class="vsd-l" id="vsd-abxw">抗菌剤の系統${_vsSysSel('vsd-abx', VS_ABX_SYS, d.abxSystem || '')}</label><label class="vsd-l" id="vsd-aiw">消炎剤の系統${_vsSysSel('vsd-ai', VS_AI_SYS, d.antiinfSystem || '')}</label></div>
     <div class="vsd-h">在庫の数え方</div>
@@ -17983,6 +18320,7 @@ function vsEditDrug(id) {
       ${fld('値段（円）', `<input id="vsd-price" type="number" inputmode="numeric" min="0" step="1" value="${v('price')}" oninput="vsdPrev()"><select id="vsd-punit" onchange="this.dataset.t=1;vsdPrev()" data-k="${d.priceBox === true ? 'box' : d.priceBox === false ? 'one' : ''}" aria-label="値段の単位" style="margin-top:4px;"><option value="box" ${_drugBoxPrice(d) ? 'selected' : ''}>1箱の値段</option><option value="one" ${_drugBoxPrice(d) ? '' : 'selected'}>1本の値段</option></select>`, '<span id="vsd-pp"></span>')}</div>
     <div class="vsd-h">休薬・投与量</div>
     <div class="vsd-row">${fld('食肉の休薬（日）', `<input id="vsd-wdm" type="number" inputmode="numeric" min="0" value="${v('wdMeat')}" placeholder="0＝なし">`)}${fld('搾乳の休薬（時間）', `<input id="vsd-wdk" type="number" inputmode="numeric" min="0" value="${v('wdMilkH')}" placeholder="0＝なし">`)}</div>
+    ${d.wdUnknown ? '<label class="vsd-ck"><input type="checkbox" id="vsd-wdok">説明書で休薬を確かめた（上の日数でよい）</label>' : ''}
     <div class="vsd-row">${fld('体重1kgあたり（mL）', `<input id="vsd-dkg" type="number" inputmode="decimal" min="0" step="0.001" value="${v('dosePerKg')}" placeholder="空欄＝固定量">`)}${fld('幅があるとき 下限', `<input id="vsd-dmin" type="number" inputmode="decimal" min="0" step="0.001" value="${v('doseMinKg')}">`)}${fld('上限', `<input id="vsd-dmax" type="number" inputmode="decimal" min="0" step="0.001" value="${v('doseMaxKg')}">`)}</div>
     ${fld('用法・用量のメモ（注意点など）', `<textarea id="vsd-usage" rows="${Math.min(30, Math.max(2, String(d.usage || '').split('\n').reduce((n, t) => n + Math.ceil((t.length || 1) / 19), 0)))}">${v('usage')}</textarea>`)}
     <details style="margin-top:14px;" ${id && (d.maker || d.bacteria || d.indication || d.abxSystem || d.antiinfSystem || d.expiry || d.storage || Object.values(reg).some(Boolean)) ? '' : ''}><summary style="cursor:pointer;font-size:13px;font-weight:700;color:var(--text);padding:6px 0;">くわしい情報（規制区分・系統・菌種・適応症・メーカー・貯蔵）</summary>
@@ -18036,7 +18374,7 @@ function vsdForm() {
 function _vsdCollect() {
   const g = id => document.getElementById(id), n = id => parseFloat(g(id)?.value) || 0, t = id => (g(id)?.value || '').trim();
   const form = g('vsd-form').value;
-  return { name: t('vsd-name'), category: g('vsd-cat').value, route: g('vsd-route').value || '', form,
+  return { name: t('vsd-name'), ...(g('vsd-wdok')?.checked || (g('vsd-wdok') && n('vsd-wdm') > 0) ? { wdUnknown: false } : {}), generic: !!g('vsd-gen')?.checked, category: g('vsd-cat').value, route: g('vsd-route').value || '', form,
     stockType: form === 'vial' || form === 'drip' ? 'ml' : form === '' ? g('vsd-st').value : 'count',
     volume: n('vsd-vol'), perBox: Math.round(n('vsd-box')), unit: t('vsd-unit'), dispenseFull: !!g('vsd-full')?.checked,
     threshold: n('vsd-th'), price: n('vsd-price'), ...(Math.round(n('vsd-box')) > 1 && g('vsd-punit') && (g('vsd-punit').dataset.t || g('vsd-punit').dataset.k) ? { priceBox: g('vsd-punit').value === 'box' } : {}), wdMeat: Math.round(n('vsd-wdm')), wdMilkH: Math.round(n('vsd-wdk')),
@@ -18063,8 +18401,8 @@ async function vsSaveDrug(id) {
   const dup = Object.entries(D).find(([k, d]) => k !== id && d && String(d.name || '').trim() === x.name);
   if (dup && !(await appConfirm(`「${x.name}」はもう登録されています。それでも別の薬として保存しますか？`, { ok: '保存する' }))) return;
   const key = id || ('drug_' + Date.now());
-  const data = Object.assign({}, id ? (D[id] || {}) : {}, x);   // 薬品管理ツールや農家さん用の画面が使っている、ここにない項目は消さない
-  if (id && D[id] && +x.price > 0 && +x.price !== +D[id].price) { const pu = _drugPriceUp(id, D[id], x.price, today()); if (pu['drugs/' + id + '/priceHist']) data.priceHist = pu['drugs/' + id + '/priceHist']; }
+  const data = Object.assign({}, id ? (D[id] || {}) : { star: true }, x);   /* 版0540：手で登録した薬は、普段扱う薬として★を付ける */   // 薬品管理ツールや農家さん用の画面が使っている、ここにない項目は消さない
+  if (id && D[id] && +x.price > 0 && +x.price !== +D[id].price) { const pu = _drugPriceUp(id, D[id], x.price, today(), '', true); if (pu['drugs/' + id + '/priceHist']) data.priceHist = pu['drugs/' + id + '/priceHist']; }
   if (id && D[id] && Array.isArray(data.priceHist) && +D[id].price > 0 && +x.price !== +D[id].price) { const a = _drugPer(D[id]), b = _drugPer(data); if (a !== b) data.priceHist = data.priceHist.map((h, i, L) => i === L.length - 1 ? h : Object.assign({}, h, { price: Math.round(h.price / a * b) })); }   // ★ 版0533：値段の単位も一緒に変えたときは、前の値段も新しい単位に直す   // ★ 版0374：薬価を手で変えたときも、移り変わりを残す
   if (_vfWrite({ ['drugs/' + key]: data }) === false) return;
   document.getElementById('vsd-modal')?.remove(); document.getElementById('vs-modal')?.remove();
@@ -18320,7 +18658,7 @@ function _kidNm(k) { return k.earTagId || (k.nationalId ? '個体' + String(k.na
 function _kidPickHTML(cowL, setNm, sel) {
   const S = window[setNm] = window[setNm] || new Set(), E = _stEsc, L = []; cowL.forEach(c => _momKids(c, sel).forEach(k => L.push([c, k]))); if (!L.length) return '';
   return `<div style="margin:10px 0;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--bg2);"><div style="font-size:12px;font-weight:700;margin-bottom:6px;">🍼 子牛はどうしますか？</div>${L.map(([c, k]) => `<div style="font-size:13px;margin:6px 0 4px;"><b>${E(_kidNm(k))}</b> <span style="color:var(--muted);font-size:12px;">${E(c.id)} ${E(cowDisplayName(c.id) || '')}の子・生後${Math.max(0, diffDays(today(), k.dob))}日</span></div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">${[[0, '親と一緒に移す'], [1, `${cowLocation(c)}に残す`]].map(([v, t]) => { const on = S.has(k.id) === !!v; return `<button type="button" data-kid="${E(k.id)}" data-v="${v}" data-set="${setNm}" onclick="_kidSet(this)" style="min-height:42px;padding:6px 4px;border-radius:9px;font-size:13px;line-height:1.35;white-space:normal;cursor:pointer;font-family:inherit;border:1.5px solid ${on ? '#22c55e' : 'var(--border)'};background:${on ? 'rgba(34,197,94,.15)' : 'var(--bg3)'};color:${on ? '#4ade80' : 'var(--muted)'};font-weight:${on ? 800 : 400};">${on ? '✓ ' : ''}${E(t)}</button>`; }).join('')}</div>`).join('')}</div>`;
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">${[[0, '親と一緒に移す'], [1, `${cowLocation(c)}に残す`]].map(([v, t]) => { const on = S.has(k.id) === !!v; return `<button type="button" data-kid="${E(k.id)}" data-v="${v}" data-set="${setNm}" onclick="_kidSet(this)" style="min-height:42px;padding:6px 4px;border-radius:9px;font-size:13px;line-height:1.35;white-space:normal;cursor:pointer;font-family:inherit;border:1.5px solid ${on ? '#22c55e' : 'var(--border)'};background:${on ? 'rgba(34,197,94,.15)' : 'var(--bg3)'};color:${on ? '#4ade80' : 'var(--muted)'};font-weight:${on ? 800 : 400};">${on ? '✓ ' : ''}${E(t)}</button>`; }).join('')}</div>`).join('')}${(() => { try { const a = _arxOn() && L.some(([c]) => _isMaternity(cowLocation(c))) ? _arxSet('cox') : null; return a && !a.off && a.drugId ? `<div style="font-size:12px;color:var(--muted);line-height:1.6;margin-top:8px;">繁殖舎へ移した子牛には、${E(_vfData().drugs[a.drugId].name)} ${a.qty}ml を自動で記録します。</div>` : ''; } catch (e) { return ''; } })()}</div>`;
 }
 function _kidSet(b) {   // 画面を描き直さずに、押した所だけ変える（選んだ移動先や日付が消えないように）
   const S = window[b.dataset.set] = window[b.dataset.set] || new Set(); if (b.dataset.v === '1') S.add(b.dataset.kid); else S.delete(b.dataset.kid);
@@ -46412,7 +46750,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120535';
+const APP_BUILD = '2026120545';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
@@ -47389,7 +47727,7 @@ html.nui #page-home #barn-board{margin-bottom:0 !important;}
       const d = diffDays(c.dueDate, T);
       const [txt, col] = d < 0 ? ['予定日' + (-d) + '日超過', '#ef4444'] : d === 0 ? ['今日 ' + md(c.dueDate), '#f59e0b'] : ['あと' + d + '日 ' + md(c.dueDate), d <= 7 ? '#f59e0b' : '#94a3b8'];
       return `<div class="nui-near" onclick="showCowDetail('${jsq(c.id)}')">
-        <span style="min-width:0;"><span class="nui-mono" style="font-weight:700;">${esc(c.id)}</span> <span style="color:#4ade80;">${esc(nm(c.id))}</span> <span style="font-size:11px;color:#64748b;">${esc(insLabel(dueIns(c), true))}</span></span>
+        <span style="min-width:0;"><span class="nui-mono" style="font-weight:700;">${esc(c.id)}</span> <span style="color:#4ade80;">${esc(nm(c.id))}</span> <span style="font-size:11px;color:#64748b;">${esc(insLabel(dueIns(c), true))}</span>${(h => h ? '<span style="display:block;">' + h + '</span>' : '')(_dueMarksHTML(c))}</span>
         <span style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0;"><span style="font-size:13px;font-weight:700;color:${col};white-space:nowrap;">${txt}</span>
         <button class="nui-chip" style="font-size:12px;padding:5px 10px;white-space:nowrap;" onclick="event.stopPropagation();nuiRec('${jsq(c.id)}','calv')">🍼 分娩を記録</button></span></div>`;
     }).join('');
