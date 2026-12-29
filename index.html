@@ -4897,6 +4897,26 @@ function ensureCalvingTasks() {
   });
   return ch;
 }
+/* ★ 版0546：「分娩予定」と「🏠 産室移動」は、1つの妊娠に1つずつ（12/29 b76 みなと：45日の妊鑑で陽性を入れたら、30日のときの予定と2つずつになった）。
+   前は、陽性を入れるたびに今ある予定を消して、別の番号で作り直していた。その間に別の画面が前の予定に触っていると、同期が前の予定を戻し、2つになった。
+   今は、消して作り直さない。あるものをそのまま使い、日付が変わるときだけ中身を直す。新しく作るときの番号は牛と予定日から決めるので、2台で作っても1つになる */
+const _DUE_ACTS = ['分娩予定', '🏠 産室移動'];
+function _duePlanSet(cow, due, twin) {
+  const sd = _sanDays(), n = sd + (twin ? 10 : 0), id = cow.id, lo = addDays(due, -60), hi = addDays(due, 30);
+  const W = { '🏠 産室移動': { id: 'san_' + id + '_' + due, date: addDays(due, -n), detail: twin ? `👯 双子：分娩予定日（${fmtDate(due)}）の${n}日前` : `分娩予定日（${fmtDate(due)}）の${n}日前`, color: twin ? '#c084fc' : '#a78bfa', timeOfDay: '' }, '分娩予定': { id: 'due_' + id + '_' + due, date: due, detail: `分娩予定日（${fmtDate(due)}）`, color: '#a78bfa' } };
+  _DUE_ACTS.forEach(a => { const w = W[a], L = tasks.filter(t => t && t.cowId === id && t.action === a && !t.done);
+    const keep = _dueKeep(L.filter(t => t.date === w.date)) || _dueKeep(L);
+    tasks = tasks.filter(t => !(t && t.cowId === id && t.action === a && !t.done && t !== keep));   // 残すもの以外の「まだ」の予定だけ外す
+    if (keep) { if (keep.date !== w.date || (twin && keep.detail !== w.detail) || (!twin && /双子/.test(keep.detail || ''))) { keep.date = w.date; keep.detail = w.detail; keep.color = w.color; keep._mt = Date.now(); } return; }
+    if (tasks.some(t => t && t.cowId === id && t.action === a && t.done && !t.autoClosed && t.date >= lo && t.date <= hi)) return;   // この妊娠の分をもう済みにしてある（産室に入れた・予定を見た）
+    tasks = tasks.filter(t => !(t && t.id === w.id)); tasks.push({ ...w, cowId: id, action: a, priority: 'high', done: false }); });
+}
+// 同じ予定が2つあるとき、どの端末でも同じ方を残す（手で書き足したもの → 番号の順）
+function _dueKeep(L) { return L.slice().sort((x, y) => (y.memo ? 1 : 0) - (x.memo ? 1 : 0) || String(x.id).localeCompare(String(y.id)))[0] || null; }
+// 同じ牛・同じ日の「まだ」の分娩予定・産室移動が2つあれば1つにする。中身は同じなので、聞かずにまとめる
+function _dedupeDue() { const G = {}; (tasks || []).forEach(t => { if (t && t.cowId && t.date && !t.done && _DUE_ACTS.includes(t.action)) (G[t.cowId + '|' + t.date + '|' + t.action] = G[t.cowId + '|' + t.date + '|' + t.action] || []).push(t); });
+  const rm = new Set(); Object.values(G).forEach(L => { if (L.length < 2) return; const k = _dueKeep(L); L.forEach(t => { if (t !== k) rm.add(t); }); });
+  if (rm.size) tasks = tasks.filter(t => !rm.has(t)); return rm.size; }
 function _dedupeTasks() {   /* ★ 12/05：同じ牛・同じ日・同じ中身の予定が何個もできていたら1つにする（済みのものがあればそれを残す） */
   if (!Array.isArray(tasks) || tasks.length < 2) return false; const key = t => [t.cowId, t.calfId || '', t.date, t.action, t.detail, t.timeOfDay || '', t.role || '', t.done && (t.autoClosed || t.pregResult === 'unclear') ? 'auto' : ''].join('|');   // ★ 版0509：自動で閉じた予定・？保留の妊鑑は、同じ日の「まだ」の予定とは別に数える（前は、作り直した本当の予定のほうが消された）
   const best = {}; tasks.forEach((t, i) => { if (!t || !t.cowId || !t.date || !t.action) return; const k = key(t), b = best[k]; if (b == null || (!tasks[b].done && t.done)) best[k] = i; });
@@ -4951,6 +4971,7 @@ function dedupeCowEvents() {
 }
 function save() {
   try { dedupeCowEvents(); } catch (e) { console.error('dedupeCowEvents', e); }
+  try { _dedupeDue(); } catch (e) { console.error('dedupeDue', e); }
   try { _dedupeTasks(); } catch (e) { console.error('dedupeTasks', e); }
   try { ensureSanshitsuTasks(); } catch (e) { console.error('ensureSanshitsuTasks', e); }
   try { ensureCalvingTasks(); } catch (e) { console.error('ensureCalvingTasks', e); }
@@ -7196,10 +7217,7 @@ function _pregApplyResult(cow, insemDate, isPositive, isTwin, pregDate, result, 
     }
     if (isTwin) dueDate = addDays(dueDate, -10);
     cow.dueDate = dueDate;
-    tasks = tasks.filter(t => !(t.cowId === cowId && !t.done && (t.action === '分娩予定' || t.action === '🏠 産室移動')));
-    tasks.push({ id: Math.random().toString(36).slice(2), cowId, date: addDays(dueDate, -(_sanDays() + (isTwin ? 10 : 0))), action: '🏠 産室移動',
-      detail: isTwin ? `👯 双子：分娩予定日（${fmtDate(dueDate)}）の${_sanDays() + 10}日前` : `分娩予定日（${fmtDate(dueDate)}）の${_sanDays()}日前`, color: isTwin ? '#c084fc' : '#a78bfa', priority: 'high', done: false, timeOfDay: '' });
-    tasks.push({ id: Math.random().toString(36).slice(2), cowId, date: dueDate, action: '分娩予定', detail: `分娩予定日（${fmtDate(dueDate)}）`, color: '#a78bfa', priority: 'high', done: false });
+    _duePlanSet(cow, dueDate, isTwin);
   } else {
     const progAfter = (cow.events || []).some(e => e.date > (insemDate || pregDate) &&
       ['et_recipient', 'cidr_ai_start', 'donor_et_start', 'donor_et_pretreat_start', 'donor_et_takahashi_start', 'estrus_et', 'estrus_ai'].includes(e.type));
@@ -7250,8 +7268,7 @@ function recordPreg(cowId, taskId, result) {
   cow.events = (cow.events||[]).filter(e=>!(
     (e.type==='preg_positive'||e.type==='preg_negative') && e.date===pregDate
   ));
-  // 2. 産室移動タスクを削除
-  tasks = tasks.filter(t=>!(t.cowId===cowId && t.action==='🏠 産室移動'));
+  // 2. （★ 版0546：ここで産室移動の予定を全部消していたのをやめた。今の予定をそのまま使う → _duePlanSet）
   // 3. （★ 2026/11/17：前の授精の妊鑑の結果まで消していたのをやめた。この授精の妊鑑の結果は _pregApplyResult で付け直す）
 
   // ── 新しい結果を適用 ──
@@ -8513,6 +8530,7 @@ function ghostTasks() {
 }
 async function askGhostTasks() {
   if (window._tabStopped || window._ghostAsked) return; window._ghostAsked = true;
+  if (_dedupeDue()) { save(); renderAll(); }   // ★ 版0546：同じ予定が2つあるだけのときは、聞かずに1つにまとめる
   const G = ghostTasks(); if (!G.length) return;
   const sig = today() + '|' + G.map(g => g.t.id).sort().join(); try { if (localStorage.getItem('_ghostNo') === sig) return; } catch (e) {}
   const by = new Map(); G.forEach(g => { const k = g.t.cowId + '|' + g.why; if (!by.has(k)) by.set(k, { id: g.t.cowId, why: g.why, L: [] }); by.get(k).L.push(g.t); });
@@ -46750,7 +46768,7 @@ function _syncAfterLocalChange() {
 }
 // ★ 2026/11/15：古い版の画面を開いたままの端末があると、その端末が古い記録で上書き・削除してしまうことがある。
 //   クラウドに「いちばん新しい版の番号」を置き、それより古い版の画面は自動で開き直す（10分に1回まで）
-const APP_BUILD = '2026120545';
+const APP_BUILD = '2026120546';
 window.APP_BUILD = APP_BUILD;   // 同期のようすの画面などで使う
 window._syncBaseOf = k => _syncBase[k];
 function _checkAppBuild(remote, dbRef) {
